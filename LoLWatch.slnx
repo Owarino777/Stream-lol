@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LoLWatch.Agent/LoLWatch.Agent.csproj" />
+    <Project Path="src/LoLWatch.Core/LoLWatch.Core.csproj" />
+    <Project Path="src/LoLWatch.Web/LoLWatch.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LoLWatch.Agent.Tests/LoLWatch.Agent.Tests.csproj" />
+  </Folder>
+</Solution>
