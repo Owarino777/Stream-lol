@@ -1,0 +1,21 @@
+logLevel: info
+logStructured: true
+authMethod: http
+authHTTPAddress: http://web:8080/api/media/auth
+authHTTPExclude: []
+api: false
+metrics: false
+pprof: false
+playback: false
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+paths:
+  "~^(test|session-[a-f0-9]{32})$":
+    source: publisher

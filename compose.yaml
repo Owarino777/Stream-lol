@@ -1,0 +1,40 @@
+name: lol-watch
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Configure ADMIN_TOKEN}
+      AGENT_TOKEN: ${AGENT_TOKEN:?Configure AGENT_TOKEN}
+      MEDIAMTX_PUBLISH_TOKEN: ${MEDIAMTX_PUBLISH_TOKEN:?Configure MEDIAMTX_PUBLISH_TOKEN}
+      RIOT_API_KEY: ${RIOT_API_KEY:?Configure RIOT_API_KEY}
+      MEDIAMTX_PUBLIC_URL: ${MEDIAMTX_PUBLIC_URL:-http://127.0.0.1:8889}
+      SESSIONS_FILE: /app/data/sessions.json
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:5080:8080"
+    volumes:
+      - sessions:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.3
+    restart: unless-stopped
+    depends_on: [web]
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: ${PUBLIC_IP:-127.0.0.1}
+      MTX_WEBRTCALLOWORIGINS: ${MEDIAMTX_PUBLIC_URL:-http://127.0.0.1:8889}
+    ports:
+      - "${MEDIA_BIND:-127.0.0.1}:8889:8889/tcp"
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    volumes:
+      - ./deploy/mediamtx.yml:/mediamtx.yml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  sessions:

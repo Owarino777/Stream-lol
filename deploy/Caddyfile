@@ -1,0 +1,16 @@
+(security) {
+	header Strict-Transport-Security "max-age=15552000"
+	header X-Content-Type-Options "nosniff"
+	header Referrer-Policy "no-referrer"
+}
+
+{$APP_DOMAIN} {
+	import security
+	encode zstd gzip
+	reverse_proxy web:8080
+}
+
+{$MEDIA_DOMAIN} {
+	import security
+	reverse_proxy mediamtx:8889
+}
