@@ -1,0 +1,15 @@
+{
+  "id": "/player.html",
+  "name": "LoL Watch Mobile",
+  "short_name": "LoL Watch",
+  "lang": "fr",
+  "start_url": "/player.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#142d45",
+  "icons": [
+    {"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}
+  ]
+}

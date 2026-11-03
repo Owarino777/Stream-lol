@@ -1,0 +1,11 @@
+<!doctype html><html lang="fr"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#142d45"><meta name="description" content="Lecteur mobile WebRTC LoL Watch.">
+  <title>LoL Watch — Lecteur mobile</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"><script src="/player.js" defer></script>
+</head><body><header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/">Observations</a></nav></header>
+<main><h1>Ta partie, sur mobile</h1><p class="intro">Connecte-toi au flux pour regarder l’observation. La lecture démarre à ta demande.</p>
+<section><form id="connect-form"><label for="stream-url">Adresse de lecture MediaMTX</label><div class="form-row"><input id="stream-url" type="url" required placeholder="https://video.example.com/session-…" aria-describedby="address-help"><button>Se connecter</button></div><p id="address-help" class="help">Utilise le lien fourni avec ta session. Sur mobile, l’adresse du PC remplace localhost.</p></form>
+<p id="player-status" role="status" aria-live="polite"></p><iframe id="video" class="player-frame" title="Vidéo de la partie observée" allow="autoplay; fullscreen; picture-in-picture" referrerpolicy="no-referrer" hidden></iframe>
+<button id="disconnect" class="secondary" hidden>Se déconnecter du flux</button></section>
+<p class="help">Pour installer ce lecteur, utilise « Installer l’application » dans ton navigateur Android ou « Sur l’écran d’accueil » dans le menu Partager de Safari. L’installation nécessite HTTPS, ou localhost sur le PC.</p>
+</main></body></html>
