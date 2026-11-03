@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Lancer une observation League of Legends et la regarder sur mobile.">
+  <meta name="theme-color" content="#142d45"><title>LoL Watch — Observations</title>
+  <link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/player.html">Lecteur mobile</a></nav></header>
+  <main>
+    <h1 id="page-title">Regarder une partie sur mobile</h1>
+    <p id="intro" class="intro">Recherche un joueur sur EUW. Ton poste Windows lancera l’observation et diffusera la partie.</p>
+    <section id="login"><h2>Accès au poste de commande</h2>
+      <form id="login-form"><label for="access">Clé d’accès administrateur</label>
+        <div class="form-row"><input id="access" type="password" autocomplete="current-password" required maxlength="256"><button>Se connecter</button></div>
+      </form>
+    </section>
+    <section id="control" hidden><div class="section-heading"><h2>Nouvelle diffusion</h2><button id="logout" class="secondary">Se déconnecter</button></div>
+      <form id="create-form"><label for="player">Riot ID du joueur</label>
+        <p id="player-help" class="help">Pseudo et tag complets, par exemple Pseudo#EUW. Le joueur doit être en partie sur EUW.</p>
+        <div class="form-row"><input id="player" placeholder="Pseudo#TAG" required maxlength="200" aria-describedby="player-help"><button id="create">Observer</button></div>
+      </form>
+      <div id="test-control" hidden>
+        <h3>Tester la diffusion sans Riot</h3>
+        <p>Ouvre ta fenêtre de test et sélectionne sa capture dans la scène LoL Watch d’OBS. Le jeu ne sera ni lancé ni arrêté.</p>
+        <p><a href="/test-source.html" target="_blank" rel="noopener">Ouvrir la fenêtre de test</a></p>
+        <button id="start-test" type="button">Tester la diffusion</button>
+      </div>
+      <p id="setup-help" class="help">Avant de commencer, ouvre LoL et OBS sur le poste Windows, puis connecte l’agent au serveur.</p>
+    </section>
+    <p id="feedback" role="status" aria-live="polite"></p>
+    <section id="history" hidden><h2>Observations</h2><p id="empty">Aucune observation. Recherche un joueur pour démarrer.</p><div id="sessions"></div></section>
+  </main>
+  <footer>LoL Watch n’est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games. League of Legends et les propriétés associées appartiennent à Riot Games.</footer>
+</body></html>
