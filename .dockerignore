@@ -1,0 +1,9 @@
+.git
+.tools
+**/bin
+**/obj
+tests
+data
+artifacts
+.env*
+infra
