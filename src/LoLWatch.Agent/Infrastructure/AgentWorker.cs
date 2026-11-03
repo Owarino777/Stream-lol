@@ -1,0 +1,152 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using LoLWatch.Agent.Application;
+using LoLWatch.Core.Application;
+using LoLWatch.Core.Domain;
+
+namespace LoLWatch.Agent.Infrastructure;
+
+public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsController obs)
+{
+    private Guid? _currentSession;
+    private Uri? _currentTarget;
+    private bool _streaming;
+    private bool _testStream;
+    private (Guid SessionId, MissionResult Result)? _pendingResult;
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        Console.WriteLine("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (_pendingResult is { } pending)
+                    await ReportAsync(pending.SessionId, pending.Result, cancellationToken);
+                using var claim = await server.PostAsync("api/agent/claim", null, cancellationToken);
+                if (claim.StatusCode == HttpStatusCode.Unauthorized)
+                    throw new AgentException("Accès agent refusé. Vérifie AGENT_TOKEN.");
+                claim.EnsureSuccessStatusCode();
+                if (claim.StatusCode != HttpStatusCode.NoContent)
+                {
+                    var mission = await claim.Content.ReadFromJsonAsync<AgentMission>(cancellationToken)
+                        ?? throw new AgentException("Mission vide.");
+                    await ExecuteMissionAsync(mission, cancellationToken);
+                }
+                if (_streaming && !_testStream && _currentSession is { } current
+                    && await league.GetPhaseAsync(cancellationToken) is "None" or "Lobby")
+                {
+                    await obs.StopAsync(cancellationToken, _currentTarget);
+                    await ReportAsync(current, new MissionResult("ended", true, "Observation terminée."), cancellationToken);
+                    _streaming = false;
+                    _currentSession = null;
+                }
+            }
+            catch (HttpRequestException)
+            {
+                Console.WriteLine("Serveur indisponible. L'agent se reconnectera ; aucune commande de jeu n'est retentée.");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                Console.WriteLine("Délai de connexion au serveur dépassé.");
+            }
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+        }
+    }
+
+    internal async Task ExecuteMissionAsync(AgentMission mission, CancellationToken ct)
+    {
+        try
+        {
+            if (mission.SessionId == Guid.Empty || mission.Action is not ("start" or "stop"))
+                throw new AgentException("Mission invalide.");
+            if (mission.Action == "start")
+            {
+                if (_currentSession is not null)
+                    throw new AgentException("Cet agent a déjà une mission. Vérifie le poste avant de continuer.");
+                var game = mission.IsTest ? null : new ActiveGame(mission.GameId, mission.PlatformId, mission.SpectatorKey, 0);
+                if (!Uri.TryCreate(mission.WhipUrl, UriKind.Absolute, out var target))
+                    throw new AgentException("Destination vidéo absente.");
+                ObsController.ValidateWhip(target);
+                if (game is not null) _ = game.BuildLaunchArguments();
+                await obs.CheckReadyAsync(ct);
+                if (game is not null) await league.LaunchAsync(game, ct);
+                _currentSession = mission.SessionId;
+                _currentTarget = target;
+                _testStream = mission.IsTest;
+                if (game is not null)
+                {
+                    var ready = false;
+                    for (var attempt = 0; attempt < 90; attempt++)
+                    {
+                        if (await league.GetPhaseAsync(ct) == "InProgress" && await league.IsSpectatingAsync(ct))
+                        {
+                            ready = true;
+                            break;
+                        }
+                        await Task.Delay(TimeSpan.FromSeconds(1), ct);
+                    }
+                    if (!ready)
+                        throw new AgentException("Le mode spectateur n'est pas prêt après 90 secondes. Vérifie le client et arrête manuellement si nécessaire.");
+                }
+                await obs.StartAsync(target, ct);
+                _streaming = true;
+            }
+            else
+            {
+                if (_currentSession != mission.SessionId)
+                    throw new AgentException("Cette observation n'appartient pas à la session courante de l'agent. Vérifie le poste Windows.");
+                await obs.StopAsync(ct, _currentTarget);
+                if (!_testStream) await league.StopAsync(ct);
+                _streaming = false;
+                _currentSession = null;
+            }
+            await ReportAsync(mission.SessionId, new MissionResult(mission.Action, true, null), ct);
+            Console.WriteLine($"Mission {mission.SessionId:N} : {mission.Action} acceptée.");
+        }
+        catch (AgentException error)
+        {
+            await ReportAsync(mission.SessionId, new MissionResult(mission.Action, false, error.Message), ct);
+            Console.WriteLine($"Mission en échec : {error.Message}");
+        }
+    }
+
+    private async Task ReportAsync(Guid sessionId, MissionResult result, CancellationToken ct)
+    {
+        _pendingResult = (sessionId, result);
+        // Results can be retried; launch/stop themselves must never be replayed automatically.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var response = await server.PostAsJsonAsync($"api/agent/sessions/{sessionId}/result", result, ct);
+                response.EnsureSuccessStatusCode();
+                _pendingResult = null;
+                return;
+            }
+            catch (HttpRequestException) when (attempt < 2)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
+            }
+        }
+    }
+
+    public static HttpClient CreateServerClient(Uri address, string token)
+    {
+        if (address.Scheme != "https" && !(address.Scheme == "http" && address.IsLoopback)
+            || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0)
+            throw new AgentException("Le serveur doit utiliser HTTPS, ou HTTP sur localhost pour le développement.");
+        if (string.IsNullOrWhiteSpace(token) || token.Length is < 16 or > 256
+            || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
+            throw new AgentException("La clé agent doit contenir 16 à 256 lettres, chiffres, tirets ou underscores.");
+        var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+        {
+            BaseAddress = new Uri(address.AbsoluteUri.TrimEnd('/') + "/"),
+            Timeout = TimeSpan.FromSeconds(15),
+            MaxResponseContentBufferSize = 1024 * 1024
+        };
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return http;
+    }
+}
