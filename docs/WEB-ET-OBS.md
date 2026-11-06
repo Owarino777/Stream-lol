@@ -1,5 +1,7 @@
 # Commande web, OBS et lecteur mobile
 
+État au 6 novembre 2026. Voir [l'avancement](AVANCEMENT.md), [le changelog](../CHANGELOG.md) et [le dépannage](DEPANNAGE.md).
+
 Pour vérifier le parcours web → agent → OBS → MediaMTX sans connexion à Riot, suivre [le test de diffusion avec une fenêtre dédiée](TEST-DIFFUSION.md).
 
 ## Ce qui est prêt
@@ -20,7 +22,13 @@ Laisser la capture d'écran de test existante disponible. Pour l'observation aut
 
 L'agent applique 1280 × 720, 30 images/s et un débit vidéo de 4000 kbit/s dans ce profil dédié. Il sélectionne la scène et la destination WHIP. Le nom de scène peut être remplacé par `OBS_SCENE` ; le profil reste `LoL Watch`.
 
-Sur le client testé, le lancement `/watch/launch` laisse le gameflow principal à `None` et signale la lecture par `/lol-gameflow/v1/watch = WatchInProgress`. L'agent tient compte de ce second état pour détecter le démarrage, empêcher un second lancement et surveiller la fin. La vraie partie et sa capture OBS ont été validées. En revanche, `/spectate/quit` renvoie HTTP 404 pour ce mode sur ce client : l'agent affiche une erreur et l'observation doit être quittée depuis le jeu. L'arrêt du mode de test sans Riot reste validé et ne ferme aucun jeu.
+Sur le client testé, le lancement `/watch/launch` laisse le gameflow principal à `None` et signale la lecture par `/lol-gameflow/v1/watch = WatchInProgress`. L'agent tient compte de ce second état pour détecter le démarrage, empêcher un second lancement et surveiller la fin. La vraie partie et sa capture OBS ont été validées. `/spectate/quit` renvoie HTTP 404 pour ce mode sur ce client ; cette commande reste utilisée pour le mode spectateur natif.
+
+Pour arrêter une lecture Watch, l'agent Windows identifie uniquement le processus qu'il a lancé : chemin de `Game/League of Legends.exe` dérivé du lockfile, premier argument spectateur complet (serveur, clé, Game ID et plateforme), date de création postérieure à sa demande et processus parent correspondant au client LCU. Windows CIM fournit les identifiants et dates ; le chemin est lu avec `QueryFullProcessImageName` et les droits minimaux. Si Windows masque la ligne de commande, l'agent recoupe un unique en-tête de journal spectateur créé dans les 30 secondes suivant ce processus, dans le dossier `Logs/GameLogs` de cette installation. Un journal absent, ancien, ambigu ou ne correspondant pas à la partie ne permet aucun arrêt. Les arguments et secrets restent en mémoire et ne sont jamais journalisés par l'agent.
+
+Il faut le même client LCU qu'au lancement et un gameflow principal à l'accueil ou au salon. L'agent demande d'abord la fermeture de la fenêtre ; après deux secondes, si elle reste ouverte, il revalide l'identité et l'état du client avant de terminer ce seul processus, sans ses descendants. Le handle Windows reste ouvert pour identifier le processus d'origine ; les droits demandés se limitent à l'identification, l'attente et la terminaison, sans lecture de la mémoire du jeu. La sortie du processus et le retour LCU sont attendus avant de confirmer la réussite.
+
+Si le client ou l'agent a redémarré, si les droits de lecture des métadonnées sont insuffisants, si plusieurs processus correspondent ou si l'état du client est incertain, l'arrêt est refusé avec un message explicite. Quitter alors l'observation depuis le jeu. Ne pas lancer l'agent en administrateur pour contourner ce refus. Le mode de test sans Riot ne ferme aucun jeu. Le 6 novembre 2026, le contrôleur corrigé a fermé une vraie observation sur le PC : processus spectateur arrêté, état Watch revenu à None et client LoL conservé. L'utilisateur a ensuite confirmé une nouvelle observation suivie d'un arrêt réussi avec l'option 3 dans la même instance de l'agent. Les contrôles d'appartenance et les refus sont aussi testés automatiquement. Refaire le cycle avec le nouvel agent depuis le bouton web Arrêter pour valider l'ensemble de la commande distante.
 
 Tester la connexion sans lancer de partie ni de streaming :
 
@@ -56,7 +64,7 @@ Le script demande quatre secrets, sans les enregistrer :
 
 Choisir trois clés d'accès différentes, d'au moins 16 caractères, avec lettres ASCII, chiffres, tirets ou underscores. Les conserver dans un gestionnaire de mots de passe pour pouvoir saisir les mêmes valeurs lors des connexions. Ne pas les coller dans une commande enregistrée dans l'historique.
 
-Le script demande ensuite l'adresse du relais accessible au téléphone, par exemple `http://10.95.130.145:8889` sur le réseau local déjà testé. Ouvrir **http://127.0.0.1:5080**, puis se connecter avec `ADMIN_TOKEN`.
+Le script demande ensuite l'adresse du relais accessible au téléphone, au format `http://IP_DU_PC:8889`, avec l'IPv4 actuelle du poste. Une adresse utilisée au campus ou lors d'un essai précédent peut être devenue incorrecte. Le serveur lancé par `web.cmd` seul écoute uniquement sur localhost ; pour commander aussi depuis le téléphone sur le LAN, utiliser `web.cmd -ListenAddress 0.0.0.0` sur le réseau prévu pour le test. Ouvrir **http://127.0.0.1:5080** sur le PC, puis se connecter avec `ADMIN_TOKEN`.
 
 ## 3. Connecter l'agent
 
@@ -79,9 +87,15 @@ En attente → Démarrage → Diffusion → Arrêt demandé → Terminée
                            ↘ Échec si une opération échoue
 ```
 
+Si LoL reste sur l'écran des champions puis annonce un échec de téléchargement spectateur, consulter [le diagnostic du chargement intermittent](DEPANNAGE.md#chargement-spectateur-intermittent). L'acceptation du lancement et l'envoi d'octets par OBS ne garantissent pas que les données de la partie sont déjà affichées. Aucune relance automatique du jeu n'est effectuée.
+
 Le QR code pointe vers la page de lecture MediaMTX de cette session, comme demandé page 8. Le lien **Lecteur mobile** ouvre la PWA. La lecture y commence après un clic volontaire.
 
-Une fois la diffusion active, scanner le QR code et vérifier l'image, le son et la reconnexion sur téléphone. Le bouton Arrêter demande à l'agent d'arrêter sa diffusion OBS puis son observation. Si la LCU refuse cette seconde opération, la session affiche un échec et l'observation doit être quittée manuellement ; la fermeture du jeu n'est pas annoncée comme réussie. Si OBS a changé de destination entre-temps, l'agent refuse de couper cet autre flux.
+Fermer seulement le lecteur permet de rouvrir le même lien tant que le flux reste actif. Après Arrêter, la session est terminée : aucune vidéo n'est enregistrée par ce service, et une nouvelle diffusion crée un autre lien et un autre QR code.
+
+Une fois la diffusion active, scanner le QR code et vérifier l'image, le son et la reconnexion sur téléphone. Le bouton Arrêter demande à l'agent d'arrêter sa diffusion OBS puis son observation. En cas d'arrêt refusé ou non confirmé, la session affiche un échec et l'observation doit être vérifiée manuellement ; la fermeture du jeu n'est pas annoncée comme réussie. Si OBS a changé de destination entre-temps, l'agent refuse de couper cet autre flux.
+
+Pour vérifier le correctif sans serveur web, relancer `agent.cmd`, utiliser l'option 2 pour ouvrir une observation puis, dans la même instance de l'agent, l'option 3. Attendre la fermeture du jeu et le retour du client à l'accueil. Une deuxième demande d'arrêt doit indiquer qu'aucune observation n'est active. Refaire ensuite le parcours web : nouvelle session, diffusion, Arrêter, puis vérifier OBS arrêté, fenêtre du spectateur fermée, client LoL conservé et session Terminée. Ne pas redémarrer l'agent entre le lancement et l'arrêt : son appartenance au processus est volontairement gardée en mémoire.
 
 ## 5. Installer la PWA
 
@@ -126,4 +140,4 @@ Les missions de lancement et d'arrêt sont délivrées une seule fois ; les rés
 
 Les clés spectateur restent en mémoire. Le fichier de sessions ne contient que les identifiants, Riot ID, adresses et états. L'historique ancien est purgé à la création de nouvelles sessions après 24 heures ; sauvegarder le volume `sessions` si l'historique doit être conservé. Ce stockage local et son verrou conviennent à une seule instance web, pas à plusieurs réplicas Kubernetes.
 
-Le parcours web → agent → OBS → MediaMTX a été vérifié sur le PC avec une fenêtre de test et un lecteur Chrome au format mobile : vidéo 1280 × 720 décodée, signal audio reçu et arrêt confirmé par OBS. L'utilisateur a également confirmé le QR, la vidéo, le son et l'arrêt sur son téléphone physique en mode test. Le parcours avec une vraie partie LoL, piloté depuis le web, a ensuite été confirmé jusqu'à la lecture sur téléphone par QR code. L'arrêt LCU du mode Watch reste refusé par le client actuel et nécessite une sortie manuelle de l'observation. Les tests unitaires et API utilisent des réponses simulées pour les dépendances externes ; les essais vidéo distincts utilisent le vrai OBS et le vrai relais.
+Le parcours web → agent → OBS → MediaMTX a été vérifié sur le PC avec une fenêtre de test et un lecteur Chrome au format mobile : vidéo 1280 × 720 décodée, signal audio reçu et arrêt confirmé par OBS. L'utilisateur a également confirmé le QR, la vidéo, le son et l'arrêt sur son téléphone physique en mode test. Le parcours avec une vraie partie LoL, piloté depuis le web, a ensuite été confirmé jusqu'à la lecture sur téléphone par QR code. L'arrêt Windows ciblé du mode Watch, le retour LCU et l'option 3 du menu ont été vérifiés sur de vraies observations ; le parcours complet du bouton web Arrêter doit être rejoué avec l'agent mis à jour. Les 118 tests .NET ont réussi le 6 novembre 2026 en Debug. Les tests unitaires et API utilisent des réponses simulées pour les dépendances externes ; les essais vidéo distincts utilisent le vrai OBS et le vrai relais.

@@ -1,9 +1,12 @@
 # LoL Watch Mobile
 
-Cette étape correspond aux pages 5 et 6 de `infra.pdf` : rechercher la partie active d'un joueur à partir de son Riot ID, lancer le mode spectateur via le client LoL local et arrêter l'observation sur demande.
+Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer sur un poste Windows puis de diffuser son image et son son vers un téléphone. Il suit les étapes locales de `infra.pdf` ; le déploiement cloud demandé à la fin de ce support et détaillé dans `Infra 2 - Scaleway.pdf` reste à réaliser.
 
-La vidéo OBS → MediaMTX → téléphone a été validée en réseau local. Le projet comprend maintenant l'agent Windows, le serveur web, le lecteur mobile installable et la préparation du déploiement Scaleway.
+État au 6 novembre 2026 : une vraie partie a été lue sur téléphone par QR code, et l'arrêt depuis l'option 3 du nouvel agent a été confirmé. Le parcours web complet du bouton Arrêter reste à rejouer après ce correctif. Le lecteur possède les fichiers d'une PWA, mais son installation sur téléphone via HTTPS n'a pas encore été testée. Le chargement des données spectateur Riot peut échouer à une première tentative ; voir le dépannage.
 
+- [État du projet et critères de validation](docs/AVANCEMENT.md)
+- [Historique des changements](CHANGELOG.md)
+- [Incidents connus et dépannage](docs/DEPANNAGE.md)
 - [Commande web, OBS et PWA](docs/WEB-ET-OBS.md)
 - [Tester la diffusion sans Riot](docs/TEST-DIFFUSION.md)
 - [Déploiement Scaleway avec Terraform](docs/DEPLOIEMENT-SCALEWAY.md)
@@ -12,10 +15,11 @@ La vidéo OBS → MediaMTX → téléphone a été validée en réseau local. Le
 | --- | --- |
 | OBS → MediaMTX → téléphone | Validé par l'utilisateur |
 | Recherche Riot d'une partie active | Validée avec une vraie partie EUW |
-| Lancement et arrêt LCU | Partie spectateur réellement affichée et capturée ; arrêt LCU du mode Watch refusé sur le client actuel, sortie manuelle nécessaire |
-| Commande web et pilotage OBS | Parcours avec une vraie partie validé jusqu'au téléphone ; limite d'arrêt LCU documentée |
-| Sessions, liens dynamiques, QR et PWA | Implémentés ; API et interface testées |
-| VM Terraform + Compose | Configuration validée ; déploiement réel à faire |
+| Lancement et arrêt du spectateur | Partie affichée et capturée ; arrêt ciblé vérifié sur le PC puis confirmé avec l'option 3 ; chargement Riot parfois intermittent |
+| Commande web et pilotage OBS | Parcours avec une vraie partie validé jusqu'au téléphone ; cycle complet depuis le bouton Arrêter à revérifier après mise à jour de l'agent |
+| Sessions, liens dynamiques et QR | Lecture physique sur téléphone validée |
+| Installation de la PWA | Manifeste, icônes et service worker présents ; installation HTTPS à tester |
+| VM Terraform + Compose | Préparation initiale validée sans cloud ; à adapter au nouveau cours avant le déploiement réel |
 
 Les pages 9 et 10 expliquent Terraform avec un exemple Nginx. L'exercice final page 11 est la VM Linux ; Kubernetes reste l'architecture cible du schéma.
 
@@ -95,9 +99,14 @@ POST https://127.0.0.1:PORT/lol-gameflow/v1/watch/launch
 
 Le programme ne demande un lancement que dans les phases `None` (accueil) ou `Lobby` (salon). Les autres phases, y compris une phase inconnue, sont refusées. Une nouvelle demande pendant une observation en cours n'en déclenche donc pas une seconde si la LCU signale bien l'état occupé.
 
-Le choix 3 vérifie `GET /lol-gameflow/v1/spectate`. Il envoie `POST /lol-gameflow/v1/spectate/quit` uniquement lorsque la réponse vaut strictement `true`. Aucun processus n'est tué et aucune commande générale d'abandon de partie n'est utilisée. L'arrêt concerne l'observation signalée par le client local, même si elle a été lancée manuellement.
+Le choix 3 distingue deux modes :
 
-Un retour HTTP positif signifie que la **demande** a été acceptée par la LCU, pas que le jeu est déjà affiché ou fermé. Vérifier visuellement le résultat ; le mode spectateur peut être différé.
+- Spectateur natif signalé par `GET /lol-gameflow/v1/spectate` : demande `POST /lol-gameflow/v1/spectate/quit` et attend la confirmation LCU.
+- Lecture Watch lancée par cette instance de l'agent : identifie le processus spectateur avec son chemin, son parent LCU, sa date de création et ses arguments. Si Windows masque ces arguments, un unique en-tête de journal récent doit correspondre. L'agent demande la fermeture de la fenêtre, puis termine ce seul processus si nécessaire après nouvelle vérification ; il attend sa sortie et le retour LCU.
+
+Un redémarrage de l'agent ou du client, des métadonnées insuffisantes, une correspondance ambiguë ou un changement d'activité font refuser la fermeture ciblée. Dans ce cas, quitter depuis le jeu. Aucune commande générale d'abandon de partie ni fermeture de tous les processus LoL n'est utilisée. Les détails et la validation réelle sont dans [le guide web/OBS](docs/WEB-ET-OBS.md).
+
+Un retour HTTP positif au lancement signifie que la **demande** a été acceptée par la LCU, pas que le jeu affiche déjà la carte. Le téléchargement peut échouer après l'écran des champions puis réussir à une nouvelle tentative de la même partie ; la cause exacte n'est pas établie. Voir [la procédure de diagnostic](docs/DEPANNAGE.md#chargement-spectateur-intermittent). Le succès d'un arrêt n'est annoncé qu'après confirmation.
 
 ## Sécurité et limites
 
@@ -106,7 +115,7 @@ Un retour HTTP positif signifie que la **demande** a été acceptée par la LCU,
 - La connexion HTTPS Riot vérifie normalement les certificats. La LCU possède un certificat auto-signé : un gestionnaire séparé accepte ce certificat uniquement sur `https://127.0.0.1`, lorsqu'il est présent et dans sa période de validité. Le proxy est désactivé pour cette connexion locale. Cette exception n'est pas appliquée à Riot.
 - Les redirections HTTP et les cookies sont désactivés. Chaque appel est limité à 15 secondes et les réponses à 1 Mio.
 - Les erreurs n'affichent ni corps distant ni trace technique : ces contenus pourraient inclure des clés. Les secrets ne sont pas ajoutés à un journal.
-- Aucun retry automatique, en particulier sur les commandes de lancement et d'arrêt. Après un timeout, vérifier le client LoL avant toute nouvelle demande. Une réponse 429 affiche le délai `Retry-After` lorsqu'il est fourni en secondes.
+- Aucun retry automatique des commandes de lancement et d'arrêt. Les comptes rendus de mission peuvent être retransmis sans rejouer la commande. Après un timeout, vérifier le client LoL avant toute nouvelle demande. Une réponse 429 affiche le délai `Retry-After` lorsqu'il est fourni en secondes.
 - Le menu traite les actions une par une. Le mode `--server URL` reçoit les missions du web via une connexion sortante authentifiée ; voir le guide web/OBS.
 
 ## Organisation
@@ -136,9 +145,9 @@ Avec le SDK local :
 
 Avec un SDK installé globalement, remplacer `.\.tools\dotnet\dotnet.exe` par `dotnet`. Les versions NuGet sont figées dans les fichiers projet et leurs `packages.lock.json` sont à versionner. Les packages xUnit et Microsoft Test SDK servent uniquement aux tests.
 
-Les tests vérifient notamment les entrées invalides, l'encodage des identifiants, les erreurs Riot sans fuite de clé, l'absence de clé spectateur, les états occupés de LoL et l'arrêt exclusivement spectateur. Ils utilisent des réponses HTTP simulées et ne prouvent pas la compatibilité du client LoL installé.
+Les tests vérifient notamment les entrées invalides, l'encodage des identifiants, les erreurs Riot sans fuite de clé, l'absence de clé spectateur, les états occupés de LoL et l'arrêt exclusivement spectateur. Les contrôles d'appartenance couvrent mauvais jeu, mauvaise clé, processus ancien ou ambigu et redémarrage du client. Le dernier résultat est de **118 tests réussis en Debug le 6 novembre 2026**, distinct des essais réels ; les réponses HTTP simulées ne prouvent pas à elles seules la compatibilité du client LoL installé.
 
-### Parcours réel à valider
+### Vérifications du parcours réel
 
 | Vérification | Résultat attendu |
 | --- | --- |
@@ -150,7 +159,7 @@ Les tests vérifient notamment les entrées invalides, l'encodage des identifian
 | Arrêt de l'observation | Demande acceptée puis fermeture du mode spectateur |
 | Arrêt hors mode spectateur | Aucune commande d'arrêt envoyée |
 
-La validation avec une vraie clé Riot et le client LoL demeure nécessaire sur la machine de l'utilisateur.
+Recherche Riot, affichage d'une vraie partie, capture OBS, lecture sur téléphone par QR et arrêt local ont été confirmés sur le poste utilisateur. Le tableau décrit aussi les contrôles à conserver pour une nouvelle version ; il ne signifie pas que chaque cas d'erreur a été testé manuellement. L'arrêt web complet après le correctif et le déploiement cloud restent dans [le suivi des validations](docs/AVANCEMENT.md).
 
 ## Dépannage
 
@@ -163,5 +172,7 @@ La validation avec une vraie clé Riot et le client LoL demeure nécessaire sur 
 | Commande LCU indisponible | Vérifier la compatibilité des routes avec la version actuelle du client |
 | Connexion LCU impossible | Vérifier que le client est ouvert ; relancer le diagnostic |
 | Quota atteint | Respecter le délai indiqué et éviter les recherches répétées |
+| Chargement des données spectateur impossible | Fermer l'erreur, vérifier le retour à l'accueil puis refaire une recherche explicite ; voir [le cas intermittent](docs/DEPANNAGE.md#chargement-spectateur-intermittent) |
+| Processus spectateur non identifié | Ne pas forcer l'arrêt par nom ; vérifier l'installation, le journal récent et l'instance de l'agent, puis quitter manuellement si le refus persiste |
 
 Dans le menu local, le choix 3 concerne uniquement LoL. En mode web, le bouton Arrêter pilote aussi OBS. Voir [le guide web/OBS](docs/WEB-ET-OBS.md).
