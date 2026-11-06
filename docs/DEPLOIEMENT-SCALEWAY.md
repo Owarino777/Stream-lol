@@ -6,30 +6,31 @@ L'utilisateur a reçu une invitation à une organisation ou un projet de l'écol
 
 ## Alignement au nouveau support avant le déploiement
 
-Les pages 12–18 de `Infra 2 - Scaleway.pdf` précisent la page 11 du premier support. La configuration actuelle doit être adaptée avant de suivre les commandes de création ci-dessous :
+Les pages 12–18 de `Infra 2 - Scaleway.pdf` précisent la page 11 du premier support. Les fichiers sont maintenant préparés pour ces éléments ; les valeurs réelles et les droits doivent être confirmés avant les commandes de création :
 
 | Point | Configuration actuelle | Attente du TP ou vérification restante |
 | --- | --- | --- |
-| Équipe et zone | Identifiant d'équipe obligatoire, noms et tags associés ; zone fixée à fr-par-1 | Confirmer l'équipe et la zone attribuées avant le plan réel. |
+| Équipe et zone | Identifiant d'équipe et zone obligatoires, sans valeur implicite ; noms et tags associés | Confirmer le projet, l'équipe et la zone attribués avant le plan réel. |
 | Machine | DEV1-M, toute autre valeur refusée | Consigne de l'enseignant appliquée ; vérifier droits et disponibilité dans la zone. |
 | Disque | SBS 20 Go, 5 000 IOPS, delete_on_termination = true | Paramètres explicites et couverts par les tests du plan simulé. |
-| Clé SSH | Contenu public injecté dans cloud-init | Ajouter la ressource scaleway_iam_ssh_key demandée ; les clés d'autres équipes ne doivent pas être gérées par ce state. |
-| Initialisation | cloud-init intégré au main.tf | Extraire le fichier cloud-init.yaml demandé. |
-| Outputs | public_ip, application_url, media_url | Prévoir aussi web_url et mediamtx_base_url attendus par le TP. |
+| Clé SSH | Chemin .pub validé, ressource scaleway_iam_ssh_key dédiée au projet et clé transmise à cloud-init | Créer la clé de l'équipe ; aucune clé privée ni clé d'une autre équipe dans ce state. |
+| Initialisation | Fichier cloud-init.yaml séparé, rendu par templatefile | Rendu YAML vérifié localement ; exécution sur la VM encore à tester. |
+| Outputs | public_ip, web_url, mediamtx_base_url ; anciens noms application_url et media_url conservés | Les URLs HTTPS ne seront connues qu'après création de l'IP publique. |
 | Chemins | infra/scaleway et /opt/lol-watch | Le support illustre lol-scaleway et /opt/lol ; conserver des chemins cohérents entre les fichiers et la procédure retenue. |
 | Exposition | Caddy HTTPS, 80/443 et média 8189 TCP/UDP | Le support illustre HTTP public 80/8889 et UDP 8189. Notre agent exige HTTPS pour un serveur ou un relais public : traiter ces différences ensemble. |
 
-Les sections suivantes restent une référence de la préparation initiale, pas une preuve que les attentes du nouveau TP sont déjà couvertes. Ne pas exécuter apply avant cet alignement et la relecture d'un plan réel dans le projet de l'équipe.
+Les écarts de chemins et le choix HTTPS sont documentés : ils ne sont pas une preuve de fonctionnement cloud. Ne pas exécuter apply avant confirmation du périmètre, des coûts et relecture d'un plan réel dans le projet de l'équipe.
 
 ## Limites sur le compte partagé de l'enseignant
 
-Les messages de l'enseignant confirment DEV1-M et la suppression des ressources à la fin. Le module décrit une seule VM, un seul disque racine, une seule IPv4 et un seul groupe de sécurité ; il n'ajoute ni GPU ni pool de machines. La variable instance_type est limitée à DEV1-M. Le disque n'est pas exposé comme une taille libre dans les variables. Le projet est explicite sur les ressources ; l'organisation et l'identifiant d'équipe n'ont pas de valeur par défaut. Les tests refusent notamment un autre type de VM et une équipe vide.
+Les messages de l'enseignant confirment DEV1-M et la suppression des ressources à la fin. Le module décrit quatre ressources : une clé SSH IAM d'équipe, une IPv4, un groupe de sécurité et une seule VM avec son disque racine. Il n'ajoute ni GPU ni pool de machines. La variable instance_type est limitée à DEV1-M. Le disque n'est pas exposé comme une taille libre dans les variables. Le projet est explicite sur les ressources ; l'organisation, l'équipe et la zone n'ont pas de valeur par défaut. Les tests refusent notamment un autre type de VM, une équipe vide, une zone invalide et un chemin ne désignant pas une clé publique.
 
 Ces protections locales ne remplacent ni les permissions de l'organisation ni la relecture du plan. Les ressources d'autres projets, du projet default ou d'autres équipes ne doivent pas être importées dans ce state pour les supprimer. Avant apply, vérifier le Project ID attribué, les noms `lol-watch-EQUIPE`, le nombre de créations et les éventuels remplacements ou suppressions. La suppression demandée en fin de TP sera préparée dans un plan distinct puis vérifiée dans la console ; aucun minuteur ni destruction automatique n'est ajouté.
 
 ## Ressources prévues dans la préparation actuelle
 
-- Une VM Linux `DEV1-M`, Ubuntu 24.04 (`ubuntu_noble`), à Paris `fr-par-1` tant qu'aucune autre zone n'est confirmée.
+- Une clé publique SSH IAM nommée pour l'équipe et rattachée au projet choisi.
+- Une VM Linux `DEV1-M`, Ubuntu 24.04 (`ubuntu_noble`), dans la zone explicitement confirmée pour l'équipe.
 - Un disque racine SBS de 20 Go, 5 000 IOPS, supprimé avec la VM lors de la destruction Terraform.
 - Une adresse IPv4 réservée et un groupe de sécurité avec refus entrant par défaut.
 - SSH TCP 22 limité à l'IPv4 publique administrateur en `/32`.
@@ -57,8 +58,11 @@ Copier `infra/scaleway/terraform.tfvars.example` vers `infra/scaleway/terraform.
 - `project_id` par l'UUID du projet Scaleway ;
 - `organization_id` par l'UUID de l'organisation de l'enseignant ;
 - `team_id` par l'identifiant d'équipe confirmé, de 3 à 24 lettres minuscules, chiffres ou tirets ;
+- `zone` par la zone confirmée, par exemple `fr-par-1` uniquement si elle est bien attribuée à l'équipe ;
 - `admin_cidr` par l'IPv4 **publique** du poste suivie de `/32` — l'IP Wi-Fi `10.x.x.x` n'est pas cette adresse publique ;
-- `ssh_public_key` par le contenu complet du fichier `.pub`.
+- `ssh_public_key_path` par le chemin du fichier `.pub`, par exemple `../../.tools/ssh/lol-watch.pub` depuis ce dossier Terraform.
+
+Le chemin de clé remplace l'ancienne variable ssh_public_key contenant le texte de la clé. Un ancien terraform.tfvars local doit être adapté : la nouvelle zone est également obligatoire. Les fixtures sous tests/fixtures servent uniquement aux tests, pas à la connexion de l'équipe.
 
 ## 2. Préparer l'archive et le plan
 
@@ -148,4 +152,4 @@ terraform test
 
 Les tests Terraform utilisent un provider simulé : ils vérifient les règles réseau et le plan sans créer de ressource réelle. Ils ne prouvent pas la disponibilité du type de VM, de l'image, des certificats ou le fonctionnement de la vidéo dans les réseaux visés.
 
-Dernier résultat le 6 novembre 2026 : configuration valide, formatage vérifié et 4 tests simulés réussis, dont refus d'une taille non autorisée et vérification du disque supprimable. Aucun appel de création cloud n'a été exécuté. Le projet de l'équipe reste à identifier dans la console.
+Dernier résultat le 6 novembre 2026 : configuration valide, formatage vérifié et 6 tests simulés réussis, dont refus d'une taille non autorisée, vérification du disque supprimable, zone explicite et chemin de clé publique. Le rendu cloud-init a été décodé comme YAML avec des valeurs factices, sans secret applicatif. Aucun appel de création cloud n'a été exécuté. Le projet de l'équipe reste à identifier dans la console.

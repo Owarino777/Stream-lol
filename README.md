@@ -19,7 +19,7 @@ Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer su
 | Commande web et pilotage OBS | Parcours avec une vraie partie validé jusqu'au téléphone ; cycle complet depuis le bouton Arrêter à revérifier après mise à jour de l'agent |
 | Sessions, liens dynamiques et QR | Lecture physique sur téléphone validée |
 | Installation de la PWA | Manifeste, icônes et service worker présents ; installation HTTPS à tester |
-| VM Terraform + Compose | Préparation initiale validée sans cloud ; à adapter au nouveau cours avant le déploiement réel |
+| VM Terraform + Compose | Préparation technique alignée au TP : DEV1-M, SBS 20 Go, SSH IAM, zone explicite et cloud-init ; 6 tests simulés, accès et plan réel à préparer |
 
 Les pages 9 et 10 expliquent Terraform avec un exemple Nginx. L'exercice final page 11 est la VM Linux ; Kubernetes reste l'architecture cible du schéma.
 

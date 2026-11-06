@@ -33,6 +33,10 @@ Historique créé le 6 novembre 2026. La première partie a été reconstituée 
 - 4 tests Terraform avec provider simulé réussis, configuration et formatage validés. Aucun plan authentifié, apply ou destroy réel exécuté ; le projet attribué et la zone restent à confirmer.
 - Audit détaillé des diapositives : composants du MVP séparés de l'architecture cible non implémentée (Kubernetes, autoscaling, PostgreSQL, supervision, favoris, commandes caméra et gestion de plusieurs postes/relais).
 - Archive de déploiement renforcée : exclusion des données de sessions et des fichiers .env locaux, même présents sous les dossiers source.
+- Alignement technique complémentaire : clé SSH IAM dédiée au projet, zone obligatoire et explicite sur les ressources, chemin de clé publique .pub validé et provider séparé dans providers.tf.
+- Fichier cloud-init.yaml séparé ; rendu YAML vérifié avec valeurs factices et sans secrets applicatifs.
+- Outputs web_url et mediamtx_base_url ajoutés ; application_url et media_url conservés pour les procédures existantes.
+- Total porté à 6 tests Terraform simulés réussis. Aucun plan authentifié ni création réelle ; noms de projet, équipe, zone et permissions toujours à confirmer.
 
 ### Pour utiliser le correctif
 
@@ -41,6 +45,8 @@ Fermer l'ancienne instance de l'agent, puis relancer `agent.cmd` ou `agent.cmd -
 ### Versionnement
 
 Modifications regroupées en trois commits : correctif de l'agent et tests, protections de la préparation cloud et archive, puis documentation et audit. Chaque groupe contient au maximum 10 fichiers. Le code Terraform commité ne crée pas de ressources par lui-même ; aucun workflow GitHub de déploiement automatique n'est ajouté.
+
+La préparation technique complémentaire du TP et sa documentation sont sauvegardées dans deux groupes supplémentaires, respectivement neuf et quatre fichiers. Les contrôles utilisent un provider simulé, sans opération sur le compte de l'enseignant.
 
 ## 2026-11-03 — première base versionnée
 

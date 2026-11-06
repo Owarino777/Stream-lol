@@ -46,7 +46,7 @@ Le grand schéma représente une cible plus large que ce MVP. Il n'est pas enti�
 
 La mention « service autoscalable » n'est donc pas un résultat atteint. Les pages 11–18 du support détaillent d'abord une étape à une VM. Cette étape peut être réalisée sans ajouter maintenant tous les composants du schéma ; ils restent à développer si une séance ou un livrable ultérieur les exige.
 
-Contrôles refaits pendant cet audit : 118 tests .NET réussis en Debug, vérification du formatage, configuration Terraform valide et 4 tests de plan simulé réussis. Aucun appel de création Scaleway n'a été exécuté. L'archive cloud a été régénérée avec exclusion des dossiers data et des fichiers .env locaux ; la présence d'un fichier de sessions dans le dossier source ne doit pas l'embarquer dans le déploiement.
+Contrôles refaits pendant cet audit : 118 tests .NET réussis en Debug, vérification du formatage, configuration Terraform valide et initialement 4 tests de plan simulé réussis. La préparation complémentaire ci-dessous porte ce dernier total à 6 et valide aussi le rendu YAML de cloud-init. Aucun appel de création Scaleway n'a été exécuté. L'archive cloud a été régénérée avec exclusion des dossiers data et des fichiers .env locaux ; la présence d'un fichier de sessions dans le dossier source ne doit pas l'embarquer dans le déploiement.
 
 ## Deuxième support : Infra 2 - Scaleway.pdf
 
@@ -55,17 +55,17 @@ Les pages 1–11 reprennent le premier parcours. Les pages 12–18 précisent le
 | Pages | Travail demandé | État du dépôt ou action restante |
 | --- | --- | --- |
 | 12 | Outils, équipe, accès API, IDs de projet/organisation et clé SSH | Terraform présent localement ; préparer les accès dans l'organisation fournie, sans partager les secrets. Vérifier la zone de l'équipe. |
-| 13 | Clé IAM SSH, IP publique, groupe de sécurité et VM DEV1-M | DEV1-M verrouillé par validation ; projet explicite, noms et tags d'équipe ajoutés à la préparation. Clé IAM SSH à ajouter et zone fr-par-1 à confirmer. |
+| 13 | Clé IAM SSH, IP publique, groupe de sécurité et VM DEV1-M | Les quatre ressources sont décrites, DEV1-M verrouillé ; projet et zone explicites, noms et tags d'équipe. Valeurs réelles et permissions à confirmer avant création. |
 | 13 | Disque SBS de 20 Go, 5 000 IOPS, suppression avec la VM | Paramètres explicites et vérifiés dans un plan simulé ; création et suppression réelles non effectuées. |
-| 13 | cloud-init.yaml pour Docker et Compose v2 | cloud-init est actuellement intégré dans main.tf ; l'extraire dans le fichier demandé. Le provider est dans versions.tf plutôt que providers.tf, différence de classement sans effet Terraform. |
-| 14 | Outputs public_ip, web_url, mediamtx_base_url, plan relu et apply | public_ip existe ; application_url et media_url sont les noms actuels. Préparer les noms demandés, puis un vrai plan et sa relecture. Aucun apply réel effectué. |
+| 13 | cloud-init.yaml pour Docker et Compose v2 | Fichier séparé présent et rendu YAML vérifié. Provider dans providers.tf, contraintes de version dans versions.tf. Exécution du démarrage à tester sur la VM. |
+| 14 | Outputs public_ip, web_url, mediamtx_base_url, plan relu et apply | Les trois outputs sont présents, avec les anciens noms conservés. Le vrai plan et sa relecture restent à faire. Aucun apply réel effectué. |
 | 15–16 | Déployer le web et MediaMTX, annoncer l'IP publique, relier l'agent et le QR | Dockerfile, Compose et configuration existent. Déploiement et connexions externes à tester. |
 | 17 | Lecture en réseau mobile, preuves et second plan No changes | À réaliser après le déploiement ; un test local et un plan simulé ne suffisent pas. |
 | 18 | Suppression des ressources de l'équipe et state vide | À réaliser après démonstration et relecture du plan de suppression. Aucun ordre de destruction n'a été exécuté à partir de ce document. |
 
-L'organisation et l'identifiant d'équipe sont désormais des entrées obligatoires, sans choix partagé par défaut. Le message de l'enseignant confirme le compte partagé, DEV1-M uniquement et la suppression en fin de séance. Le projet de l'équipe n'est pas encore identifié dans la liste de l'organisation ; aucune ressource ne sera créée sur la seule base des captures.
+L'organisation, la zone et l'identifiant d'équipe sont des entrées obligatoires, sans choix partagé par défaut ; la clé est fournie par son chemin .pub. Le message de l'enseignant confirme le compte partagé, DEV1-M uniquement et la suppression en fin de séance. Le projet de l'équipe n'est pas encore identifié dans la liste de l'organisation ; aucune ressource ne sera créée sur la seule base des captures.
 
-Autres différences à traiter : destination `/opt/lol-watch` au lieu de `/opt/lol` dans l'exemple ; clé publique fournie comme contenu plutôt que comme chemin. Le cours utilise les ports 80/8889/8189 et des URLs HTTP publiques, tandis que le dépôt prévoit Caddy/HTTPS et du média TCP en complément de l'UDP. L'agent refuse volontairement les destinations HTTP publiques : adapter l'ensemble de façon cohérente avant le déploiement, plutôt que recopier ces URLs dans la configuration actuelle. Voir [le guide Scaleway](DEPLOIEMENT-SCALEWAY.md).
+Différences de la variante retenue : destination `/opt/lol-watch` au lieu de `/opt/lol` dans l'exemple ; Caddy/HTTPS sur 80/443 et du média TCP en complément de l'UDP, alors que le cours illustre du HTTP public sur 80/8889. Le web et MediaMTX restent accessibles par le proxy HTTPS. L'agent refuse volontairement les destinations HTTP publiques : ne pas recopier ces URLs dans cette configuration. Ces choix et leurs limites sont décrits dans [le guide Scaleway](DEPLOIEMENT-SCALEWAY.md).
 
 ## Vérifications transverses
 
@@ -77,14 +77,14 @@ Autres différences à traiter : destination `/opt/lol-watch` au lieu de `/opt/l
 | Lecteur mobile | Test physique avec QR, vidéo et son | Installation de la PWA en HTTPS non testée. |
 | Interface | Vérifications Chrome au format mobile et interactions effectuées | Audit complet clavier, lecteur d'écran, zoom et autres navigateurs non effectué. |
 | Secrets | Saisie masquée, réponses sensibles non journalisées, exclusions Git | Les journaux créés par Riot peuvent contenir les arguments ; ne pas les partager bruts. |
-| Terraform | Format, validation et 4 tests de plan simulé réussis le 6 novembre : VM DEV1-M, disque imposé, portée de projet et refus d'entrées non autorisées | Aucun apply réel ; reste de l'alignement au cours à terminer, puis disponibilité et dérive réelle à contrôler. |
-| Git | Snapshot initial du 3 novembre en 12 commits ; mise à jour du 6 novembre répartie en trois groupes : agent/tests, préparation cloud, documentation | Au maximum 10 fichiers par commit. `git status -sb` permet de vérifier la synchronisation avec origin/main ; aucun déploiement cloud n'est déclenché par ce versionnement. |
+| Terraform | Format, validation et 6 tests de plan simulé réussis le 6 novembre ; rendu YAML vérifié pour cloud-init | Aucun apply réel ; vérifier projet, zone, droits, disponibilité, coût et dérive réelle. |
+| Git | Snapshot initial du 3 novembre en 12 commits ; mise à jour du 6 novembre en trois premiers groupes puis deux groupes pour l'alignement technique du TP et sa documentation | Au maximum 10 fichiers par commit. `git status -sb` permet de vérifier la synchronisation avec origin/main ; aucun déploiement cloud n'est déclenché par ce versionnement. |
 
 ## Prochaines actions
 
 1. Relancer le nouvel agent et refaire une session web réelle jusqu'au bouton Arrêter. Confirmer OBS arrêté, fenêtre spectateur fermée, client LoL conservé et session Terminée.
 2. Vérifier l'invitation Scaleway, le projet, les droits, l'équipe et la zone attribuée.
-3. Adapter le Terraform et la documentation au deuxième support, puis tester sans créer de ressources.
+3. Créer la clé SSH d'équipe et renseigner les valeurs confirmées dans le terraform.tfvars local, puis vérifier le périmètre avant le plan réel.
 4. Préparer un plan réel, contrôler noms, coûts et permissions, puis procéder au déploiement autorisé.
 5. Tester le QR en 4G/5G, HTTPS et l'installation de la PWA ; conserver des preuves sans secrets, obtenir No changes puis supprimer les ressources du TP selon les consignes.
 
