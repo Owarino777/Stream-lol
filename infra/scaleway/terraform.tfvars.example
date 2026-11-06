@@ -1,3 +1,7 @@
-project_id     = "00000000-0000-0000-0000-000000000000"
-admin_cidr     = "203.0.113.10/32"
-ssh_public_key = "ssh-ed25519 REMPLACER_PAR_TA_CLE_PUBLIQUE"
+# Ne pas reprendre les IDs d'une autre équipe ni choisir le projet default au hasard.
+project_id      = "00000000-0000-0000-0000-000000000000"
+organization_id = "00000000-0000-0000-0000-000000000000"
+team_id         = "REMPLACER-PAR-EQUIPE"
+admin_cidr      = "203.0.113.10/32"
+ssh_public_key  = "ssh-ed25519 REMPLACER_PAR_TA_CLE_PUBLIQUE"
+# instance_type est verrouillé sur DEV1-M par validation.

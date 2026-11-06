@@ -1,9 +1,13 @@
 resource "scaleway_instance_ip" "public" {
-  type = "routed_ipv4"
+  type       = "routed_ipv4"
+  project_id = var.project_id
+  tags       = local.resource_tags
 }
 
 resource "scaleway_instance_security_group" "web" {
-  name                    = "lol-watch"
+  name                    = local.resource_name
+  project_id              = var.project_id
+  tags                    = local.resource_tags
   inbound_default_policy  = "drop"
   outbound_default_policy = "accept"
   stateful                = true
@@ -29,10 +33,12 @@ resource "scaleway_instance_security_group" "web" {
 }
 
 locals {
-  app_domain   = "app.${scaleway_instance_ip.public.address}.sslip.io"
-  media_domain = "video.${scaleway_instance_ip.public.address}.sslip.io"
-  compose      = "/usr/bin/docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml"
-  unit         = <<-UNIT
+  resource_name = "lol-watch-${var.team_id}"
+  resource_tags = ["lol-watch", "training", "team:${var.team_id}"]
+  app_domain    = "app.${scaleway_instance_ip.public.address}.sslip.io"
+  media_domain  = "video.${scaleway_instance_ip.public.address}.sslip.io"
+  compose       = "/usr/bin/docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml"
+  unit          = <<-UNIT
     [Unit]
     Description=LoL Watch web and video relay
     Requires=docker.service
@@ -53,12 +59,20 @@ locals {
 }
 
 resource "scaleway_instance_server" "web" {
-  name              = "lol-watch"
+  name              = local.resource_name
+  project_id        = var.project_id
   type              = var.instance_type
   image             = "ubuntu_noble"
   ip_id             = scaleway_instance_ip.public.id
   security_group_id = scaleway_instance_security_group.web.id
-  tags              = ["lol-watch", "training"]
+  tags              = local.resource_tags
+  root_volume {
+    name                  = "${local.resource_name}-root"
+    volume_type           = "sbs_volume"
+    size_in_gb            = 20
+    sbs_iops              = 5000
+    delete_on_termination = true
+  }
   user_data = {
     cloud-init = "#cloud-config\n${yamlencode({
       package_update = true

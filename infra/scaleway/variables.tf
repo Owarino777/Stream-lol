@@ -7,6 +7,24 @@ variable "project_id" {
   }
 }
 
+variable "organization_id" {
+  description = "UUID de l'organisation de l'enseignant, à confirmer avant tout plan réel."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.organization_id))
+    error_message = "Indiquer l'UUID de l'organisation attribuée pour ce TP."
+  }
+}
+
+variable "team_id" {
+  description = "Identifiant de l'équipe utilisé dans les noms et tags, sans valeur partagée par défaut."
+  type        = string
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$", var.team_id))
+    error_message = "Utiliser 3 à 24 lettres minuscules, chiffres ou tirets, sans tiret au début ni à la fin."
+  }
+}
+
 variable "admin_cidr" {
   description = "Adresse IPv4 publique de l'administrateur au format x.x.x.x/32."
   type        = string
@@ -26,9 +44,13 @@ variable "ssh_public_key" {
 }
 
 variable "instance_type" {
-  description = "Type de VM de démonstration, à vérifier dans le catalogue et la tarification Scaleway."
+  description = "Type imposé par l'enseignant. Toute autre taille est refusée pour ce TP."
   type        = string
-  default     = "DEV1-S"
+  default     = "DEV1-M"
+  validation {
+    condition     = var.instance_type == "DEV1-M"
+    error_message = "Ce TP autorise uniquement DEV1-M. Ne pas augmenter la taille sur le compte partagé."
+  }
 }
 
 variable "source_bundle" {

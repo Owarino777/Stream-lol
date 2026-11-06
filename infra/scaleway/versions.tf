@@ -9,7 +9,8 @@ terraform {
 }
 
 provider "scaleway" {
-  project_id = var.project_id
-  zone       = "fr-par-1"
-  region     = "fr-par"
+  project_id      = var.project_id
+  organization_id = var.organization_id
+  zone            = "fr-par-1"
+  region          = "fr-par"
 }
