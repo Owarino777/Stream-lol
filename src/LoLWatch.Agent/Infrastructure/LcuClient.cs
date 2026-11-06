@@ -7,14 +7,14 @@ using LoLWatch.Core.Infrastructure;
 
 namespace LoLWatch.Agent.Infrastructure;
 
-public sealed class LcuClient(HttpClient http, Func<LcuCredentials> readCredentials) : ILeagueClient
+public sealed class LcuClient(HttpClient http, Func<LcuCredentials> readCredentials,
+    IWatchProcessController? watchProcesses = null) : ILeagueClient
 {
+    private (ActiveGame Game, DateTimeOffset LaunchedAt, LcuCredentials Client)? _ownedWatch;
+
     public async Task<string> GetPhaseAsync(CancellationToken cancellationToken)
     {
-        using var document = await SendAsync(HttpMethod.Get, "/lol-gameflow/v1/gameflow-phase", null, true, cancellationToken);
-        if (document?.RootElement.ValueKind != JsonValueKind.String)
-            throw new AgentException("État du client LoL inconnu : réponse LCU incompatible.");
-        var phase = document.RootElement.GetString()!;
+        var phase = await GetClientPhaseAsync(cancellationToken);
         if (phase is not ("None" or "Lobby")) return phase;
 
         // /watch/launch keeps the main client at home; its own lifecycle is exposed by /watch.
@@ -34,25 +34,90 @@ public sealed class LcuClient(HttpClient http, Func<LcuCredentials> readCredenti
         if (phase is not ("None" or "Lobby"))
             throw new AgentException("Le client LoL est occupé. Reviens à l'accueil ou au salon avant de lancer une observation.");
 
-        using var response = await SendAsync(HttpMethod.Post, "/lol-gameflow/v1/watch/launch", arguments, false, cancellationToken);
+        var launchedAt = DateTimeOffset.UtcNow;
+        var credentials = readCredentials();
+        using var response = await SendWithCredentialsAsync(credentials, HttpMethod.Post,
+            "/lol-gameflow/v1/watch/launch", arguments, false, cancellationToken);
+        _ownedWatch = (game, launchedAt, credentials);
     }
 
     public async Task<bool> StopAsync(CancellationToken cancellationToken)
     {
-        if (!await IsSpectatingAsync(cancellationToken))
-            return false;
-
-        using var response = await SendAsync(HttpMethod.Post, "/lol-gameflow/v1/spectate/quit", null, false, cancellationToken);
-        return true;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_ownedWatch is { } existing && !IsSameClient(existing.Client))
+                throw new AgentException("Le client LoL a redémarré depuis le lancement. Quitte l'observation manuellement.");
+            if (await GetNativeSpectatingAsync(ct))
+            {
+                using var response = await SendAsync(HttpMethod.Post, "/lol-gameflow/v1/spectate/quit", null, false, ct);
+            }
+            else
+            {
+                if (await GetWatchPhaseAsync(ct) is not ("WatchStarted" or "WatchInProgress"))
+                {
+                    _ownedWatch = null;
+                    return false;
+                }
+                if (_ownedWatch is not { } owned || watchProcesses is null)
+                    throw new AgentException("Cet agent n'a pas lancé l'observation en cours ou ne peut pas identifier son processus. Quitte-la depuis le jeu.");
+                if (!await CanStopOwnedWatchAsync(owned.Client, ct))
+                    throw new AgentException("L'état du client LoL a changé. Aucun processus n'a été arrêté.");
+                await watchProcesses.StopAsync(owned.Game, owned.LaunchedAt,
+                    token => CanStopOwnedWatchAsync(owned.Client, token), ct);
+            }
+            for (var attempt = 0; ; attempt++)
+            {
+                if (!await IsSpectatingAsync(ct)) break;
+                if (attempt >= 10)
+                    throw new AgentException("L'arrêt n'est pas encore confirmé par le client LoL. Vérifie le jeu avant de continuer.");
+                await Task.Delay(TimeSpan.FromMilliseconds(300), ct);
+            }
+            _ownedWatch = null;
+            return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new AgentException("L'arrêt du mode spectateur a dépassé le délai prévu. Vérifie le jeu avant de continuer.");
+        }
     }
 
     public async Task<bool> IsSpectatingAsync(CancellationToken cancellationToken)
     {
-        using var state = await SendAsync(HttpMethod.Get, "/lol-gameflow/v1/spectate", null, true, cancellationToken);
+        if (await GetNativeSpectatingAsync(cancellationToken)) return true;
+        return await GetWatchPhaseAsync(cancellationToken) is "WatchStarted" or "WatchInProgress";
+    }
+
+    private bool IsSameClient(LcuCredentials expected)
+    {
+        var current = readCredentials();
+        return expected.ProcessId == current.ProcessId && expected.Port == current.Port
+            && expected.CreateBasicToken() == current.CreateBasicToken();
+    }
+
+    private async Task<bool> CanStopOwnedWatchAsync(LcuCredentials expected, CancellationToken ct) =>
+        IsSameClient(expected)
+        && await GetClientPhaseAsync(ct) is "None" or "Lobby"
+        && !await GetNativeSpectatingAsync(ct)
+        && await GetWatchPhaseAsync(ct) is "WatchStarted" or "WatchInProgress";
+
+    private async Task<string> GetClientPhaseAsync(CancellationToken ct)
+    {
+        using var document = await SendAsync(HttpMethod.Get, "/lol-gameflow/v1/gameflow-phase", null, true, ct);
+        if (document?.RootElement.ValueKind != JsonValueKind.String)
+            throw new AgentException("État du client LoL inconnu : réponse LCU incompatible.");
+        return document.RootElement.GetString()!;
+    }
+
+    private async Task<bool> GetNativeSpectatingAsync(CancellationToken ct)
+    {
+        using var state = await SendAsync(HttpMethod.Get, "/lol-gameflow/v1/spectate", null, true, ct);
         if (state?.RootElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new AgentException("Impossible de confirmer le mode spectateur. Aucun arrêt n'a été envoyé.");
-        if (state.RootElement.GetBoolean()) return true;
-        return await GetWatchPhaseAsync(cancellationToken) is "WatchStarted" or "WatchInProgress";
+        return state.RootElement.GetBoolean();
     }
 
     private async Task<string> GetWatchPhaseAsync(CancellationToken cancellationToken)

@@ -105,6 +105,24 @@ public sealed class WorkerTests
         Assert.True(fixture.Reports.Last().Success);
     }
 
+    [Fact]
+    public async Task AFailedGameStopIsReportedAndKeepsTheSessionOwnedForRetry()
+    {
+        using var fixture = new Fixture { League = { FailStop = true } };
+        var worker = fixture.Worker(); var first = fixture.Start();
+        await worker.ExecuteMissionAsync(first, default);
+        var stop = new AgentMission { SessionId = first.SessionId, Action = "stop" };
+        await worker.ExecuteMissionAsync(stop, default);
+        Assert.False(fixture.Reports.Last().Success);
+        await worker.ExecuteMissionAsync(fixture.Start(), default);
+        Assert.Equal(1, fixture.League.LaunchCount);
+        fixture.League.FailStop = false;
+        await worker.ExecuteMissionAsync(stop, default);
+        Assert.True(fixture.Reports.Last().Success);
+        await worker.ExecuteMissionAsync(fixture.Start(), default);
+        Assert.Equal(2, fixture.League.LaunchCount);
+    }
+
     private sealed class Fixture : HttpMessageHandler
     {
         public FakeLeague League { get; } = new();
@@ -147,13 +165,19 @@ public sealed class WorkerTests
     private sealed class FakeLeague : ILeagueClient
     {
         public bool ForbidAccess { get; set; }
+        public bool FailStop { get; set; }
         public int LaunchCount { get; private set; }
         public int StopCount { get; private set; }
         private void CheckAccess() { if (ForbidAccess) throw new InvalidOperationException("Test streams must never access League."); }
         public Task<string> GetPhaseAsync(CancellationToken ct) { CheckAccess(); return Task.FromResult("InProgress"); }
         public Task<bool> IsSpectatingAsync(CancellationToken ct) { CheckAccess(); return Task.FromResult(true); }
         public Task LaunchAsync(ActiveGame game, CancellationToken ct) { CheckAccess(); LaunchCount++; return Task.CompletedTask; }
-        public Task<bool> StopAsync(CancellationToken ct) { CheckAccess(); StopCount++; return Task.FromResult(true); }
+        public Task<bool> StopAsync(CancellationToken ct)
+        {
+            CheckAccess();
+            if (FailStop) throw new AgentException("L'arrêt du spectateur n'est pas confirmé.");
+            StopCount++; return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeObs : IObsController

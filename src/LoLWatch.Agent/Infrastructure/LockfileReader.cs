@@ -7,10 +7,12 @@ namespace LoLWatch.Agent.Infrastructure;
 public sealed class LcuCredentials
 {
     private readonly string _password;
+    public int ProcessId { get; }
     public int Port { get; }
 
-    private LcuCredentials(int port, string password)
+    private LcuCredentials(int processId, int port, string password)
     {
+        ProcessId = processId;
         Port = port;
         _password = password;
     }
@@ -26,7 +28,7 @@ public sealed class LcuCredentials
             || string.IsNullOrWhiteSpace(parts[3]) || parts[3].Any(char.IsControl))
             throw new AgentException("Le lockfile LoL est invalide. Relance le client LoL puis réessaie.");
 
-        return new LcuCredentials(port, parts[3]);
+        return new LcuCredentials(processId, port, parts[3]);
     }
 
     public string CreateBasicToken() => Convert.ToBase64String(Encoding.UTF8.GetBytes($"riot:{_password}"));

@@ -67,7 +67,7 @@ try
     using var riotHttp = AgentHttpClients.CreateRiot();
     using var lcuHttp = AgentHttpClients.CreateLcu();
     var lockfileReader = new LockfileReader(lockfile);
-    var league = new LcuClient(lcuHttp, lockfileReader.Read);
+    var league = new LcuClient(lcuHttp, lockfileReader.Read, new WindowsWatchProcessController(lockfile));
     if (serverAddress is not null)
     {
         var lockDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LoLWatch");
