@@ -1,0 +1,32 @@
+#cloud-config
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+disable_root: true
+ssh_pwauth: false
+users:
+  - name: deployer
+    groups: [sudo, docker]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ["ALL=(ALL) NOPASSWD:ALL"]
+    ssh_authorized_keys:
+      - ${jsonencode(ssh_public_key)}
+write_files:
+  - path: /opt/lol-watch/source.tar.gz
+    encoding: b64
+    permissions: "0644"
+    content: ${jsonencode(source_bundle_base64)}
+  - path: /opt/lol-watch/.env.public
+    permissions: "0644"
+    content: ${jsonencode(public_environment)}
+  - path: /etc/systemd/system/lol-watch.service
+    permissions: "0644"
+    content: ${jsonencode(systemd_unit)}
+runcmd:
+  - [systemctl, enable, --now, docker]
+  - [tar, -xzf, /opt/lol-watch/source.tar.gz, -C, /opt/lol-watch]
+  - [chown, -R, "deployer:deployer", /opt/lol-watch]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, lol-watch.service]

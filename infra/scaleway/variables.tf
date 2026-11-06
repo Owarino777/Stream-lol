@@ -2,7 +2,7 @@ variable "project_id" {
   description = "Identifiant du projet Scaleway. Les clés API passent par SCW_ACCESS_KEY et SCW_SECRET_KEY."
   type        = string
   validation {
-    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.project_id))
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.project_id))
     error_message = "Indiquer un UUID de projet Scaleway."
   }
 }
@@ -34,12 +34,25 @@ variable "admin_cidr" {
   }
 }
 
-variable "ssh_public_key" {
-  description = "Clé publique SSH de l'administrateur ; ne jamais fournir la clé privée."
+variable "zone" {
+  description = "Zone attribuée à l'équipe, à confirmer avant le plan réel. Aucune zone implicite."
   type        = string
   validation {
-    condition     = can(regex("^ssh-ed25519 [A-Za-z0-9+/=]{64,}( [^\r\n]*)?$", var.ssh_public_key))
-    error_message = "Utiliser une clé publique Ed25519 sur une seule ligne."
+    condition     = can(regex("^(fr-par|nl-ams|pl-waw)-[1-3]$", var.zone))
+    error_message = "Indiquer une zone Scaleway de Paris, Amsterdam ou Varsovie ; vérifier sa disponibilité avant apply."
+  }
+}
+
+variable "ssh_public_key_path" {
+  description = "Chemin vers la clé publique Ed25519 .pub de l'équipe ; jamais vers la clé privée."
+  type        = string
+  validation {
+    condition     = endswith(var.ssh_public_key_path, ".pub") && fileexists(pathexpand(var.ssh_public_key_path))
+    error_message = "Indiquer le chemin d'un fichier .pub existant. Les chemins relatifs partent du dossier Terraform."
+  }
+  validation {
+    condition     = can(regex("^ssh-ed25519 [A-Za-z0-9+/=]{64,}( [^\r\n]*)?$", trimspace(file(pathexpand(var.ssh_public_key_path)))))
+    error_message = "Le fichier doit contenir une clé publique Ed25519 sur une seule ligne."
   }
 }
 

@@ -1,12 +1,20 @@
+resource "scaleway_iam_ssh_key" "team" {
+  name       = "${local.resource_name}-ssh"
+  project_id = var.project_id
+  public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
+}
+
 resource "scaleway_instance_ip" "public" {
   type       = "routed_ipv4"
   project_id = var.project_id
+  zone       = var.zone
   tags       = local.resource_tags
 }
 
 resource "scaleway_instance_security_group" "web" {
   name                    = local.resource_name
   project_id              = var.project_id
+  zone                    = var.zone
   tags                    = local.resource_tags
   inbound_default_policy  = "drop"
   outbound_default_policy = "accept"
@@ -61,6 +69,7 @@ locals {
 resource "scaleway_instance_server" "web" {
   name              = local.resource_name
   project_id        = var.project_id
+  zone              = var.zone
   type              = var.instance_type
   image             = "ubuntu_noble"
   ip_id             = scaleway_instance_ip.public.id
@@ -74,37 +83,15 @@ resource "scaleway_instance_server" "web" {
     delete_on_termination = true
   }
   user_data = {
-    cloud-init = "#cloud-config\n${yamlencode({
-      package_update = true
-      packages       = ["docker.io", "docker-compose-v2"]
-      disable_root   = true
-      ssh_pwauth     = false
-      users = [{
-        name = "deployer", groups = ["sudo", "docker"], shell = "/bin/bash", lock_passwd = true,
-        sudo = ["ALL=(ALL) NOPASSWD:ALL"], ssh_authorized_keys = [var.ssh_public_key]
-      }]
-      write_files = [
-        {
-          path    = "/opt/lol-watch/source.tar.gz", encoding = "b64", permissions = "0644",
-          content = filebase64("${path.module}/${var.source_bundle}")
-        },
-        {
-          path = "/opt/lol-watch/.env.public", permissions = "0644",
-          content = join("\n", [
-            "PUBLIC_IP=${scaleway_instance_ip.public.address}", "APP_DOMAIN=${local.app_domain}",
-            "MEDIA_DOMAIN=${local.media_domain}", "MEDIAMTX_PUBLIC_URL=https://${local.media_domain}",
-            "WEB_BIND=127.0.0.1", "MEDIA_BIND=127.0.0.1", ""
-          ])
-        },
-        { path = "/etc/systemd/system/lol-watch.service", permissions = "0644", content = local.unit }
-      ]
-      runcmd = [
-        ["systemctl", "enable", "--now", "docker"],
-        ["tar", "-xzf", "/opt/lol-watch/source.tar.gz", "-C", "/opt/lol-watch"],
-        ["chown", "-R", "deployer:deployer", "/opt/lol-watch"],
-        ["systemctl", "daemon-reload"],
-        ["systemctl", "enable", "lol-watch.service"]
-      ]
-    })}"
+    cloud-init = templatefile("${path.module}/cloud-init.yaml", {
+      ssh_public_key       = scaleway_iam_ssh_key.team.public_key
+      source_bundle_base64 = filebase64("${path.module}/${var.source_bundle}")
+      systemd_unit         = local.unit
+      public_environment = join("\n", [
+        "PUBLIC_IP=${scaleway_instance_ip.public.address}", "APP_DOMAIN=${local.app_domain}",
+        "MEDIA_DOMAIN=${local.media_domain}", "MEDIAMTX_PUBLIC_URL=https://${local.media_domain}",
+        "WEB_BIND=127.0.0.1", "MEDIA_BIND=127.0.0.1", ""
+      ])
+    })
   }
 }

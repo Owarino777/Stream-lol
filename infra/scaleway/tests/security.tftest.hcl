@@ -5,7 +5,8 @@ variables {
   organization_id = "00000000-0000-0000-0000-000000000000"
   team_id         = "equipe-test"
   admin_cidr     = "203.0.113.10/32"
-  ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMWvuE7m5NbVfeMxQZ0tV73m3P0kBUK7sUDvFj7Jmvdy test-only"
+  zone            = "fr-par-1"
+  ssh_public_key_path = "tests/fixtures/team.pub"
 }
 
 run "secure_vm_plan" {
@@ -43,10 +44,20 @@ run "secure_vm_plan" {
       scaleway_instance_server.web.project_id == var.project_id
       && scaleway_instance_ip.public.project_id == var.project_id
       && scaleway_instance_security_group.web.project_id == var.project_id
+      && scaleway_iam_ssh_key.team.project_id == var.project_id
       && scaleway_instance_server.web.name == "lol-watch-${var.team_id}"
       && scaleway_instance_security_group.web.name == "lol-watch-${var.team_id}"
     )
     error_message = "Les ressources doivent utiliser le projet explicite et les noms de l'équipe."
+  }
+  assert {
+    condition = (
+      scaleway_iam_ssh_key.team.public_key == trimspace(file(var.ssh_public_key_path))
+      && scaleway_instance_server.web.zone == var.zone
+      && scaleway_instance_ip.public.zone == var.zone
+      && scaleway_instance_security_group.web.zone == var.zone
+    )
+    error_message = "La clé doit rester publique et les ressources doivent utiliser la zone choisie."
   }
 }
 
@@ -72,4 +83,20 @@ run "reject_missing_team" {
     team_id = ""
   }
   expect_failures = [var.team_id]
+}
+
+run "reject_invalid_zone" {
+  command = plan
+  variables {
+    zone = "not-a-zone"
+  }
+  expect_failures = [var.zone]
+}
+
+run "reject_private_key_path" {
+  command = plan
+  variables {
+    ssh_public_key_path = "tests/fixtures/team"
+  }
+  expect_failures = [var.ssh_public_key_path]
 }
