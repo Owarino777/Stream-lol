@@ -9,9 +9,14 @@ Sends the four application secrets to the VM created by Terraform and starts the
 #>
 param(
     [Parameter(Mandatory = $true)][string]$HostAddress,
-    [string]$IdentityFile = (Join-Path (Split-Path -Parent $PSScriptRoot) '.tools\ssh\lol-watch')
+    [string]$IdentityFile
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty in parameter defaults: resolve the key here.
+if (-not $IdentityFile) {
+    $scriptDirectory = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $IdentityFile = Join-Path (Split-Path -Parent $scriptDirectory) '.tools\ssh\lol-watch'
+}
 $parsedAddress = $null
 if (-not [System.Net.IPAddress]::TryParse($HostAddress, [ref]$parsedAddress) -or
     $parsedAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) {
