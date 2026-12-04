@@ -26,7 +26,7 @@
 | Page 22 | Pod api supprimé pendant la diffusion : l'agent attend (« Serveur indisponible »), puis `stop acceptée` pour la même session, retrouvée dans PostgreSQL. |
 | Suppression | `6 to destroy` relu, `6 destroyed`, `state list` vide ; kubeconfig, plans et sauvegarde du state effacés, `docker logout`. |
 
-Non fait faute de temps : second plan **No changes**, HPA et test de charge (pages 26-27).
+Non fait faute de temps : second plan **No changes**, HPA et test de charge (pages 26-27), préparés ci-dessous.
 
 ## Deux écarts au PDF, voulus
 
@@ -71,6 +71,41 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -D
 Test : `https://app.IP.sslip.io`, agent `--server https://app.IP.sslip.io`, QR en 4G. Second plan : `plan` → **No changes**.
 
 Suppression en fin de séance : `plan -destroy -out=suppression.tfplan` (attendu **6 to destroy**), `apply suppression.tfplan`, `state list` vide, puis effacer `.tools\kubeconfig-lol.yaml`, les `.tfplan` et `docker logout rg.fr-par.scw.cloud`.
+
+## Prochaine séance : autoscaling et test de charge (pages 26-27)
+
+Préparé et vérifié hors ligne. Après le déploiement habituel (étapes 1 à 4 ci-dessus) :
+
+```powershell
+# 1. Métriques (page 26) : Kapsule fournit normalement Metrics Server
+.\scripts\kubectl.ps1 top pods -n lol
+#    Si « Metrics API not available » : installer Metrics Server
+#    .\scripts\kubectl.ps1 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml
+
+# 2. HPA + route de charge (page 27) : la route /api/public/load n'existe qu'avec -WithLoadTest
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -WithAutoscaling -WithLoadTest
+.\scripts\kubectl.ps1 get hpa -n lol          # attendu : TARGETS cpu: x%/60%, MINPODS 1, MAXPODS 6
+
+# 3. Deuxième terminal : observations datées toutes les 15 s (aussi dans .tools\hpa-observations.log)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watch-hpa.ps1 -Minutes 12
+
+# 4. Premier terminal : charge k6 (1 min à 5, 3 min à 20 utilisateurs, puis arrêt)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app.IP.sslip.io/api/public/load
+
+# 5. Après le test : désactiver la route de charge (le HPA reste)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -WithAutoscaling
+```
+
+Attendu (page 27, « deux observations datées ») : pendant la charge, CPU au-dessus de 60 % et réplicas qui montent jusqu'à 6 au plus ; après l'arrêt, retour à 1 pod. Le retour est lent : le HPA attend par défaut **5 minutes** de stabilisation avant de réduire. Noter l'heure de fin de k6 et celle du retour à 1 pod (délai demandé page 27).
+
+Choix :
+
+- Route `/api/public/load` : calcul local borné (100 000 SHA-256, environ 35 ms de CPU), sans appel à Riot, sans paramètre ni stockage. Elle échappe à la limite de 120 requêtes/min (k6 part d'une seule adresse) et n'existe que si `LOAD_TEST_ROUTE=true`.
+- Le Deployment `api` ne fixe plus `replicas` : le HPA le pilote sans être réécrit à chaque déploiement (page 26).
+- k6 1.4.2 dans Docker (`grafana/k6`), comme Terraform et kubectl.
+- Sessions dans PostgreSQL : les pods ajoutés par le HPA servent les mêmes sessions.
+
+Vérifié le 4 décembre 2026 : test web (route absente par défaut, présente et non limitée avec `LOAD_TEST_ROUTE`), mesure de la route (35 ms sur 1 CPU), essai k6 de 10 s contre une instance locale (277 requêtes, 100 % de réussite, CPU saturé), manifestes valides.
 
 ## Vérifié hors ligne (4 décembre 2026)
 

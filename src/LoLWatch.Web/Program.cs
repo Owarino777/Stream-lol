@@ -82,6 +82,18 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+if (settings.LoadTestRoute)
+{
+    // Load test (PDF infra 3, page 27): fixed, bounded CPU work, no Riot call, no input, no storage.
+    // Not rate limited on purpose (k6 runs from a single address); disabled unless LOAD_TEST_ROUTE=true.
+    app.MapGet("/api/public/load", () =>
+    {
+        var digest = new byte[32];
+        for (var i = 0; i < LoadTest.Rounds; i++)
+            digest = System.Security.Cryptography.SHA256.HashData(digest);
+        return Results.Ok(new { rounds = LoadTest.Rounds, digest = Convert.ToHexString(digest[..4]) });
+    });
+}
 app.MapGet("/api/public/config", () => new { relay = settings.Relay.AbsoluteUri.TrimEnd('/'), settings.TestStreamOnly });
 app.MapGet("/api/public/sessions/{id:guid}", (Guid id, SessionStore store) =>
     store.Get(id) is { } s ? Results.Ok(new { s.Id, s.State, s.ReadUrl }) : Results.NotFound());
@@ -144,6 +156,7 @@ static HttpClient CreateRiotHttpClient() => new(new HttpClientHandler
 })
 { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1024 * 1024 };
 
+public static class LoadTest { public const int Rounds = 100_000; }
 public sealed record CreateSession(Guid RequestId, string? Player);
 public sealed record CreateTestSession(Guid RequestId);
 public sealed record MediaAuth(string? Action, string? Path, string? Token);

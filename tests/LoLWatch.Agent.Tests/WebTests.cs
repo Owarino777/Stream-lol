@@ -120,7 +120,20 @@ public sealed class WebTests
         Assert.Equal(HttpStatusCode.OK, good.StatusCode);
     }
 
-    private sealed class TestFactory(bool testMode = false) : WebApplicationFactory<LoLWatch.Web.WebEntryPoint>
+    [Fact]
+    public async Task LoadRouteExistsOnlyWhenEnabled()
+    {
+        using var disabled = new TestFactory();
+        Assert.Equal(HttpStatusCode.NotFound, (await disabled.CreateClient().GetAsync("/api/public/load")).StatusCode);
+        using var enabled = new TestFactory(loadTest: true);
+        var client = enabled.CreateClient();
+        for (var i = 0; i < 130; i++) // above the 120/min rate limit of the API: the load route is not limited
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/public/load")).StatusCode);
+        using var body = JsonDocument.Parse(await (await client.GetAsync("/api/public/load")).Content.ReadAsStringAsync());
+        Assert.Equal(global::LoadTest.Rounds, body.RootElement.GetProperty("rounds").GetInt32());
+    }
+
+    private sealed class TestFactory(bool testMode = false, bool loadTest = false) : WebApplicationFactory<LoLWatch.Web.WebEntryPoint>
     {
         public const string AdminToken = "admin-integration-test-only";
         public const string AgentToken = "agent-integration-test-only";
@@ -137,6 +150,7 @@ public sealed class WebTests
                 ["MEDIAMTX_PUBLISH_TOKEN"] = PublishToken,
                 ["RIOT_API_KEY"] = testMode ? null : "RGAPI-test-only",
                 ["TEST_STREAM_ONLY"] = testMode.ToString(),
+                ["LOAD_TEST_ROUTE"] = loadTest.ToString(),
                 ["MEDIAMTX_PUBLIC_URL"] = "https://media.example.com",
                 ["SESSIONS_FILE"] = _path
             }));
