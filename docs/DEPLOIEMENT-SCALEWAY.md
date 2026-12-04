@@ -4,6 +4,20 @@
 
 À montrer au professeur (page 11) : **dépôt, URL web, QR vidéo lu sur téléphone en 4G/5G, second plan sans changement**. Puis **suppression obligatoire** avant de quitter la séance (page 18). Ne jamais laisser une VM entre deux séances : le compte est partagé et facturé.
 
+## Séance du 4 décembre 2026 — TP réalisé
+
+| Étape | Résultat |
+| --- | --- |
+| Plan relu et validé par l'enseignant | `3 to add` (IP, groupe de sécurité, VM DEV1-M, disque local 40 Go). |
+| `apply` | `3 added`, IP `51.15.232.241`. |
+| cloud-init, secrets | `status: done` ; secrets transmis par `configure-cloud.ps1` (SSH). |
+| Web | `https://app.51.15.232.241.sslip.io/health` = 200, certificat valide. |
+| Vidéo | Session en Diffusion, QR lu sur téléphone (validé par l'enseignant) ; Arrêter : `stop acceptée`. |
+| Second plan | **No changes.** |
+| Suppression | `3 to destroy` relu, `3 destroyed`, `state list` vide ; plans effacés, empreinte SSH oubliée. |
+
+Leçons : une seule session à la fois par poste (le client LoL n'observe qu'une partie) ; ne pas ouvrir le lien vidéo avant l'état Diffusion (le relais refuse la lecture et le navigateur affiche une fenêtre d'identification).
+
 ## Ce que crée le module `infra/scaleway`
 
 | Ressource (page 13) | Configuration |
