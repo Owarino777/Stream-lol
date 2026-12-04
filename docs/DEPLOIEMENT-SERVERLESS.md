@@ -26,6 +26,21 @@ Le PDF décrit une VM DEV1-M créée par Terraform. Après échange avec l'ensei
 
 Le journal complet est conservé hors dépôt. Les scripts de cette séance (`.tools/scaleway-serverless-plan`) sont remplacés par le module versionné ci-dessous.
 
+## Séance du 4 décembre — déploiement réel par Terraform
+
+La VM DEV1-M a d'abord été tentée : `apply` refusé (`insufficient permissions: create ssh_key`, puis `write volume` sur le disque SBS). Les droits du compte ne couvrent ni IAM ni Block Storage ; IP et groupe de sécurité créés puis supprimés (`2 destroyed`). La clé SSH passe désormais par cloud-init (plus de `scaleway_iam_ssh_key`).
+
+| Étape | Résultat |
+| --- | --- |
+| Phase 1 (registre + namespace) | `2 to add` relu, `2 added`. |
+| Image | Poussée, digest `sha256:936e6f37…30dad5`. |
+| Phase 2 (conteneur web) | `1 to add` relu, `1 added` ; `/health` = 200. |
+| Tests | Connexion admin, recherche Riot et création de session ; agent connecté, spectateur LoL lancé, OBS configuré, arrêt reçu. Vidéo impossible : pas de MediaMTX dans le cloud (QR vers `127.0.0.1:8889`). |
+| Second plan | `memory_limit_bytes` arrondi par l'API (corrigé), puis **No changes**. |
+| Suppression | `3 to destroy` relu, `3 destroyed`, `state list` vide. Plans et sauvegarde du state (secrets) effacés, `docker logout`. |
+
+Pour la vidéo et la suite (Kubernetes, PDF « infra 3 »), demander les droits Block Storage, Kubernetes, VPC et Relational Database.
+
 ## Module `infra/scaleway-serverless`
 
 Un seul state couvre tout le périmètre de l'équipe, en deux phases relues chacune par un plan complet (sans `-target`) :
