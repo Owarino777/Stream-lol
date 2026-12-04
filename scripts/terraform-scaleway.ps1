@@ -21,7 +21,8 @@ Course order (PDF pages 14, 17 and 18):
   .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
   .\scripts\terraform-scaleway.ps1 state list                # attendu : liste vide
 Serverless variant: add -Module serverless (and -WithAppSecrets for a phase 2 plan).
-Kubernetes cluster (infra 3, page 19): add -Module kapsule.
+Kubernetes cluster (infra 3, pages 19-22): add -Module kapsule. plan and apply then also ask for the
+PostgreSQL password: an ephemeral variable, written neither to the state nor to the plan file.
 #>
 param(
     [ValidateSet('vm', 'serverless', 'kapsule')]
@@ -106,6 +107,13 @@ if ($command -in @('plan', 'apply')) {
         throw 'Les deux cles API Scaleway sont necessaires.'
     }
 }
+if ($Module -eq 'kapsule' -and $command -in @('plan', 'apply')) {
+    # Ephemeral variable: Terraform needs it again at apply time, even with a saved plan.
+    $lines[2] = Read-MaskedValue 'Mot de passe PostgreSQL (saisie masquee)'
+    if ($lines[2] -notmatch '^[A-Za-z0-9_-]{16,128}$') {
+        throw 'Mot de passe PostgreSQL : 16 a 128 lettres, chiffres, - ou _ (avec majuscule, minuscule, chiffre et - ou _).'
+    }
+}
 if ($WithAppSecrets -and $command -eq 'plan') {
     $secrets = [ordered]@{}
     foreach ($name in @('RIOT_API_KEY', 'ADMIN_TOKEN', 'AGENT_TOKEN', 'MEDIAMTX_PUBLISH_TOKEN')) {
@@ -119,13 +127,14 @@ if ($WithAppSecrets -and $command -eq 'plan') {
 # shell with Terraform. Nothing is echoed or written to disk. No double quote on purpose: Windows
 # PowerShell 5.1 does not escape them when calling a native program; single line
 # because here-strings carry CRLF line endings.
+$secretVariable = if ($Module -eq 'kapsule') { 'db_password' } else { 'app_secrets' }
 $bootstrap = @(
     "tr -d '\r' | { IFS= read -r a",
     'IFS= read -r s',
     'IFS= read -r j',
     'case $a in ?*) SCW_ACCESS_KEY=$a; export SCW_ACCESS_KEY;; esac',
     'case $s in ?*) SCW_SECRET_KEY=$s; export SCW_SECRET_KEY;; esac',
-    'case $j in ?*) TF_VAR_app_secrets=$j; export TF_VAR_app_secrets;; esac',
+    "case `$j in ?*) TF_VAR_$secretVariable=`$j; export TF_VAR_$secretVariable;; esac",
     'unset a s j',
     'exec terraform $@; }'
 ) -join '; '
