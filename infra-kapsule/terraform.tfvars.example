@@ -1,0 +1,6 @@
+# Copier en terraform.tfvars (ignoré par Git). Identifiants seulement : aucune clé.
+project_id  = "00000000-0000-0000-0000-000000000000"
+equipe      = "REMPLACER-PAR-EQUIPE"
+version_k8s = "1.32"
+region      = "fr-par"
+zone        = "fr-par-1"
