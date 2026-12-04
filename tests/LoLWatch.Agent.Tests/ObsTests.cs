@@ -44,4 +44,16 @@ public sealed class ObsTests
         Assert.Equal("zTM5ki6L2vVvBQiTG9ckH1Lh64AbnCf6XZ226UmnkIA=", result);
         Assert.NotEqual(result, ObsConnection.CreateAuthentication("password", "salt", "other"));
     }
+
+    [Theory]
+    [InlineData("""{"streamServiceType":"whip_custom","streamServiceSettings":{"server":"https://v.example/session-1/whip","bearer_token":"secret-token-0123"}}""", null, "https://v.example/session-1/whip")]
+    [InlineData("""{"streamServiceType":"whip_custom","streamServiceSettings":{"server":"https://v.example/session-1/whip","bearer_token":"secret-token-0123"}}""", "https://v.example/session-1/whip", "https://v.example/session-1/whip")]
+    [InlineData("""{"streamServiceType":"whip_custom","streamServiceSettings":{"server":"https://v.example/session-2/whip","bearer_token":"secret-token-0123"}}""", "https://v.example/session-1/whip", null)]
+    [InlineData("""{"streamServiceType":"whip_custom","streamServiceSettings":{"server":"https://v.example/session-1/whip","bearer_token":""}}""", null, null)]
+    [InlineData("""{"streamServiceType":"rtmp_custom","streamServiceSettings":{"server":"rtmp://other","key":"k"}}""", null, null)]
+    public void PublishTokenIsClearedOnlyForOwnWhipTarget(string json, string? expected, string? server)
+    {
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(server, ObsController.PublishTokenToClear(document.RootElement, expected is null ? null : new Uri(expected)));
+    }
 }
