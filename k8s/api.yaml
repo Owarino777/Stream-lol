@@ -9,7 +9,7 @@ metadata:
   name: api
   labels: {app: api}
 spec:
-  replicas: 1
+  # Pas de replicas : 1 par défaut, puis piloté par le HPA (page 26) sans être réécrit à chaque déploiement.
   selector:
     matchLabels: {app: api}
   template:

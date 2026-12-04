@@ -11,6 +11,7 @@ public sealed class WebSettings
     public string RiotKey { get; }
     public Uri Relay { get; }
     public bool TestStreamOnly { get; }
+    public bool LoadTestRoute { get; }
 
     public WebSettings(IConfiguration configuration)
     {
@@ -18,6 +19,8 @@ public sealed class WebSettings
         AgentToken = Required(configuration, "AGENT_TOKEN", 16);
         PublishToken = Required(configuration, "MEDIAMTX_PUBLISH_TOKEN", 16);
         TestStreamOnly = configuration.GetValue<bool>("TEST_STREAM_ONLY");
+        // PDF infra 3, page 27: bounded local computation, only while measuring the HPA.
+        LoadTestRoute = configuration.GetValue<bool>("LOAD_TEST_ROUTE");
         RiotKey = TestStreamOnly ? "" : Required(configuration, "RIOT_API_KEY", 1);
         Relay = new Uri(configuration["MEDIAMTX_PUBLIC_URL"] ?? "http://127.0.0.1:8889");
         if (Relay.Scheme is not ("http" or "https") || Relay.UserInfo.Length != 0

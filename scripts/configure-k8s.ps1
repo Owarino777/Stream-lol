@@ -14,7 +14,9 @@ param(
     [Parameter(Mandatory = $true)][string]$DatabaseHost,
     [int]$DatabasePort = 5432,
     [string]$Image = 'rg.fr-par.scw.cloud/lol-roman-malik/lol-watch-web:tp1',
-    [switch]$WithAutoscaling
+    [switch]$WithAutoscaling,
+    # Page 27: enables the bounded /api/public/load route used by k6 (disable it again after the test).
+    [switch]$WithLoadTest
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -88,6 +90,7 @@ data:
   MEDIA_DOMAIN: '$mediaDomain'
   MEDIAMTX_PUBLIC_URL: 'https://$mediaDomain'
   SESSIONS_FILE: /app/data/sessions.json
+  LOAD_TEST_ROUTE: '$(if ($WithLoadTest) { 'true' } else { 'false' })'
 ---
 apiVersion: v1
 kind: Secret
