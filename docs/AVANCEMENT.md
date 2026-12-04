@@ -19,7 +19,7 @@ Le service fonctionne en réseau local : recherche d'un joueur EUW depuis le web
 | 8 | Identifiant unique, relais conservé, liens dynamiques et QR | Validé en local | Une vraie partie a été lue sur téléphone après scan. |
 | 7–8 | Arrêt web de bout en bout après le nouveau correctif Watch | À revérifier | Mode sans Riot déjà validé ; refaire le bouton Arrêter avec une vraie partie et le nouvel agent. |
 | 9–10 | Présentation Terraform et exemple Nginx | Explication consultée | Exemple pédagogique non exécuté ensemble. Ne pas le présenter comme réalisé. |
-| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Prêt, non déployé | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Le module VM, seul à transporter la vidéo, est la procédure retenue : voir [VM](DEPLOIEMENT-SCALEWAY.md). |
+| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Fait le 4 décembre 2026 : QR lu sur téléphone, second plan No changes, VM supprimée | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Le module VM, seul à transporter la vidéo, est la procédure retenue : voir [VM](DEPLOIEMENT-SCALEWAY.md). |
 
 Le premier PDF n'est donc pas entièrement terminé : il manque un déploiement cloud effectif et la lecture vidéo depuis le cloud. Le cycle d'arrêt web reste un dernier contrôle local après la correction du menu.
 
