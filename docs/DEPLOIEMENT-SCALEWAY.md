@@ -10,11 +10,13 @@
 | --- | --- |
 | `scaleway_instance_ip` | IPv4 publique routée |
 | `scaleway_instance_security_group` | Entrée refusée par défaut ; SSH 22 depuis `admin_cidr` (/32) ; 80, 443, 8189 TCP ; 8189 UDP |
-| `scaleway_instance_server` | DEV1-M imposé, `ubuntu_noble`, SBS 20 Go / 5 000 IOPS, `delete_on_termination = true` |
+| `scaleway_instance_server` | DEV1-M imposé, `ubuntu_noble`, disque **local** `l_ssd` 40 Go, `delete_on_termination = true` |
 
 Clé SSH : la clé **publique** `.tools/ssh/lol-watch.pub` est installée par cloud-init pour l'utilisateur `deployer`. Pas de ressource `scaleway_iam_ssh_key` : le 4 décembre, l'`apply` a échoué avec `insufficient permissions: create ssh_key` (les clés API du cours n'ont pas ce droit IAM).
 
 `cloud-init.yaml` installe Docker et Compose v2, dépose les sources dans `/opt/lol-watch` et un service systemd qui lance Compose dès que les secrets sont présents. Outputs : `public_ip`, `web_url`, `mediamtx_base_url`.
+
+**Disque local au lieu du SBS de la page 13** : le 4 décembre, l'`apply` a été refusé (`insufficient permissions: write volume`) faute de droit Block Storage ; l'enseignant a validé le disque local `l_ssd` (40 Go, inclus dans le prix du DEV1-M).
 
 **Écart assumé avec le PDF** : le PDF publie `http://IP:80` et `http://IP:8889`. Ici, Caddy sert le web et MediaMTX en **HTTPS** (`app.IP.sslip.io`, `video.IP.sslip.io`), car l'agent refuse d'envoyer le flux et sa clé vers une adresse publique en HTTP. Le média WebRTC reste sur 8189 UDP/TCP. À expliquer lors de la démonstration. Autres écarts de forme : dossier `infra/scaleway` au lieu de `lol-scaleway`, `/opt/lol-watch` au lieu de `/opt/lol`, sources déposées par cloud-init au lieu de SCP.
 

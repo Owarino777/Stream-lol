@@ -72,7 +72,7 @@ Les pages 1–11 reprennent le premier parcours. Les pages 12–18 précisent le
 | --- | --- | --- |
 | 12 | Outils, équipe, accès API, IDs de projet/organisation et clé SSH | Terraform présent localement ; préparer les accès dans l'organisation fournie, sans partager les secrets. Vérifier la zone de l'équipe. |
 | 13 | Clé IAM SSH, IP publique, groupe de sécurité et VM DEV1-M | Les quatre ressources sont décrites, DEV1-M verrouillé ; projet et zone explicites, noms et tags d'équipe. Valeurs réelles et permissions à confirmer avant création. |
-| 13 | Disque SBS de 20 Go, 5 000 IOPS, suppression avec la VM | Paramètres explicites et vérifiés dans un plan simulé ; création et suppression réelles non effectuées. |
+| 13 | Disque SBS de 20 Go, 5 000 IOPS, suppression avec la VM | Remplacé par un disque local `l_ssd` 40 Go (droit Block Storage absent, validé par l'enseignant le 4 décembre) ; suppression avec la VM. |
 | 13 | cloud-init.yaml pour Docker et Compose v2 | Fichier séparé présent et rendu YAML vérifié. Provider dans providers.tf, contraintes de version dans versions.tf. Exécution du démarrage à tester sur la VM. |
 | 14 | Outputs public_ip, web_url, mediamtx_base_url, plan relu et apply | Les trois outputs sont présents, avec les anciens noms conservés. Le vrai plan et sa relecture restent à faire. Aucun apply réel effectué. |
 | 15–16 | Déployer le web et MediaMTX, annoncer l'IP publique, relier l'agent et le QR | Dockerfile, Compose et configuration existent. Déploiement et connexions externes à tester. |

@@ -72,11 +72,12 @@ resource "scaleway_instance_server" "web" {
   ip_id             = scaleway_instance_ip.public.id
   security_group_id = scaleway_instance_security_group.web.id
   tags              = local.resource_tags
+  # Disque local de la VM (accord de l'enseignant le 4 decembre) : le compte du cours n'a pas
+  # le droit Block Storage exige par le SBS de la page 13 (write volume refuse).
   root_volume {
     name                  = "${local.resource_name}-root"
-    volume_type           = "sbs_volume"
-    size_in_gb            = 20
-    sbs_iops              = 5000
+    volume_type           = "l_ssd"
+    size_in_gb            = 40
     delete_on_termination = true
   }
   user_data = {
