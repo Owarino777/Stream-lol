@@ -12,7 +12,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 8192);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton<WebSettings>();
-builder.Services.AddSingleton(services => new SessionStore(services.GetRequiredService<IConfiguration>()["SESSIONS_FILE"] ?? "data/sessions.json"));
+builder.Services.AddSingleton(services =>
+{
+    var configuration = services.GetRequiredService<IConfiguration>();
+    // DATABASE_URL (Npgsql connection string): sessions shared by several pods (Kubernetes).
+    // Otherwise a local JSON file, enough for the single VM.
+    ISessionBackend backend = string.IsNullOrWhiteSpace(configuration["DATABASE_URL"])
+        ? new FileSessionBackend(configuration["SESSIONS_FILE"] ?? "data/sessions.json")
+        : new PostgresSessionBackend(configuration["DATABASE_URL"]!);
+    return new SessionStore(backend);
+});
 builder.Services.AddSingleton(_ => CreateRiotHttpClient());
 builder.Services.AddSingleton<IRiotApi>(services => new RiotApiClient(services.GetRequiredService<HttpClient>(), services.GetRequiredService<WebSettings>().RiotKey));
 builder.Services.AddRateLimiter(options =>

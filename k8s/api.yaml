@@ -1,17 +1,8 @@
 # Pages 21 et 22 : application web (API + backoffice) et son Service NodePort 30080.
-# Avant kubectl apply :
-#   - remplacer IMAGE par l'image poussée dans le registre (page 20), avec un tag fixe ;
-#   - créer le Secret lol-secrets et l'imagePullSecret scw-registry (jamais de valeur dans ce fichier) ;
-#   - renseigner MEDIAMTX_PUBLIC_URL dans la ConfigMap lol-config.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: lol-config
-  labels: {app: api}
-data:
-  MEDIAMTX_PUBLIC_URL: "http://IP_DU_NOEUD:8889"
-  SESSIONS_FILE: /app/data/sessions.json
----
+# Appliqué par scripts\configure-k8s.ps1, qui remplace IMAGE et crée avant lui :
+#   - la ConfigMap lol-config (IP publique du worker, domaines HTTPS sslip.io, URL du relais) ;
+#   - le Secret lol-secrets (clé Riot, jetons, DATABASE_URL) et l'imagePullSecret scw-registry.
+# Aucune valeur secrète dans ce fichier. Les sessions sont partagées entre pods par PostgreSQL.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -60,7 +51,7 @@ spec:
             - {name: data, mountPath: /app/data}
             - {name: tmp, mountPath: /tmp}
       volumes:
-        # Sessions sur disque éphémère : la page 22 demande PostgreSQL managé, pas encore pris en charge par l'application.
+        # Inutilisé quand DATABASE_URL est défini (sessions dans PostgreSQL) ; garde le conteneur en lecture seule.
         - {name: data, emptyDir: {}}
         - {name: tmp, emptyDir: {}}
 ---
@@ -70,6 +61,7 @@ metadata:
   name: api
   labels: {app: api}
 spec:
+  # NodePort 30080 demandé page 22 (contrôle en HTTP) ; l'usage normal passe par Caddy en HTTPS (caddy.yaml).
   type: NodePort
   selector: {app: api}
   ports:

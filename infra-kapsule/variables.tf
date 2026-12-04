@@ -44,3 +44,29 @@ variable "zone" {
     error_message = "Indiquer une zone du type fr-par-1."
   }
 }
+
+variable "db_engine" {
+  description = "Moteur PostgreSQL managé (page 22), à confirmer dans la console Databases si refusé."
+  type        = string
+  default     = "PostgreSQL-16"
+  validation {
+    condition     = can(regex("^PostgreSQL-1[4-9]$", var.db_engine))
+    error_message = "Indiquer PostgreSQL-14 à PostgreSQL-19."
+  }
+}
+
+variable "db_password" {
+  description = "Mot de passe de l'utilisateur PostgreSQL, saisi masqué par terraform-scaleway.ps1. Éphémère : jamais écrit dans le state ni dans le plan."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  validation {
+    condition = (
+      length(var.db_password) >= 16 && length(var.db_password) <= 128
+      && can(regex("^[A-Za-z0-9_-]+$", var.db_password))
+      && can(regex("[A-Z]", var.db_password)) && can(regex("[a-z]", var.db_password))
+      && can(regex("[0-9]", var.db_password)) && can(regex("[-_]", var.db_password))
+    )
+    error_message = "16 à 128 caractères parmi lettres, chiffres, - et _, avec au moins une majuscule, une minuscule, un chiffre et un - ou _."
+  }
+}

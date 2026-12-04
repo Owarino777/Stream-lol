@@ -3,7 +3,8 @@ mock_provider "scaleway" {}
 variables {
   project_id  = "11111111-2222-3333-4444-555555555555"
   equipe      = "equipe-test"
-  version_k8s = "1.32"
+  version_k8s = "1.37.2"
+  db_password = "Test-Password-12345"
 }
 
 run "cluster_and_single_worker" {
@@ -32,6 +33,33 @@ run "cluster_and_single_worker" {
     )
     error_message = "Un seul worker DEV1-M, sans autoscaling, disque local et IP publique (ExternalIP pour MediaMTX)."
   }
+}
+
+run "private_database_and_registry" {
+  command = plan
+  assert {
+    condition = (
+      scaleway_rdb_instance.db.node_type == "DB-DEV-S"
+      && scaleway_rdb_instance.db.volume_type == "lssd"
+      && !scaleway_rdb_instance.db.is_ha_cluster
+      && length(scaleway_rdb_instance.db.private_network) == 1
+      && length(scaleway_rdb_instance.db.load_balancer) == 0
+      && scaleway_rdb_instance.db.project_id == var.project_id
+    )
+    error_message = "PostgreSQL doit rester privé (réseau du cluster, sans point d'accès public), DB-DEV-S, disque local."
+  }
+  assert {
+    condition     = scaleway_registry_namespace.images.name == "lol-equipe-test" && !scaleway_registry_namespace.images.is_public
+    error_message = "Le registre de l'équipe doit être privé."
+  }
+}
+
+run "reject_weak_db_password" {
+  command = plan
+  variables {
+    db_password = "motdepassefaible"
+  }
+  expect_failures = [var.db_password]
 }
 
 run "reject_bad_version" {

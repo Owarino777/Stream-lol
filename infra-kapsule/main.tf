@@ -37,3 +37,33 @@ resource "scaleway_k8s_pool" "workers" {
   wait_for_pool_ready = true
   tags                = local.tags
 }
+
+# Page 22 : PostgreSQL managé, joignable uniquement par le réseau privé du cluster (aucun point d'accès public).
+resource "scaleway_rdb_instance" "db" {
+  name           = "lol-db-${var.equipe}"
+  node_type      = "DB-DEV-S"
+  engine         = var.db_engine
+  is_ha_cluster  = false
+  disable_backup = true
+  volume_type    = "lssd"
+  user_name      = "lolwatch"
+  # Mot de passe en écriture seule : envoyé à Scaleway, jamais conservé par Terraform.
+  password_wo         = var.db_password
+  password_wo_version = 1
+  project_id          = var.project_id
+  region              = var.region
+  tags                = local.tags
+
+  private_network {
+    pn_id       = scaleway_vpc_private_network.tp.id
+    enable_ipam = true
+  }
+}
+
+# Page 20 : registre privé pour l'image du web (tag fixe), lu par le cluster via imagePullSecrets.
+resource "scaleway_registry_namespace" "images" {
+  name       = "lol-${var.equipe}"
+  project_id = var.project_id
+  region     = var.region
+  is_public  = false
+}

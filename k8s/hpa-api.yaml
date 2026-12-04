@@ -1,4 +1,5 @@
 # Page 26 : autoscaling CPU de l'API (cible 60 % de la demande de 100m). Exige Metrics Server.
+# Possible car les sessions sont dans PostgreSQL : tous les pods voient les mêmes missions.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

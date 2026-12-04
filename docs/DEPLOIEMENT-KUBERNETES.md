@@ -1,36 +1,70 @@
 # Kubernetes Kapsule (PDF « infra 3 - K8S », pages 18 à 27)
 
-État au 4 décembre 2026 : **squelette prêt, jamais appliqué**. À faire **après** le TP VM (page 19 : « La VM a été supprimée en fin de séance »).
+État au 4 décembre 2026 : **prêt et vérifié hors ligne, jamais appliqué**. Le TP VM qui précède (page 19) est fait.
 
-| Dossier | Page | Contenu |
+| Élément | Page | Contenu |
 | --- | --- | --- |
-| `infra-kapsule/` | 19 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (kapsule, cilium), pool `workers-EQUIPE` (1 × DEV1-M, sans autoscaling, disque local `l_ssd`, IP publique). |
-| `k8s/api.yaml` | 21-22 | ConfigMap, Deployment `api` (port 8080, sonde `/health`, requests 100m/128Mi), Service NodePort 30080. |
-| `k8s/mediamtx.yaml` | 23 | ConfigMap `mediamtx.yml`, Deployment `mediamtx` (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998). |
-| `k8s/hpa-api.yaml` | 26 | HPA autoscaling/v2, 1 à 6 pods, cible CPU 60 %. |
+| `infra-kapsule/` | 19, 20, 22 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (Kubernetes 1.37.2, cilium), pool `workers-EQUIPE` (1 × DEV1-M, sans autoscaling, disque local, IP publique), **PostgreSQL** `lol-db-EQUIPE` (DB-DEV-S, réseau privé uniquement), registre privé `lol-EQUIPE`. |
+| `k8s/api.yaml` | 21-22 | Deployment `api` (port 8080, sonde `/health`, requests 100m/128Mi), Service NodePort 30080. |
+| `k8s/mediamtx.yaml` | 23 | Relais MediaMTX (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998) et Service interne. |
+| `k8s/caddy.yaml` | — | **HTTPS** : Caddy en hostPort 80/443, certificats pour `app.IP.sslip.io` et `video.IP.sslip.io`. |
+| `k8s/hpa-api.yaml` | 26 | HPA 1 à 6 pods, cible CPU 60 %. |
+| `scripts/kubectl.ps1` | 20 | kubectl 1.37 dans Docker (Smart App Control), kubeconfig monté en lecture seule. |
+| `scripts/configure-k8s.ps1` | 20-26 | IP du worker, ConfigMap, Secrets (saisie masquée, entrée standard uniquement), manifestes. |
 
-Hors Git : `kubeconfig` (page 20), `terraform.tfvars`, state, plans.
+## Deux écarts au PDF, voulus
 
-## Commandes (Terraform dans Docker, clés en saisie masquée)
+1. **HTTPS au lieu de `http://IP:8889` et `http://IP:30080`.** L'agent refuse d'envoyer le flux et ses clés vers une adresse publique en HTTP. Caddy fait comme sur la VM ; le média WebRTC passe toujours en direct par 8189. Le NodePort 30080 reste disponible pour le contrôle de la page 22.
+2. **Disques locaux** (`l_ssd` pour le worker, `lssd` pour PostgreSQL) : le compte n'a pas le droit Block Storage.
+
+## PostgreSQL et sessions partagées (page 22)
+
+- Avec `DATABASE_URL`, l'application stocke les sessions dans PostgreSQL ; sans elle, dans le fichier JSON (VM). Même logique métier dans les deux cas.
+- Chaque changement s'exécute dans une transaction derrière un verrou consultatif : deux pods ne livrent jamais la même mission à l'agent.
+- La clé spectateur n'est conservée que jusqu'à la remise de la mission à l'agent, puis effacée.
+- Un pod qui redémarre garde les sessions actives (les autres pods les servent toujours).
+- Le mot de passe PostgreSQL est une **variable éphémère** (`password_wo`) : saisi masqué, jamais écrit dans le state ni dans le plan. Il faut donc le retaper à l'`apply`.
+
+## Procédure
+
+Prérequis : droits Kubernetes, VPC, Relational Database et Container Registry ; Docker Desktop ; un mot de passe PostgreSQL généré dans KeePassXC (16 caractères minimum, majuscule, minuscule, chiffre, `-` ou `_`).
 
 ```powershell
-Copy-Item infra-kapsule\terraform.tfvars.example infra-kapsule\terraform.tfvars   # projet, equipe, version_k8s
-.\scripts\terraform-scaleway.ps1 -Module kapsule init
-.\scripts\terraform-scaleway.ps1 -Module kapsule validate
-.\scripts\terraform-scaleway.ps1 -Module kapsule plan -out=creation.tfplan        # attendu : 3 to add
+# 1. Infrastructure (pages 19, 22) : attendu « 5 to add »
+.\scripts\terraform-scaleway.ps1 -Module kapsule plan -out=creation.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule apply creation.tfplan
+.\scripts\terraform-scaleway.ps1 -Module kapsule output      # db_host, registry_endpoint, pool_nodes
+
+# 2. Kubeconfig (page 20) : console Scaleway > Kubernetes > lol-EQUIPE > Download kubeconfig,
+#    enregistrer sous .tools\kubeconfig-lol.yaml (ignoré par Git)
+.\scripts\kubectl.ps1 get nodes -o wide
+
+# 3. Image du web (page 20), tag fixe
+[System.Net.NetworkCredential]::new('', (Read-Host 'Secret key Scaleway' -AsSecureString)).Password | docker login rg.fr-par.scw.cloud -u nologin --password-stdin
+docker build -t rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp1 .
+docker push rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp1
+
+# 4. Configuration, secrets et manifestes (pages 21 à 23)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST
+.\scripts\kubectl.ps1 get pods -n lol -o wide
+
+# 5. Autoscaling (page 26), après installation de Metrics Server si kubectl top pods échoue
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -WithAutoscaling
 ```
 
-Suppression en fin de séance : `plan -destroy -out=suppression.tfplan`, `apply suppression.tfplan`, `state list` vide.
+Test : `https://app.IP.sslip.io`, agent `--server https://app.IP.sslip.io`, QR en 4G. Second plan : `plan` → **No changes**.
 
-## Vérifié hors ligne
+Suppression en fin de séance : `plan -destroy -out=suppression.tfplan` (attendu **5 to destroy**), `apply suppression.tfplan`, `state list` vide, puis effacer `.tools\kubeconfig-lol.yaml`, les `.tfplan` et `docker logout rg.fr-par.scw.cloud`.
 
-`fmt`, `validate` et 3 tests à provider simulé (`infra-kapsule/tests`) ; manifestes validés par kubeconform (6 ressources valides).
+## Vérifié hors ligne (4 décembre 2026)
 
-## Points ouverts avant la séance
+- 129 tests .NET, dont 6 sur un vrai PostgreSQL 17 (4 « pods » en parallèle : mission livrée une seule fois ; clé effacée après remise ; ordre d'arrêt livré une fois ; redémarrage sans perte).
+- Deux conteneurs web sur la même base : session créée sur l'un, réclamée sur l'autre, réclamation suivante vide, état et autorisation de lecture partagés, survie au redémarrage.
+- Terraform : `fmt`, `validate`, 5 tests (cluster, worker, PostgreSQL privé, registre privé, refus d'un mot de passe faible). Transport du mot de passe vérifié avec de fausses valeurs (plan et apply).
+- Manifestes : kubeconform, 8 ressources valides.
 
-1. **Droits Scaleway** : Kubernetes, VPC (réseau privé), Relational Database ; le disque des workers est local (`l_ssd`) faute de droit Block Storage.
-2. **Version Kubernetes** disponible à relever dans la console (`version_k8s`).
-3. **HTTPS** : l'agent refuse d'envoyer le flux et ses clés vers une adresse publique en HTTP (`http://IP:30080`, `http://IP:8889`). Il faudra un point d'entrée HTTPS (par exemple Caddy et `sslip.io`, comme sur la VM) ou l'accord de l'enseignant.
-4. **PostgreSQL** (page 22) : l'application garde ses sessions dans un fichier. Tant que ce n'est pas adapté, l'API reste à **1 pod** et le HPA (page 26) ne doit pas être appliqué : plusieurs pods ne partageraient pas les sessions.
-5. **Secrets** : `lol-secrets` et `scw-registry` à créer par un script à saisie masquée (aucune valeur dans les fichiers YAML).
+## À vérifier en séance
+
+- Moteur `PostgreSQL-16` accepté par Scaleway (sinon changer `db_engine`).
+- Groupe de sécurité du worker créé par Kapsule : ports 80, 443, 8189 (UDP et TCP) joignables depuis Internet.
+- `hostPort` avec cilium sur Kapsule (le PDF l'utilise page 23).
