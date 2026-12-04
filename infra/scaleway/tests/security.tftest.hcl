@@ -1,11 +1,11 @@
 mock_provider "scaleway" {}
 
 variables {
-  project_id     = "00000000-0000-0000-0000-000000000000"
-  organization_id = "00000000-0000-0000-0000-000000000000"
-  team_id         = "equipe-test"
-  admin_cidr     = "203.0.113.10/32"
-  zone            = "fr-par-1"
+  project_id          = "00000000-0000-0000-0000-000000000000"
+  organization_id     = "00000000-0000-0000-0000-000000000000"
+  team_id             = "equipe-test"
+  admin_cidr          = "203.0.113.10/32"
+  zone                = "fr-par-1"
   ssh_public_key_path = "tests/fixtures/team.pub"
 }
 
