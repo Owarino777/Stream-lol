@@ -33,7 +33,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $command = $TerraformArguments[0]
-$arguments = @($TerraformArguments | Select-Object -Skip 1)
+$arguments = @()
+# Typed in a terminal, PowerShell splits -out=creation.tfplan into "-out=creation" and ".tfplan":
+# glue such a fragment back to the option it belongs to.
+foreach ($argument in @($TerraformArguments | Select-Object -Skip 1)) {
+    if ($arguments.Count -gt 0 -and $argument.StartsWith('.') -and $arguments[-1] -match '^-[a-z-]+=') {
+        $arguments[-1] = $arguments[-1] + $argument
+    }
+    else { $arguments += $argument }
+}
 
 $allowed = @('init', 'fmt', 'validate', 'test', 'plan', 'apply', 'output', 'state', 'version')
 if ($command -notin $allowed) {
