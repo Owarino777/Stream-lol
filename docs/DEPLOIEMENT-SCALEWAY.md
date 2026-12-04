@@ -59,7 +59,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-cloud.ps1
 .\scripts\terraform-scaleway.ps1 plan -out=creation.tfplan
 ```
 
-Relire : **`Plan: 4 to add, 0 to change, 0 to destroy`**, noms `lol-watch-roman-malik`, projet MyDigitalSchool. Capture. Puis :
+Relire : **`Plan: 3 to add, 0 to change, 0 to destroy`**, noms `lol-watch-roman-malik`, projet MyDigitalSchool. Capture. Puis :
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 apply creation.tfplan
@@ -112,7 +112,7 @@ En cas d'échec vidéo : port 8189, journaux (`docker compose ... logs --tail=50
 .\scripts\terraform-scaleway.ps1 plan -destroy -out=suppression.tfplan
 ```
 
-Relire : **`0 to add, 0 to change, 4 to destroy`**, uniquement `lol-watch-roman-malik`. Puis :
+Relire : **`0 to add, 0 to change, 3 to destroy`**, uniquement `lol-watch-roman-malik`. Puis :
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
