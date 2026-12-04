@@ -1,9 +1,3 @@
-resource "scaleway_iam_ssh_key" "team" {
-  name       = "${local.resource_name}-ssh"
-  project_id = var.project_id
-  public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
-}
-
 resource "scaleway_instance_ip" "public" {
   type       = "routed_ipv4"
   project_id = var.project_id
@@ -41,12 +35,15 @@ resource "scaleway_instance_security_group" "web" {
 }
 
 locals {
-  resource_name = "lol-watch-${var.team_id}"
-  resource_tags = ["lol-watch", "training", "team:${var.team_id}"]
-  app_domain    = "app.${scaleway_instance_ip.public.address}.sslip.io"
-  media_domain  = "video.${scaleway_instance_ip.public.address}.sslip.io"
-  compose       = "/usr/bin/docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml"
-  unit          = <<-UNIT
+  # Public key installed for the deployer user by cloud-init. No scaleway_iam_ssh_key: the
+  # course API keys are not allowed to create IAM SSH keys (insufficient permissions).
+  ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
+  resource_name  = "lol-watch-${var.team_id}"
+  resource_tags  = ["lol-watch", "training", "team:${var.team_id}"]
+  app_domain     = "app.${scaleway_instance_ip.public.address}.sslip.io"
+  media_domain   = "video.${scaleway_instance_ip.public.address}.sslip.io"
+  compose        = "/usr/bin/docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml"
+  unit           = <<-UNIT
     [Unit]
     Description=LoL Watch web and video relay
     Requires=docker.service
@@ -84,7 +81,7 @@ resource "scaleway_instance_server" "web" {
   }
   user_data = {
     cloud-init = templatefile("${path.module}/cloud-init.yaml", {
-      ssh_public_key       = scaleway_iam_ssh_key.team.public_key
+      ssh_public_key       = local.ssh_public_key
       source_bundle_base64 = filebase64("${path.module}/${var.source_bundle}")
       systemd_unit         = local.unit
       public_environment = join("\n", [
