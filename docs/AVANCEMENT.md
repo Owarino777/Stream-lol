@@ -1,6 +1,6 @@
 # État du projet et critères de validation
 
-Dernière mise à jour : 6 novembre 2026. Ce suivi distingue un comportement confirmé sur le poste ou le téléphone, une implémentation testée avec dépendances simulées et une étape encore à réaliser. Il ne constitue pas une déclaration de conformité RGAA ou Opquast.
+Dernière mise à jour : 4 décembre 2026. Ce suivi distingue un comportement confirmé sur le poste ou le téléphone, une implémentation testée avec dépendances simulées et une étape encore à réaliser. Il ne constitue pas une déclaration de conformité RGAA ou Opquast.
 
 ## Résultat actuel
 
@@ -19,9 +19,9 @@ Le service fonctionne en réseau local : recherche d'un joueur EUW depuis le web
 | 8 | Identifiant unique, relais conservé, liens dynamiques et QR | Validé en local | Une vraie partie a été lue sur téléphone après scan. |
 | 7–8 | Arrêt web de bout en bout après le nouveau correctif Watch | À revérifier | Mode sans Riot déjà validé ; refaire le bouton Arrêter avec une vraie partie et le nouvel agent. |
 | 9–10 | Présentation Terraform et exemple Nginx | Explication consultée | Exemple pédagogique non exécuté ensemble. Ne pas le présenter comme réalisé. |
-| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Non réalisé | Configuration préparée et contrôlée sans ressources réelles ; aucun déploiement Scaleway effectué dans ce projet. |
+| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Remplacé par la variante Serverless, non terminé | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Voir [Serverless](DEPLOIEMENT-SERVERLESS.md). |
 
-Le premier PDF n'est donc pas entièrement terminé : il manque le déploiement cloud de la page 11. Le cycle d'arrêt web reste un dernier contrôle local après la correction du menu.
+Le premier PDF n'est donc pas entièrement terminé : il manque un déploiement cloud effectif et la lecture vidéo depuis le cloud. Le cycle d'arrêt web reste un dernier contrôle local après la correction du menu.
 
 ## Audit du schéma d'architecture et des diapositives
 
@@ -48,6 +48,22 @@ La mention « service autoscalable » n'est donc pas un résultat atteint. Les p
 
 Contrôles refaits pendant cet audit : 118 tests .NET réussis en Debug, vérification du formatage, configuration Terraform valide et initialement 4 tests de plan simulé réussis. La préparation complémentaire ci-dessous porte ce dernier total à 6 et valide aussi le rendu YAML de cloud-init. Aucun appel de création Scaleway n'a été exécuté. L'archive cloud a été régénérée avec exclusion des dossiers data et des fichiers .env locaux ; la présence d'un fichier de sessions dans le dossier source ne doit pas l'embarquer dans le déploiement.
 
+## Variante Serverless validée avec l'enseignant (1er décembre 2026)
+
+L'enseignant a accepté Container Registry + Serverless Containers pour le web, à condition de produire un plan Terraform et de détruire les ressources en fin de séance. Ce qui a été réalisé, d'après le journal de séance :
+
+| Étape | Résultat |
+| --- | --- |
+| Namespace Serverless et registre `lol-watch-roman-malik` (fr-par) | Créés dans la console. |
+| Image `lol-watch-web:tp-serverless` | Poussée (digest `sha256:936e6f37cc0b…30dad5`). |
+| Plan Terraform réel du conteneur | `1 to add, 0 to change, 0 to destroy`, non appliqué. |
+| Conteneur web | Jamais déployé. |
+| Destruction | Namespaces importés puis `Destroy complete! Resources: 2 destroyed.` à 16 h 36 ; state vide. |
+
+Le module versionné [infra/scaleway-serverless](../infra/scaleway-serverless) remplace les scripts temporaires de cette séance : un seul state, deux phases (registre + namespace, puis conteneur après le push). **Question ouverte auprès de l'enseignant : où héberger MediaMTX** (port 8189 UDP/TCP, authentification vers le web) pour valider la lecture en 4G/5G ? Autre point à confirmer : endpoint `public` protégé par les jetons de l'application, l'option `private` exigeant un jeton IAM que l'agent n'envoie pas. Procédure : [DEPLOIEMENT-SERVERLESS.md](DEPLOIEMENT-SERVERLESS.md).
+
+La variante VM ci-dessous reste disponible si l'enseignant la redemande, ou pour héberger le seul relais.
+
 ## Deuxième support : Infra 2 - Scaleway.pdf
 
 Les pages 1–11 reprennent le premier parcours. Les pages 12–18 précisent le déploiement final et la remise en état du compte cloud. L'utilisateur a indiqué avoir reçu une invitation à une organisation ou un projet de l'école ; l'accès effectif, les permissions et les identifiants d'équipe restent à vérifier.
@@ -71,22 +87,23 @@ Différences de la variante retenue : destination `/opt/lol-watch` au lieu de `/
 
 | Contrôle | Résultat connu | Limite |
 | --- | --- | --- |
-| Tests .NET | 118 tests réussis en Debug le 6 novembre 2026 | Tests métier/clients/API principalement simulés ; ne prouvent pas la disponibilité des services Riot. |
+| Tests .NET | 118 tests réussis le 4 décembre 2026 dans le SDK .NET 10 Linux (Docker) ; formatage vérifié | Tests métier/clients/API principalement simulés ; ne prouvent pas la disponibilité des services Riot. |
 | Formatage et erreurs d'espacement | Contrôles exécutés après le correctif | À relancer pour une future modification de code. |
 | Arrêt Windows réel | Spectateur fermé, état Watch None, client LoL conservé ; option 3 confirmée | Rejouer l'arrêt depuis le web avec la nouvelle version. |
 | Lecteur mobile | Test physique avec QR, vidéo et son | Installation de la PWA en HTTPS non testée. |
 | Interface | Vérifications Chrome au format mobile et interactions effectuées | Audit complet clavier, lecteur d'écran, zoom et autres navigateurs non effectué. |
 | Secrets | Saisie masquée, réponses sensibles non journalisées, exclusions Git | Les journaux créés par Riot peuvent contenir les arguments ; ne pas les partager bruts. |
-| Terraform | Format, validation et 6 tests de plan simulé réussis le 6 novembre ; rendu YAML vérifié pour cloud-init | Aucun apply réel ; vérifier projet, zone, droits, disponibilité, coût et dérive réelle. |
+| Terraform | Module VM : 6 tests simulés réussis le 4 décembre (le formatage d'un fichier de test, annoncé vérifié le 6 novembre, a été corrigé). Module Serverless : validation avec le schéma du provider et 8 tests simulés réussis | Aucun apply réel ; vérifier projet, zone, droits, disponibilité, coût et dérive réelle. |
+| Smart App Control (Windows) | Activé sur le poste : bloque le provider Terraform, la DLL de tests et l'exécutable hôte .NET. Contournements : `UseAppHost=false` pour l'agent et le web, Terraform et tests dans Docker | Le désactiver est irréversible sans réinstaller Windows. |
 | Git | Snapshot initial du 3 novembre en 12 commits ; mise à jour du 6 novembre en trois premiers groupes puis deux groupes pour l'alignement technique du TP et sa documentation | Au maximum 10 fichiers par commit. `git status -sb` permet de vérifier la synchronisation avec origin/main ; aucun déploiement cloud n'est déclenché par ce versionnement. |
 
 ## Prochaines actions
 
-1. Relancer le nouvel agent et refaire une session web réelle jusqu'au bouton Arrêter. Confirmer OBS arrêté, fenêtre spectateur fermée, client LoL conservé et session Terminée.
-2. Vérifier l'invitation Scaleway, le projet, les droits, l'équipe et la zone attribuée.
-3. Créer la clé SSH d'équipe et renseigner les valeurs confirmées dans le terraform.tfvars local, puis vérifier le périmètre avant le plan réel.
-4. Préparer un plan réel, contrôler noms, coûts et permissions, puis procéder au déploiement autorisé.
-5. Tester le QR en 4G/5G, HTTPS et l'installation de la PWA ; conserver des preuves sans secrets, obtenir No changes puis supprimer les ressources du TP selon les consignes.
+1. Demander à l'enseignant où héberger MediaMTX pour le test 4G/5G, et s'il accepte un endpoint Serverless `public` protégé par les jetons de l'application.
+2. Relancer le nouvel agent et refaire une session web réelle jusqu'au bouton Arrêter (OBS arrêté, spectateur fermé, client LoL conservé, session Terminée).
+3. En séance : phase 1 du module Serverless (plan relu, capture, apply), push de l'image, phase 2 (plan relu, capture, apply) avec une clé Riot fraîche.
+4. Tester l'URL HTTPS, l'agent et, si le relais est en place, le QR en 4G/5G ; obtenir **No changes** au second plan.
+5. Détruire les ressources avant la fin de séance, vérifier le state vide et la console.
 
 Kubernetes, autoscaling, base managée et supervision distribuée appartiennent à l'architecture cible ; ils ne sont pas implémentés dans ce MVP à une VM et ne sont pas à présenter comme achevés.
 
@@ -94,6 +111,7 @@ Kubernetes, autoscaling, base managée et supervision distribuée appartiennent 
 
 - [README et commandes principales](../README.md).
 - [Changelog rétrospectif et jalons Git](../CHANGELOG.md).
+- [Déploiement Serverless](DEPLOIEMENT-SERVERLESS.md).
 - [Commande web et OBS](WEB-ET-OBS.md).
 - [Test sans Riot](TEST-DIFFUSION.md).
 - [Dépannage et cas intermittents](DEPANNAGE.md).
