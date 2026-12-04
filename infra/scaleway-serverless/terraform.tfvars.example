@@ -1,0 +1,11 @@
+# Copier en terraform.tfvars (ignoré par Git). Les clés API passent par SCW_ACCESS_KEY et SCW_SECRET_KEY.
+# Les secrets applicatifs passent par TF_VAR_app_secrets, jamais par ce fichier.
+project_id = "00000000-0000-0000-0000-000000000000"
+team_id    = "REMPLACER-PAR-EQUIPE"
+region     = "fr-par"
+
+# Phase 1 : false (registre + namespace). Phase 2, après docker push : true.
+deploy_web = false
+
+# À confirmer avec l'enseignant : URL HTTPS publique du relais MediaMTX.
+# media_url = "https://video.example.org"
