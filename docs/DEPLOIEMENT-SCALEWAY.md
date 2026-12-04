@@ -8,10 +8,11 @@
 
 | Ressource (page 13) | Configuration |
 | --- | --- |
-| `scaleway_iam_ssh_key` | Clé publique `.tools/ssh/lol-watch.pub` de l'équipe |
 | `scaleway_instance_ip` | IPv4 publique routée |
 | `scaleway_instance_security_group` | Entrée refusée par défaut ; SSH 22 depuis `admin_cidr` (/32) ; 80, 443, 8189 TCP ; 8189 UDP |
 | `scaleway_instance_server` | DEV1-M imposé, `ubuntu_noble`, SBS 20 Go / 5 000 IOPS, `delete_on_termination = true` |
+
+Clé SSH : la clé **publique** `.tools/ssh/lol-watch.pub` est installée par cloud-init pour l'utilisateur `deployer`. Pas de ressource `scaleway_iam_ssh_key` : le 4 décembre, l'`apply` a échoué avec `insufficient permissions: create ssh_key` (les clés API du cours n'ont pas ce droit IAM).
 
 `cloud-init.yaml` installe Docker et Compose v2, dépose les sources dans `/opt/lol-watch` et un service systemd qui lance Compose dès que les secrets sont présents. Outputs : `public_ip`, `web_url`, `mediamtx_base_url`.
 

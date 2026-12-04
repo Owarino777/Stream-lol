@@ -1,5 +1,14 @@
 mock_provider "scaleway" {}
 
+# Known public IP during plan, so the rendered cloud-init (which embeds it) can be checked.
+override_resource {
+  target          = scaleway_instance_ip.public
+  override_during = plan
+  values = {
+    address = "203.0.113.20"
+  }
+}
+
 variables {
   project_id          = "00000000-0000-0000-0000-000000000000"
   organization_id     = "00000000-0000-0000-0000-000000000000"
@@ -44,7 +53,6 @@ run "secure_vm_plan" {
       scaleway_instance_server.web.project_id == var.project_id
       && scaleway_instance_ip.public.project_id == var.project_id
       && scaleway_instance_security_group.web.project_id == var.project_id
-      && scaleway_iam_ssh_key.team.project_id == var.project_id
       && scaleway_instance_server.web.name == "lol-watch-${var.team_id}"
       && scaleway_instance_security_group.web.name == "lol-watch-${var.team_id}"
     )
@@ -52,7 +60,7 @@ run "secure_vm_plan" {
   }
   assert {
     condition = (
-      scaleway_iam_ssh_key.team.public_key == trimspace(file(var.ssh_public_key_path))
+      strcontains(scaleway_instance_server.web.user_data["cloud-init"], trimspace(file(var.ssh_public_key_path)))
       && scaleway_instance_server.web.zone == var.zone
       && scaleway_instance_ip.public.zone == var.zone
       && scaleway_instance_security_group.web.zone == var.zone
