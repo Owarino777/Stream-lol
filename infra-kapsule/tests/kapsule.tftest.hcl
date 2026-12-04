@@ -54,6 +54,17 @@ run "private_database_and_registry" {
   }
 }
 
+run "worker_ports" {
+  command = plan
+  assert {
+    condition = (
+      length(scaleway_instance_security_group_rules.workers.inbound_rule) == 5
+      && alltrue([for rule in scaleway_instance_security_group_rules.workers.inbound_rule : rule.action == "accept" && contains([80, 443, 8189, 30080], rule.port)])
+    )
+    error_message = "Seuls 80, 443, 8189 (TCP et UDP) et 30080 doivent être ouverts sur le worker."
+  }
+}
+
 run "reject_weak_db_password" {
   command = plan
   variables {
