@@ -27,7 +27,7 @@ resource "scaleway_container" "web" {
   image                  = local.image
   port                   = 8080
   cpu_limit              = 400
-  memory_limit_bytes     = 536870912
+  memory_limit_bytes     = 536000000 # 512 Mio arrondis par l API Scaleway (sinon derive au second plan)
   min_scale              = var.min_scale
   max_scale              = 1
   privacy                = var.container_privacy
