@@ -72,7 +72,8 @@ resource "scaleway_registry_namespace" "images" {
 # ouvrir uniquement HTTP/HTTPS (Caddy, certificats Let's Encrypt), le média WebRTC 8189 (UDP et TCP)
 # et le NodePort 30080 de la page 22. Supprimées avec le reste par terraform destroy.
 resource "scaleway_instance_security_group_rules" "workers" {
-  security_group_id = scaleway_k8s_pool.workers.security_group_id
+  # Le pool renvoie un UUID nu ; la ressource attend « zone/uuid ».
+  security_group_id = strcontains(scaleway_k8s_pool.workers.security_group_id, "/") ? scaleway_k8s_pool.workers.security_group_id : "${var.zone}/${scaleway_k8s_pool.workers.security_group_id}"
 
   dynamic "inbound_rule" {
     for_each = [80, 443, 8189, 30080]
