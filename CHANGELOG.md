@@ -2,6 +2,22 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-04 — variante Serverless et contournement de Smart App Control
+
+### Déploiement
+
+- Module `infra/scaleway-serverless` : registre privé, namespace Serverless et conteneur web dans un même state, en deux phases (`deploy_web`). Une seule instance, HTTPS uniquement, secrets en variables secrètes, 8 tests à provider simulé.
+- Script `scripts/terraform-serverless.ps1` : Terraform exécuté dans Docker, clés Scaleway et secrets applicatifs saisis masqués.
+- Traçabilité de la séance du 1er décembre : image poussée, plan réel du conteneur (1 to add) non appliqué, destruction des deux namespaces créés dans la console. Aucun conteneur web n'a été déployé.
+
+### Poste Windows
+
+- `agent.cmd` et `scripts/start-web.ps1` lancent .NET avec `UseAppHost=false`, Smart App Control bloquant l'exécutable hôte généré.
+
+### Vérifications
+
+- 118 tests .NET et formatage réussis dans Docker ; 6 tests Terraform du module VM après correction du formatage de leur fichier.
+
 ## 2026-11-06 — arrêt spectateur, préparation du TP et documentation
 
 ### Corrections de l'agent
