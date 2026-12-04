@@ -1,6 +1,6 @@
 # Kubernetes Kapsule (PDF « infra 3 - K8S », pages 18 à 27)
 
-État au 4 décembre 2026 : **prêt et vérifié hors ligne, jamais appliqué**. Le TP VM qui précède (page 19) est fait.
+État au 4 décembre 2026 : **déployé, testé puis supprimé** (voir la séance ci-dessous). Le TP VM qui précède (page 19) est fait.
 
 | Élément | Page | Contenu |
 | --- | --- | --- |
@@ -11,6 +11,22 @@
 | `k8s/hpa-api.yaml` | 26 | HPA 1 à 6 pods, cible CPU 60 %. |
 | `scripts/kubectl.ps1` | 20 | kubectl 1.37 dans Docker (Smart App Control), kubeconfig monté en lecture seule. |
 | `scripts/configure-k8s.ps1` | 20-26 | IP du worker, ConfigMap, Secrets (saisie masquée, entrée standard uniquement), manifestes. |
+
+## Séance du 4 décembre 2026
+
+| Étape | Résultat |
+| --- | --- |
+| Plan validé par l'enseignant | `5 to add` (réseau privé, cluster 1.37.2, 1 worker DEV1-M, PostgreSQL-16, registre). |
+| `apply` | `5 added` en 4 min 30 ; worker `Ready`, IP publique attribuée. |
+| Image | `lol-watch-web:tp1` poussée dans le registre privé. |
+| `configure-k8s.ps1` | Namespace, ConfigMap, Secrets et manifestes appliqués ; pods api, mediamtx et caddy `Running`. |
+| Pare-feu | Le groupe de sécurité Kapsule refusait toute entrée (Let's Encrypt en échec) : règles 80, 443, 8189 TCP/UDP et 30080 ajoutées par Terraform (`1 added`). |
+| HTTPS | Certificats obtenus pour `app.` et `video.IP.sslip.io` ; NodePort 30080 = 200. |
+| Vidéo | QR lu sur téléphone (validé par l'enseignant). |
+| Page 22 | Pod api supprimé pendant la diffusion : l'agent attend (« Serveur indisponible »), puis `stop acceptée` pour la même session, retrouvée dans PostgreSQL. |
+| Suppression | `6 to destroy` relu, `6 destroyed`, `state list` vide ; kubeconfig, plans et sauvegarde du state effacés, `docker logout`. |
+
+Non fait faute de temps : second plan **No changes**, HPA et test de charge (pages 26-27).
 
 ## Deux écarts au PDF, voulus
 
@@ -54,7 +70,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -D
 
 Test : `https://app.IP.sslip.io`, agent `--server https://app.IP.sslip.io`, QR en 4G. Second plan : `plan` → **No changes**.
 
-Suppression en fin de séance : `plan -destroy -out=suppression.tfplan` (attendu **5 to destroy**), `apply suppression.tfplan`, `state list` vide, puis effacer `.tools\kubeconfig-lol.yaml`, les `.tfplan` et `docker logout rg.fr-par.scw.cloud`.
+Suppression en fin de séance : `plan -destroy -out=suppression.tfplan` (attendu **6 to destroy**), `apply suppression.tfplan`, `state list` vide, puis effacer `.tools\kubeconfig-lol.yaml`, les `.tfplan` et `docker logout rg.fr-par.scw.cloud`.
 
 ## Vérifié hors ligne (4 décembre 2026)
 
@@ -63,8 +79,9 @@ Suppression en fin de séance : `plan -destroy -out=suppression.tfplan` (attendu
 - Terraform : `fmt`, `validate`, 5 tests (cluster, worker, PostgreSQL privé, registre privé, refus d'un mot de passe faible). Transport du mot de passe vérifié avec de fausses valeurs (plan et apply).
 - Manifestes : kubeconform, 8 ressources valides.
 
-## À vérifier en séance
+## Constaté en séance
 
-- Moteur `PostgreSQL-16` accepté par Scaleway (sinon changer `db_engine`).
-- Groupe de sécurité du worker créé par Kapsule : ports 80, 443, 8189 (UDP et TCP) joignables depuis Internet.
-- `hostPort` avec cilium sur Kapsule (le PDF l'utilise page 23).
+- `PostgreSQL-16` accepté ; `hostPort` fonctionne avec cilium sur Kapsule.
+- Le groupe de sécurité Kapsule refuse tout en entrée : les ports sont ouverts par `scaleway_instance_security_group_rules.workers`.
+- Le kubeconfig administrateur est aussi dans le state Terraform local : il peut en être extrait vers `.tools\kubeconfig-lol.yaml` sans passer par la console.
+- Le plan de suppression compte **6** ressources (avec les règles du pare-feu).
