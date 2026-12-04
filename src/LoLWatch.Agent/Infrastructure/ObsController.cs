@@ -59,6 +59,8 @@ public sealed class ObsController(string password, string? publishToken = null) 
                     return true;
                 await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
             }
+            if (!(await rpc.RequestAsync("GetStreamStatus", null, ct)).GetProperty("outputActive").GetBoolean())
+                await ClearPublishTokenAsync(rpc, whip, ct);
             throw new AgentException("OBS n'a pas confirmé l'envoi de vidéo. Vérifie la destination WHIP et la clé de publication.");
         }, cancellationToken);
     }
@@ -76,16 +78,44 @@ public sealed class ObsController(string password, string? publishToken = null) 
                     throw new AgentException("Le flux OBS a changé depuis cette mission. Arrête-le manuellement pour éviter de couper un autre projet.");
             }
             await rpc.RequestAsync("StopStream", null, ct);
-            for (var attempt = 0; attempt < 20; attempt++)
+            var confirmed = false;
+            for (var attempt = 0; attempt < 20 && !confirmed; attempt++)
             {
                 var stopped = await rpc.RequestAsync("GetStreamStatus", null, ct);
-                if (!stopped.GetProperty("outputActive").GetBoolean()) return true;
-                await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
+                confirmed = !stopped.GetProperty("outputActive").GetBoolean();
+                if (!confirmed) await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
             }
-            throw new AgentException("OBS n'a pas confirmé l'arrêt de la diffusion. Vérifie son état avant de continuer.");
+            if (!confirmed)
+                throw new AgentException("OBS n'a pas confirmé l'arrêt de la diffusion. Vérifie son état avant de continuer.");
         }
+        await ClearPublishTokenAsync(rpc, expectedTarget, ct);
         return true;
     }, cancellationToken);
+
+    // OBS saves stream settings in plain text in its profile (service.json). Once the stream is
+    // stopped, remove the MediaMTX publish token so it does not stay on disk between sessions.
+    private static async Task ClearPublishTokenAsync(ObsConnection rpc, Uri? expectedTarget, CancellationToken ct)
+    {
+        var profile = await rpc.RequestAsync("GetProfileList", null, ct);
+        if (profile.GetProperty("currentProfileName").GetString() != "LoL Watch") return;
+        var service = await rpc.RequestAsync("GetStreamServiceSettings", null, ct);
+        var server = PublishTokenToClear(service, expectedTarget);
+        if (server is null) return;
+        await rpc.RequestAsync("SetStreamServiceSettings", new
+        {
+            streamServiceType = "whip_custom",
+            streamServiceSettings = new { server, bearer_token = "" }
+        }, ct);
+    }
+
+    internal static string? PublishTokenToClear(JsonElement service, Uri? expectedTarget)
+    {
+        if (service.GetProperty("streamServiceType").GetString() != "whip_custom") return null;
+        var settings = service.GetProperty("streamServiceSettings");
+        if (!settings.TryGetProperty("bearer_token", out var token) || string.IsNullOrEmpty(token.GetString())) return null;
+        var server = settings.TryGetProperty("server", out var value) ? value.GetString() ?? "" : "";
+        return expectedTarget is null || server == expectedTarget.AbsoluteUri ? server : null;
+    }
 
     public static void ValidateWhip(Uri uri)
     {
