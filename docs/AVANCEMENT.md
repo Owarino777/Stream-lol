@@ -19,7 +19,7 @@ Le service fonctionne en réseau local : recherche d'un joueur EUW depuis le web
 | 8 | Identifiant unique, relais conservé, liens dynamiques et QR | Validé en local | Une vraie partie a été lue sur téléphone après scan. |
 | 7–8 | Arrêt web de bout en bout après le nouveau correctif Watch | À revérifier | Mode sans Riot déjà validé ; refaire le bouton Arrêter avec une vraie partie et le nouvel agent. |
 | 9–10 | Présentation Terraform et exemple Nginx | Explication consultée | Exemple pédagogique non exécuté ensemble. Ne pas le présenter comme réalisé. |
-| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Remplacé par la variante Serverless, non terminé | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Voir [Serverless](DEPLOIEMENT-SERVERLESS.md). |
+| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Prêt, non déployé | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Le module VM, seul à transporter la vidéo, est la procédure retenue : voir [VM](DEPLOIEMENT-SCALEWAY.md). |
 
 Le premier PDF n'est donc pas entièrement terminé : il manque un déploiement cloud effectif et la lecture vidéo depuis le cloud. Le cycle d'arrêt web reste un dernier contrôle local après la correction du menu.
 
@@ -48,7 +48,7 @@ La mention « service autoscalable » n'est donc pas un résultat atteint. Les p
 
 Contrôles refaits pendant cet audit : 118 tests .NET réussis en Debug, vérification du formatage, configuration Terraform valide et initialement 4 tests de plan simulé réussis. La préparation complémentaire ci-dessous porte ce dernier total à 6 et valide aussi le rendu YAML de cloud-init. Aucun appel de création Scaleway n'a été exécuté. L'archive cloud a été régénérée avec exclusion des dossiers data et des fichiers .env locaux ; la présence d'un fichier de sessions dans le dossier source ne doit pas l'embarquer dans le déploiement.
 
-## Variante Serverless validée avec l'enseignant (1er décembre 2026)
+## Variante Serverless essayée le 1er décembre 2026 (secondaire)
 
 L'enseignant a accepté Container Registry + Serverless Containers pour le web, à condition de produire un plan Terraform et de détruire les ressources en fin de séance. Ce qui a été réalisé, d'après le journal de séance :
 
@@ -62,7 +62,7 @@ L'enseignant a accepté Container Registry + Serverless Containers pour le web, 
 
 Le module versionné [infra/scaleway-serverless](../infra/scaleway-serverless) remplace les scripts temporaires de cette séance : un seul state, deux phases (registre + namespace, puis conteneur après le push). **Question ouverte auprès de l'enseignant : où héberger MediaMTX** (port 8189 UDP/TCP, authentification vers le web) pour valider la lecture en 4G/5G ? Autre point à confirmer : endpoint `public` protégé par les jetons de l'application, l'option `private` exigeant un jeton IAM que l'agent n'envoie pas. Procédure : [DEPLOIEMENT-SERVERLESS.md](DEPLOIEMENT-SERVERLESS.md).
 
-La variante VM ci-dessous reste disponible si l'enseignant la redemande, ou pour héberger le seul relais.
+**Décision du 4 décembre 2026 : retour à la VM DEV1-M du PDF.** Serverless ne peut pas exposer le port média 8189, alors que la page 11 exige le QR vidéo lu sur téléphone. Le module VM ne fait transiter aucun secret applicatif par Terraform : les clés Scaleway passent par l'entrée standard du conteneur Terraform, les secrets de l'application par SSH vers la VM uniquement.
 
 ## Deuxième support : Infra 2 - Scaleway.pdf
 
@@ -94,16 +94,15 @@ Différences de la variante retenue : destination `/opt/lol-watch` au lieu de `/
 | Interface | Vérifications Chrome au format mobile et interactions effectuées | Audit complet clavier, lecteur d'écran, zoom et autres navigateurs non effectué. |
 | Secrets | Saisie masquée, réponses sensibles non journalisées, exclusions Git | Les journaux créés par Riot peuvent contenir les arguments ; ne pas les partager bruts. |
 | Terraform | Module VM : 6 tests simulés réussis le 4 décembre (le formatage d'un fichier de test, annoncé vérifié le 6 novembre, a été corrigé). Module Serverless : validation avec le schéma du provider et 8 tests simulés réussis | Aucun apply réel ; vérifier projet, zone, droits, disponibilité, coût et dérive réelle. |
-| Smart App Control (Windows) | Activé sur le poste : bloque le provider Terraform, la DLL de tests et l'exécutable hôte .NET. Contournements : `UseAppHost=false` pour l'agent et le web, Terraform et tests dans Docker | Le désactiver est irréversible sans réinstaller Windows. |
+| Smart App Control (Windows) | Activé sur le poste : bloque le provider Terraform, la DLL de tests et l'exécutable hôte .NET. Contournements : `UseAppHost=false` pour l'agent et le web, Terraform (`scripts/terraform-scaleway.ps1`) et tests dans Docker | Le désactiver est irréversible sans réinstaller Windows. |
 | Git | Snapshot initial du 3 novembre en 12 commits ; mise à jour du 6 novembre en trois premiers groupes puis deux groupes pour l'alignement technique du TP et sa documentation | Au maximum 10 fichiers par commit. `git status -sb` permet de vérifier la synchronisation avec origin/main ; aucun déploiement cloud n'est déclenché par ce versionnement. |
 
 ## Prochaines actions
 
-1. Demander à l'enseignant où héberger MediaMTX pour le test 4G/5G, et s'il accepte un endpoint Serverless `public` protégé par les jetons de l'application.
-2. Relancer le nouvel agent et refaire une session web réelle jusqu'au bouton Arrêter (OBS arrêté, spectateur fermé, client LoL conservé, session Terminée).
-3. En séance : phase 1 du module Serverless (plan relu, capture, apply), push de l'image, phase 2 (plan relu, capture, apply) avec une clé Riot fraîche.
-4. Tester l'URL HTTPS, l'agent et, si le relais est en place, le QR en 4G/5G ; obtenir **No changes** au second plan.
-5. Détruire les ressources avant la fin de séance, vérifier le state vide et la console.
+1. Rejouer en local une session web réelle jusqu'au bouton Arrêter (OBS arrêté, jeton de publication effacé du profil OBS, spectateur fermé, session Terminée).
+2. Vérifier la clé API Scaleway (validité, expiration) et préparer `infra/scaleway/terraform.tfvars` (identifiants seulement).
+3. En séance, suivre [la procédure VM](DEPLOIEMENT-SCALEWAY.md) : plan relu (4 to add) et capture, apply, secrets par `configure-cloud.ps1`, test QR en 4G/5G, second plan **No changes**.
+4. Détruire avant de quitter la séance : plan de suppression relu (4 to destroy), `state list` vide, console vérifiée.
 
 Kubernetes, autoscaling, base managée et supervision distribuée appartiennent à l'architecture cible ; ils ne sont pas implémentés dans ce MVP à une VM et ne sont pas à présenter comme achevés.
 
@@ -111,7 +110,8 @@ Kubernetes, autoscaling, base managée et supervision distribuée appartiennent 
 
 - [README et commandes principales](../README.md).
 - [Changelog rétrospectif et jalons Git](../CHANGELOG.md).
-- [Déploiement Serverless](DEPLOIEMENT-SERVERLESS.md).
+- [Déploiement VM (principal)](DEPLOIEMENT-SCALEWAY.md).
+- [Déploiement Serverless (secondaire)](DEPLOIEMENT-SERVERLESS.md).
 - [Commande web et OBS](WEB-ET-OBS.md).
 - [Test sans Riot](TEST-DIFFUSION.md).
 - [Dépannage et cas intermittents](DEPANNAGE.md).

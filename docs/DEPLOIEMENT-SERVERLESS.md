@@ -1,4 +1,6 @@
-# Déploiement Scaleway Serverless — variante validée avec l'enseignant
+# Déploiement Scaleway Serverless — variante secondaire
+
+> **Chemin principal : la [VM DEV1-M](DEPLOIEMENT-SCALEWAY.md) du PDF.** Serverless Containers n'expose pas le port média 8189 : la lecture vidéo sur téléphone, exigée page 11, n'y est pas possible sans relais supplémentaire. Ce module reste disponible si l'enseignant demande explicitement cette variante.
 
 État au 4 décembre 2026. Voir [l'avancement](AVANCEMENT.md) pour le bilan et [le guide VM](DEPLOIEMENT-SCALEWAY.md) pour la variante initiale du PDF.
 
@@ -46,7 +48,7 @@ Vérifié le 4 décembre 2026 sans ressource réelle : `fmt`, `validate` avec le
 
 ## Procédure de reprise
 
-Smart App Control bloque le provider Terraform sous Windows : [scripts/terraform-serverless.ps1](../scripts/terraform-serverless.ps1) exécute Terraform dans Docker et demande les clés en saisie masquée.
+Smart App Control bloque le provider Terraform sous Windows : [scripts/terraform-scaleway.ps1](../scripts/terraform-scaleway.ps1) (option `-Module serverless`) exécute Terraform dans Docker et demande les clés en saisie masquée.
 
 ### 0. Prérequis
 
@@ -57,15 +59,15 @@ Smart App Control bloque le provider Terraform sous Windows : [scripts/terraform
 ### 1. Phase 1 — registre et namespace
 
 ```powershell
-.\scripts\terraform-serverless.ps1 init
-.\scripts\terraform-serverless.ps1 plan -out=phase1.tfplan
+.\scripts\terraform-scaleway.ps1 -Module serverless init
+.\scripts\terraform-scaleway.ps1 -Module serverless plan -out=phase1.tfplan
 ```
 
 Relire : `2 to add, 0 to change, 0 to destroy`, noms `lol-watch-roman-malik`. Capture, puis :
 
 ```powershell
-.\scripts\terraform-serverless.ps1 apply phase1.tfplan
-.\scripts\terraform-serverless.ps1 output
+.\scripts\terraform-scaleway.ps1 -Module serverless apply phase1.tfplan
+.\scripts\terraform-scaleway.ps1 -Module serverless output
 ```
 
 ### 2. Pousser l'image
@@ -85,7 +87,7 @@ Noter le digest affiché.
 Passer `deploy_web = true` (et `media_url` si décidé) dans `terraform.tfvars`, puis :
 
 ```powershell
-.\scripts\terraform-serverless.ps1 -WithAppSecrets plan -out=phase2.tfplan
+.\scripts\terraform-scaleway.ps1 -Module serverless -WithAppSecrets plan -out=phase2.tfplan
 ```
 
 Relire : `1 to add, 0 to change, 0 to destroy`. Capture, puis `apply phase2.tfplan` et `output` pour `web_url`.
@@ -95,14 +97,14 @@ Relire : `1 to add, 0 to change, 0 to destroy`. Capture, puis `apply phase2.tfpl
 1. Ouvrir `web_url` (certificat HTTPS), `/health` doit répondre.
 2. `agent.cmd --server WEB_URL` avec LoL et OBS ouverts.
 3. Créer une session ; si le relais est en place, scanner le QR en 4G/5G, vérifier image et son, tester Arrêter.
-4. `.\scripts\terraform-serverless.ps1 -WithAppSecrets plan` → **No changes** (capture).
+4. `.\scripts\terraform-scaleway.ps1 -Module serverless -WithAppSecrets plan` → **No changes** (capture).
 
 ### 5. Suppression avant la fin de séance
 
 ```powershell
-.\scripts\terraform-serverless.ps1 -WithAppSecrets plan -destroy -out=destroy.tfplan
-.\scripts\terraform-serverless.ps1 apply destroy.tfplan
-.\scripts\terraform-serverless.ps1 state list   # doit être vide
+.\scripts\terraform-scaleway.ps1 -Module serverless -WithAppSecrets plan -destroy -out=destroy.tfplan
+.\scripts\terraform-scaleway.ps1 -Module serverless apply destroy.tfplan
+.\scripts\terraform-scaleway.ps1 -Module serverless state list   # doit être vide
 ```
 
 Relire `0 to add, 0 to change, 3 to destroy` (2 en phase 1). Vérifier ensuite dans la console que le conteneur, le namespace, le registre et ses images ont disparu, sans toucher aux ressources des autres équipes.
