@@ -21,9 +21,10 @@ Course order (PDF pages 14, 17 and 18):
   .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
   .\scripts\terraform-scaleway.ps1 state list                # attendu : liste vide
 Serverless variant: add -Module serverless (and -WithAppSecrets for a phase 2 plan).
+Kubernetes cluster (infra 3, page 19): add -Module kapsule.
 #>
 param(
-    [ValidateSet('vm', 'serverless')]
+    [ValidateSet('vm', 'serverless', 'kapsule')]
     [string]$Module = 'vm',
     [switch]$WithAppSecrets,
     [Parameter(Mandatory = $true, Position = 0, ValueFromRemainingArguments = $true)]
@@ -68,6 +69,11 @@ if ($Module -eq 'vm') {
     elseif ($command -in @('plan', 'test')) { throw 'Archive absente : lancer scripts\package-cloud.ps1.' }
     if (Test-Path -LiteralPath $publicKey) { $mounts += "type=bind,source=$publicKey,target=/work/.tools/ssh/lol-watch.pub,readonly" }
     elseif ($command -eq 'plan') { throw 'Cle publique .tools\ssh\lol-watch.pub absente.' }
+}
+elseif ($Module -eq 'kapsule') {
+    $moduleDirectory = Join-Path $root 'infra-kapsule'
+    $workdir = '/work'
+    $mounts = @("type=bind,source=$moduleDirectory,target=$workdir")
 }
 else {
     $moduleDirectory = Join-Path $root 'infra\scaleway-serverless'

@@ -16,3 +16,5 @@ data/
 lockfile
 *.tfstate*
 *.tfplan
+kubeconfig
+*kubeconfig*.yaml

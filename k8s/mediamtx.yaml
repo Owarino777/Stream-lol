@@ -1,0 +1,76 @@
+# Page 23 : premier relais MediaMTX, ports publiés sur le worker, un relais par VM.
+# Avant kubectl apply : remplacer IP_PUBLIQUE par l'ExternalIP du worker (kubectl get nodes -o wide).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mediamtx-config
+  labels: {app: mediamtx}
+data:
+  mediamtx.yml: |
+    logLevel: info
+    logStructured: true
+    authMethod: http
+    # Le Service api (port 80) remplace http://web:8080 du Compose.
+    authHTTPAddress: http://api.lol.svc.cluster.local/api/media/auth
+    authHTTPExclude: []
+    api: false
+    metrics: true
+    metricsAddress: :9998
+    pprof: false
+    playback: false
+    rtsp: false
+    rtmp: false
+    hls: false
+    srt: false
+    moq: false
+    webrtc: true
+    webrtcAddress: :8889
+    webrtcLocalUDPAddress: :8189
+    webrtcLocalTCPAddress: :8189
+    webrtcAdditionalHosts: ["IP_PUBLIQUE"]
+    paths:
+      "~^(test|session-[a-f0-9]{32})$":
+        source: publisher
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mediamtx
+  labels: {app: mediamtx}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: mediamtx}
+  template:
+    metadata:
+      labels: {app: mediamtx}
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: mediamtx}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: mediamtx
+          image: bluenviron/mediamtx:1.21.3
+          args: ["/config/mediamtx.yml"]
+          ports:
+            - {name: signal, containerPort: 8889, hostPort: 8889, protocol: TCP}
+            - {name: ice, containerPort: 8189, hostPort: 8189, protocol: UDP}
+            - {name: ice-tcp, containerPort: 8189, hostPort: 8189, protocol: TCP}
+            - {name: metrics, containerPort: 9998}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: mediamtx-config}

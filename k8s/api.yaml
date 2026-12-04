@@ -1,0 +1,76 @@
+# Pages 21 et 22 : application web (API + backoffice) et son Service NodePort 30080.
+# Avant kubectl apply :
+#   - remplacer IMAGE par l'image poussée dans le registre (page 20), avec un tag fixe ;
+#   - créer le Secret lol-secrets et l'imagePullSecret scw-registry (jamais de valeur dans ce fichier) ;
+#   - renseigner MEDIAMTX_PUBLIC_URL dans la ConfigMap lol-config.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lol-config
+  labels: {app: api}
+data:
+  MEDIAMTX_PUBLIC_URL: "http://IP_DU_NOEUD:8889"
+  SESSIONS_FILE: /app/data/sessions.json
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels: {app: api}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: api}
+  template:
+    metadata:
+      labels: {app: api}
+    spec:
+      imagePullSecrets:
+        - name: scw-registry
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+      containers:
+        - name: api
+          image: IMAGE
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: ASPNETCORE_HTTP_PORTS, value: "8080"}
+          envFrom:
+            - configMapRef: {name: lol-config}
+            - secretRef: {name: lol-secrets}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /app/data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        # Sessions sur disque éphémère : la page 22 demande PostgreSQL managé, pas encore pris en charge par l'application.
+        - {name: data, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels: {app: api}
+spec:
+  type: NodePort
+  selector: {app: api}
+  ports:
+    - {name: http, port: 80, targetPort: http, nodePort: 30080}
