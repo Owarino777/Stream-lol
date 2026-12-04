@@ -41,12 +41,11 @@ run "secure_vm_plan" {
   }
   assert {
     condition = (
-      scaleway_instance_server.web.root_volume[0].size_in_gb == 20
-      && scaleway_instance_server.web.root_volume[0].volume_type == "sbs_volume"
-      && scaleway_instance_server.web.root_volume[0].sbs_iops == 5000
+      scaleway_instance_server.web.root_volume[0].size_in_gb == 40
+      && scaleway_instance_server.web.root_volume[0].volume_type == "l_ssd"
       && scaleway_instance_server.web.root_volume[0].delete_on_termination
     )
-    error_message = "Le disque doit rester à 20 Go / 5000 IOPS et être supprimé avec la VM."
+    error_message = "Le disque doit rester local (l_ssd, 40 Go) et être supprimé avec la VM."
   }
   assert {
     condition = (
