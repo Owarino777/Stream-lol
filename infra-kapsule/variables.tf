@@ -17,7 +17,7 @@ variable "equipe" {
 }
 
 variable "version_k8s" {
-  description = "Version Kubernetes disponible chez Scaleway (console Kapsule ou scw k8s version list), par exemple 1.32."
+  description = "Version Kubernetes disponible chez Scaleway (console Kapsule ou scw k8s version list), par exemple 1.37.2 (console Kapsule, 4 décembre 2026)."
   type        = string
   validation {
     condition     = can(regex("^1[.][0-9]{2}([.][0-9]+)?$", var.version_k8s))
