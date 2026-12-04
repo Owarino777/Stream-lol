@@ -110,7 +110,8 @@ if ($command -in @('plan', 'apply')) {
 if ($Module -eq 'kapsule' -and $command -in @('plan', 'apply')) {
     # Ephemeral variable: Terraform needs it again at apply time, even with a saved plan.
     $lines[2] = Read-MaskedValue 'Mot de passe PostgreSQL (saisie masquee)'
-    if ($lines[2] -notmatch '^[A-Za-z0-9_-]{16,128}$') {
+    if ($lines[2] -cnotmatch '^[A-Za-z0-9_-]{16,128}$' -or $lines[2] -cnotmatch '[A-Z]' -or $lines[2] -cnotmatch '[a-z]' -or
+        $lines[2] -notmatch '[0-9]' -or $lines[2] -notmatch '[-_]') {
         throw 'Mot de passe PostgreSQL : 16 a 128 lettres, chiffres, - ou _ (avec majuscule, minuscule, chiffre et - ou _).'
     }
 }
