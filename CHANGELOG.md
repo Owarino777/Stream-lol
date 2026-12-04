@@ -2,12 +2,28 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-04 — retour à la VM du PDF et protection des clés
+
+### Déploiement
+
+- La VM DEV1-M (`infra/scaleway`) redevient la procédure principale : seule variante qui transporte la vidéo (port 8189) exigée page 11. Serverless reste documenté comme variante secondaire.
+- `scripts/terraform-scaleway.ps1` (modules `vm` et `serverless`) : Terraform dans Docker ; clés Scaleway saisies masquées et transmises sur l'entrée standard du conteneur (absentes des arguments, de `docker inspect`, des fichiers et de l'historique) ; seules les commandes du cours sont acceptées et `apply` exige un plan relu.
+- `scripts/configure-cloud.ps1` corrigé : le script distant (here-string avec guillemets doubles et fins de ligne CRLF) aurait été altéré par Windows PowerShell 5.1. Script d'une ligne sans guillemet double, `ssh` sans question possible pendant l'envoi des secrets, fichier distant supprimé s'il ne contient pas exactement les quatre valeurs attendues.
+
+### Agent
+
+- Le jeton de publication MediaMTX est effacé du profil OBS « LoL Watch » après l'arrêt du flux (OBS l'enregistrait en clair dans `service.json`).
+
+### Vérifications
+
+- 123 tests .NET ; 6 tests Terraform VM et 8 Serverless via le nouveau script ; transport des clés vérifié avec de fausses valeurs ; script distant testé sur Ubuntu 24.04 (cas valide, valeur invalide, ligne en trop).
+
 ## 2026-12-04 — variante Serverless et contournement de Smart App Control
 
 ### Déploiement
 
 - Module `infra/scaleway-serverless` : registre privé, namespace Serverless et conteneur web dans un même state, en deux phases (`deploy_web`). Une seule instance, HTTPS uniquement, secrets en variables secrètes, 8 tests à provider simulé.
-- Script `scripts/terraform-serverless.ps1` : Terraform exécuté dans Docker, clés Scaleway et secrets applicatifs saisis masqués.
+- Lanceur Terraform dans Docker, remplacé le même jour par `scripts/terraform-scaleway.ps1` (voir ci-dessus).
 - Traçabilité de la séance du 1er décembre : image poussée, plan réel du conteneur (1 to add) non appliqué, destruction des deux namespaces créés dans la console. Aucun conteneur web n'a été déployé.
 
 ### Poste Windows

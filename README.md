@@ -1,6 +1,6 @@
 # LoL Watch Mobile
 
-Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer sur un poste Windows puis de diffuser son image et son son vers un téléphone. Il suit les étapes locales de `infra.pdf` ; le déploiement cloud demandé à la fin de ce support et détaillé dans `Infra 2 - Scaleway.pdf` reste à réaliser, dans la variante Serverless validée avec l'enseignant.
+Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer sur un poste Windows puis de diffuser son image et son son vers un téléphone. Il suit les étapes locales de `infra.pdf` ; le déploiement cloud demandé à la fin de ce support et détaillé dans `Infra 2 - Scaleway.pdf` reste à réaliser.
 
 État au 6 novembre 2026 : une vraie partie a été lue sur téléphone par QR code, et l'arrêt depuis l'option 3 du nouvel agent a été confirmé. Le parcours web complet du bouton Arrêter reste à rejouer après ce correctif. Le lecteur possède les fichiers d'une PWA, mais son installation sur téléphone via HTTPS n'a pas encore été testée. Le chargement des données spectateur Riot peut échouer à une première tentative ; voir le dépannage.
 
@@ -9,8 +9,8 @@ Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer su
 - [Incidents connus et dépannage](docs/DEPANNAGE.md)
 - [Commande web, OBS et PWA](docs/WEB-ET-OBS.md)
 - [Tester la diffusion sans Riot](docs/TEST-DIFFUSION.md)
-- [Déploiement Scaleway Serverless (variante retenue)](docs/DEPLOIEMENT-SERVERLESS.md)
-- [Déploiement Scaleway avec Terraform](docs/DEPLOIEMENT-SCALEWAY.md)
+- [Déploiement Scaleway : VM DEV1-M avec Terraform (procédure principale)](docs/DEPLOIEMENT-SCALEWAY.md)
+- [Déploiement Scaleway Serverless (variante secondaire)](docs/DEPLOIEMENT-SERVERLESS.md)
 
 | Étape du PDF | État |
 | --- | --- |
