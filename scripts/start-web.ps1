@@ -64,7 +64,7 @@ $dotnetPath = Join-Path $projectRoot '.tools\dotnet\dotnet.exe'
 if (-not (Test-Path -LiteralPath $dotnetPath)) { $dotnetPath = 'dotnet' }
 Push-Location $projectRoot
 try {
-    & $dotnetPath run --project 'src/LoLWatch.Web/LoLWatch.Web.csproj' --configuration Release
+    & $dotnetPath run --project 'src/LoLWatch.Web/LoLWatch.Web.csproj' --configuration Release --property:UseAppHost=false
     exit $LASTEXITCODE
 }
 finally { Pop-Location }
