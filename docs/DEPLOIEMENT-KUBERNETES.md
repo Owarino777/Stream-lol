@@ -6,7 +6,7 @@ Le cluster du 4 décembre 2026 a été **déployé, testé puis supprimé**. Au 
 
 | Élément | Page | Contenu |
 | --- | --- | --- |
-| `infra-kapsule/` | 19, 20, 22 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (Kubernetes 1.37.2, cilium), pool `workers-EQUIPE` (1 × DEV1-M, sans autoscaling, disque local, IP publique), **PostgreSQL** `lol-db-EQUIPE` (DB-DEV-S, réseau privé uniquement), registre privé `lol-EQUIPE`. |
+| `infra-kapsule/` | 19, 20, 22 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (Kubernetes 1.37.4 ; 1.37.2 refusée par Scaleway le 14 décembre, cilium), pool `workers-EQUIPE` (1 × DEV1-M, sans autoscaling, disque local, IP publique), **PostgreSQL** `lol-db-EQUIPE` (DB-DEV-S, réseau privé uniquement), registre privé `lol-EQUIPE`. |
 | `k8s/api.yaml` | 21-22 | Deployment `api` (port 8080, sonde `/health`, requests 100m/128Mi), Service NodePort 30080. |
 | `k8s/mediamtx.yaml` | 23–24 | Relais MediaMTX (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998) et Service interne. |
 | `k8s/caddy.yaml` | 24 | DaemonSet Caddy en hostPort 80/443, signalisation HTTPS vers le relais du même worker. |

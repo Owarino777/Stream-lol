@@ -3,7 +3,7 @@ mock_provider "scaleway" {}
 variables {
   project_id  = "11111111-2222-3333-4444-555555555555"
   equipe      = "equipe-test"
-  version_k8s = "1.37.2"
+  version_k8s = "1.37.4"
   db_password = "Test-Password-12345"
 }
 
