@@ -2,24 +2,53 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Séance Kapsule et agent du poste de TP
+
+### [Séance de 13 h 55 à 15 h 55](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026) · Pages 19 à 27
+
+- Scaleway a refusé Kubernetes 1.37.2. Passage à la version 1.37.4. Terraform a créé le réseau privé, le registre et PostgreSQL, puis le cluster, le pool et les règles du pare-feu. Worker DEV1-M `Ready`. Kubeconfig extrait du state local.
+- Dans les `initContainers` du relais et de Caddy, kubectl 1.37 tentait de joindre `localhost:8080`. Un kubeconfig explicite, sans secret intégré, utilise le jeton et l'autorité du compte de service. Les pods `api`, `mediamtx` et `caddy` sont passés à l'état `Ready`.
+- À la page 24, `/api/public/config` a renvoyé le relais découvert. Certificats `app` et `video` valides. Directive CSP `frame-src` correcte. Trois publications OBS (H264 + Opus) ont atteint MediaMTX via Caddy. **Lecture sur téléphone non validée.** Le lancement du spectateur échoue depuis le [patch 16.24](docs/DEPANNAGE.md). Essai à refaire en séance.
+- À la page 26, Metrics Server était présent et `kubectl top` a fonctionné. Premier relevé du HPA `api` à 249 % pour une cible de 60 %. Le démarrage de .NET a suffi pour passer à 5 puis 6 pods avant k6.
+- À la page 27, k6 1.4.2 a envoyé 2 883 requêtes à `/api/public/load` sans échec. Médiane de 719 ms et p95 de 2,2 s. CPU de 409 à 443 % sur 6 pods. Les 3 vCPU du worker étaient saturés. [Retour à 1 pod par paliers](docs/DEPLOIEMENT-KUBERNETES.md#relevés-du-hpa-le-14-décembre) environ 13 min après la charge.
+- Second plan `No changes`. Le cluster a été détruit juste après, sans désactivation séparée de la route de charge. 6 ressources détruites, `state list` vide. Déconnexion Docker, suppression du kubeconfig, des plans et de la sauvegarde du state. Coût estimé à environ 0,10 €.
+
+### Agent et spectateur
+
+- Le poste du TP utilise la compilation du 14 décembre. Elle inclut l'effacement du jeton OBS après l'arrêt et la recherche de la clé spectateur d'un ami. L'utilisateur a désactivé Smart App Control pour l'exécuter. Il peut le réactiver depuis Sécurité Windows.
+- À 16 h 01, hors cloud, la présence du joueur en ARAM (file 450) contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Ces champs étaient absents hors partie. L'observation est réservée aux amis. La lecture depuis la présence d'un ami et l'affichage de la carte restent à vérifier.
+
+## 2026-12-14 — Opérateur Prometheus et mise à l'échelle vidéo sur Kapsule
+
+Pages 28 à 40 préparées et vérifiées hors ligne, à exécuter sur Kapsule selon le [guide de séance](docs/DEPLOIEMENT-KUBERNETES.md#procédure).
+
+- Les releases `mon` (kube-prometheus-stack 96.2.1) et `adapt` (prometheus-adapter 5.4.4) dans `obs` remplacent les deux charts autonomes. Accès local par redirection, [export Grafana à six panneaux](k8s/monitoring/dashboard-lol-watch.json) et stockage éphémère.
+- Le PodMonitor remplace les annotations. La règle `lol_relay_bps` alimente le HPA vidéo de 1 à 3 relais à 4 Mbit/s par pod, sans réduction automatique. Le pool Kapsule peut passer de 1 à 3 workers. Ajout du mode de test OBS et de la relecture des plans avec `show`.
+- [Contrôles hors ligne](docs/DEPLOIEMENT-KUBERNETES.md#contrôles-hors-cluster-du-14-décembre) refaits avec Docker. Helm a rendu 46 objets pour `mon` et 11 pour `adapt`, sans PVC. Sur 57 ressources, kubeconform en a validé 56 et ignoré 1 faute de schéma. Aucune invalide. Les 17 ressources de `k8s/*.yaml` sont valides.
+- MediaMTX 1.21.3 expose `paths_outbound_bytes` sur `/metrics`. Avec Terraform 1.17.1, `validate` et les 6 tests simulés ont réussi. Le nouveau test du pool échoue sur l'ancien `main.tf`.
+
 ## 2026-12-14 — Choix du relais vidéo par l'API sur Kapsule
 
-- Page 24 du support « infra 3 - K8S » implémentée, à valider en séance. Les [comptes de service](k8s/rbac.yaml) permettent la lecture des nœuds et la découverte des pods MediaMTX par l'API. Chaque worker configure son relais et son Caddy avec sa propre IPv4 publique.
+- Page 24 du support « infra 3 - K8S » implémentée. Publication vérifiée sur un worker. Choix entre plusieurs workers à tester. Les [comptes de service](k8s/rbac.yaml) permettent la lecture des nœuds et la découverte des pods MediaMTX par l'API. Chaque worker configure son relais et son Caddy avec sa propre IPv4 publique.
 - Le [nouvel annuaire](src/LoLWatch.Web/Relays/) choisit un relais prêt par charge puis par adresse. La session conserve cette adresse pour OBS, la lecture et le QR. Le lecteur mobile et la CSP acceptent les origines découvertes. La VM et Compose gardent leur relais statique.
 - Ajout de [tests sur une API Kubernetes simulée](tests/LoLWatch.Agent.Tests/RelayTests.cs), de [parcours web](tests/LoLWatch.Agent.Tests/WebTests.cs) et d'une [procédure de validation sur téléphone](docs/DEPLOIEMENT-KUBERNETES.md#validation-obs-et-téléphone-page-24).
 - Vérifications : 154 tests .NET réussis avec une base PostgreSQL de test (les nouveaux tests échouaient sur le code précédent), formatage vérifié, 14 ressources Kubernetes valides (kubeconform). Caddy joint le relais de son propre worker par le Service `mediamtx` en `internalTrafficPolicy: Local`.
 
-## 2026-12-14 — Préparation de la supervision sur Kapsule
+## 2026-12-14 — Première préparation de la supervision sur Kapsule (remplacée)
 
 ### Prometheus et Grafana
 
 - [Installation et désinstallation](scripts/install-monitoring.ps1) avec [Helm 3.22.2 dans Docker](scripts/helm.ps1). Les [valeurs des charts](k8s/monitoring/) limitent les ressources sur le worker unique, sans volume persistant. Prometheus conserve les mesures pendant 6 h.
 - Le mot de passe Grafana est saisi masqué et transmis à kubectl sur son entrée standard. La [redirection locale](scripts/grafana.ps1) donne accès au tableau de bord « LoL Watch — API et relais » pour suivre les réplicas, le CPU par pod et l'état de collecte pendant k6.
-- Ajout des annotations de collecte sur le port 9998 du [relais](k8s/mediamtx.yaml). L'action `metrics` de MediaMTX est exclue de l'authentification (le port n'est joignable que dans le cluster). La [procédure Kubernetes](docs/DEPLOIEMENT-KUBERNETES.md#supervision--prometheus-et-grafana) précise l'ordre de la séance.
+- Ajout initial des annotations de collecte sur le port 9998 du [relais](k8s/mediamtx.yaml). L'action `metrics` de MediaMTX est exclue de l'authentification. Le port reste interne au cluster. La [procédure actuelle](docs/DEPLOIEMENT-KUBERNETES.md#supervision-et-débit-des-relais) utilise un PodMonitor.
 
 ### Vérifications hors cluster
 
-- Les trois nouveaux scripts ont passé le parseur PowerShell. `helm template` des deux charts épinglés avec leurs valeurs : 19 ressources valides pour kubeconform, aucun PVC. L'installation et la collecte sur Kapsule restent à vérifier.
+- Les trois nouveaux scripts ont passé le parseur PowerShell. Le rendu Helm des deux charts épinglés avec leurs valeurs comptait 19 ressources valides pour kubeconform et aucun PVC.
+
+### En séance le 14 décembre
+
+- L'ancienne installation `prometheus` et `grafana` dans `monitoring` comptait 4 pods `Running` et 0 PVC. Grafana était accessible en local et le tableau de bord s'est affiché. Cette installation a été retirée en fin de séance.
 
 ## 2026-12-04 — TP Kubernetes sur Kapsule et préparation du test de charge
 

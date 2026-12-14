@@ -2,7 +2,9 @@
 
 Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer sur un poste Windows puis de diffuser son image et son son vers un téléphone.
 
-**État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone des flux vidéo transmis par la VM Scaleway puis par Kubernetes Kapsule. Les ressources des deux TP et de la variante Serverless ont été supprimées. Sur Kapsule, le second plan Terraform et l'essai de mise à l'échelle de l'API sous charge restent à réaliser.
+**État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. **La lecture sur téléphone n'a pas été validée le 14 décembre.** Le lancement du spectateur LoL échoue depuis le patch 16.24.
+
+Sur Kapsule, le second plan Terraform a donné `No changes`. Les 6 ressources ont été détruites et `state list` était vide. Les ressources de la VM et de la variante Serverless ont aussi été supprimées.
 
 - [État du projet et critères de validation](docs/AVANCEMENT.md)
 - [Historique des changements](CHANGELOG.md)
@@ -17,21 +19,26 @@ Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer su
 | --- | --- |
 | OBS → MediaMTX → téléphone | Validé par l'utilisateur |
 | Recherche Riot d'une partie active | Validée avec une vraie partie EUW |
-| Lancement et arrêt du spectateur | Partie affichée et capturée ; arrêt ciblé vérifié sur le PC puis confirmé avec l'option 3 ; chargement Riot parfois intermittent |
+| Lancement et arrêt du spectateur | Partie affichée et capturée lors des essais précédents. Arrêt ciblé confirmé avec l'option 3. Observation d'un ami à retester. |
 | Commande web et pilotage OBS | Diffusion et arrêt de bout en bout validés sur la VM avec le bouton **Arrêter** |
-| Sessions, liens dynamiques et QR | Lecture physique sur téléphone validée |
+| Sessions, liens dynamiques et QR | Lecture sur téléphone validée le 4 décembre sur la VM et sur Kapsule. |
 | Installation de la PWA | Manifeste, icônes et service worker présents ; installation HTTPS à tester |
 | VM Terraform et Compose (« Infra 2 - Scaleway », pages 11 à 18) | TP réalisé le 4 décembre. HTTPS valide, QR lu en réseau mobile, second plan `No changes`, 3 ressources détruites et état Terraform vide |
 | Variante Serverless | Essayée le 1er décembre, déployée et testée le 4 pour le site et l'agent. Pas de vidéo faute de port 8189. Second plan `No changes`, puis suppression |
-| Kubernetes (« infra 3 - K8S », pages 19 à 23) | Kapsule 1.37.2, un worker DEV1-M, HTTPS par Caddy et PostgreSQL managé privé. Session retrouvée après suppression du pod de l'API en pleine diffusion. 6 ressources détruites et état Terraform vide |
+| Kubernetes (« infra 3 - K8S », pages 19 à 23) | Le 4 décembre, Kapsule 1.37.2, HTTPS par Caddy et PostgreSQL managé privé. Session retrouvée après suppression du pod de l'API en pleine diffusion. Le 14 décembre, déploiement en 1.37.4 avec un worker DEV1-M `Ready`. |
+| [Kubernetes, page 24](docs/DEPLOIEMENT-KUBERNETES.md#un-relais-par-worker-page-24) | Relais découvert par l'API. Trois publications OBS (H264 + Opus) via Caddy vers MediaMTX sur un worker. Lecture sur téléphone et choix entre plusieurs workers à vérifier. |
+| [Kubernetes, pages 26 et 27](docs/DEPLOIEMENT-KUBERNETES.md#relevés-du-hpa-le-14-décembre) | Au démarrage de .NET, le HPA de l'API est passé à 6 pods avant la charge k6. 2 883 requêtes, 0 échec, médiane de 719 ms et p95 de 2,2 s. Retour à 1 pod environ 13 min après la charge. |
+| [Kubernetes, pages 28 à 40](docs/DEPLOIEMENT-KUBERNETES.md#supervision-et-débit-des-relais) | Préparées et vérifiées hors ligne, à exécuter sur Kapsule. Opérateur Prometheus, [Grafana](k8s/monitoring/dashboard-lol-watch.json), débit par relais, Adapter, HPA vidéo et pool de 1 à 3 workers. |
 
-Sur le seul worker, un relais MediaMTX suffit pour lire la vidéo. Le choix d'un relais par l'API parmi plusieurs workers (page 24) n'est pas implémenté. Le HPA (Horizontal Pod Autoscaler) et le scénario k6 des pages 26 et 27 sont préparés, sans exécution sur le cluster.
+Les [contrôles hors ligne avec Docker](docs/DEPLOIEMENT-KUBERNETES.md#contrôles-hors-cluster-du-14-décembre) ont réussi le 14 décembre. Sur les 57 ressources du rendu Helm, kubeconform en a validé 56 et ignoré 1 faute de schéma. Les 17 ressources de `k8s/*.yaml` sont valides.
+
+Sur Kapsule, `-WithVideoAutoscaling` confie le nombre de relais au HPA vidéo après installation de la supervision. Sans cette option, le script prévoit un relais par worker. `-TestStreamOnly` permet un essai OBS sans LoL. La [procédure](docs/DEPLOIEMENT-KUBERNETES.md#procédure) détaille les essais, les preuves à conserver et la suppression du cluster.
 
 ## Démarrer
 
 L'agent nécessite Windows, League of Legends et un SDK **.NET 10**. La version demandée par `global.json` est 10.0.403. Le SDK est disponible chez [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Le dossier local `.tools/dotnet` est exclu de Git.
 
-**Sur le poste du TP**, Smart App Control bloque les nouvelles compilations de l'agent. La version utilisée date du 1er décembre et conserve le jeton de publication après l'arrêt du flux. **Effacer manuellement ce jeton dans le profil OBS « LoL Watch » après chaque diffusion.** Le correctif du 4 décembre figure dans le code source.
+**Le poste du TP utilise la compilation de l'agent du 14 décembre.** Elle inclut l'effacement du jeton OBS après l'arrêt de la diffusion et la recherche de la clé spectateur d'un ami. L'utilisateur a désactivé Smart App Control pour exécuter cette compilation. Il peut le réactiver depuis Sécurité Windows.
 
 Dans PowerShell, depuis le dossier du projet :
 
@@ -82,14 +89,16 @@ La variable d'environnement `RIOT_API_KEY` est aussi acceptée, pour un usage au
 | 5 | Remplacer la clé API Riot en mémoire |
 | 0 | Fermer l'agent ; une observation ouverte reste ouverte |
 
-Saisir le **Riot ID complet**, par exemple `Pseudo#EUW`, et choisir un joueur actuellement dans une partie accessible sur **EUW**. Le tag n'est pas nécessairement le nom de la région.
+Saisir le **Riot ID complet**, par exemple `Pseudo#EUW`. Choisir un ami en partie sur **EUW**. Le tag n'est pas nécessairement le nom de la région.
+
+Depuis le [patch 16.24](docs/DEPANNAGE.md), l'observation est réservée aux amis. Le 14 décembre, les champs `lol.spectatorKey` et `lol.gameId` ont été observés dans la présence du joueur en partie. La lecture de la clé dans la présence d'un ami et l'affichage de la carte restent à vérifier.
 
 Une recherche réalise deux appels :
 
 1. `GET https://europe.api.riotgames.com/riot/account/v1/accounts/by-riot-id/{pseudo}/{tag}` pour obtenir le PUUID.
 2. `GET https://euw1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/{puuid}` pour obtenir la partie active.
 
-Les segments d'URL sont encodés. La clé API est envoyée dans l'en-tête `X-Riot-Token`, jamais dans l'URL. La clé spectateur n'est pas affichée. Si Riot ne la fournit pas, la recherche peut réussir mais le lancement est refusé.
+Les segments d'URL sont encodés. La clé API est envoyée dans l'en-tête `X-Riot-Token`, jamais dans l'URL. La clé spectateur n'est pas affichée. Sans cette clé, la recherche peut réussir mais le lancement est refusé.
 
 Le choix 2 utilise le contrat fourni dans le PDF :
 
@@ -112,7 +121,7 @@ Le choix 3 distingue deux modes :
 
 Un redémarrage de l'agent ou du client, des métadonnées insuffisantes, une correspondance ambiguë ou un changement d'activité font refuser la fermeture ciblée. Dans ce cas, quitter depuis le jeu. Aucune commande générale d'abandon de partie ni fermeture de tous les processus LoL n'est utilisée. Les détails et la validation réelle sont dans [le guide web/OBS](docs/WEB-ET-OBS.md).
 
-Un retour HTTP positif au lancement signifie que la **demande** a été acceptée par la LCU, pas que le jeu affiche déjà la carte. Le téléchargement peut échouer après l'écran des champions puis réussir à une nouvelle tentative de la même partie ; la cause exacte n'est pas établie. Voir [la procédure de diagnostic](docs/DEPANNAGE.md#chargement-spectateur-intermittent). Le succès d'un arrêt n'est annoncé qu'après confirmation.
+Un retour HTTP positif au lancement signifie que la **demande** a été acceptée par la LCU. Vérifier ensuite que la carte s'affiche. Un [échec intermittent de téléchargement](docs/DEPANNAGE.md#chargement-spectateur-intermittent) a aussi été observé après l'écran des champions. Sa cause reste inconnue. Le succès d'un arrêt n'est annoncé qu'après confirmation.
 
 ## Sécurité et limites
 
@@ -136,7 +145,7 @@ tests/LoLWatch.Agent.Tests/  tests .NET, dont les tests PostgreSQL
 infra/scaleway/              VM, réseau et démarrage Compose
 infra/scaleway-serverless/   variante web sans relais vidéo
 infra-kapsule/               cluster, réseau, PostgreSQL, registre et pare-feu
-k8s/                         manifestes de l'API, de MediaMTX, de Caddy et du HPA
+k8s/                         API, MediaMTX, Caddy, HPA, supervision et tableau de bord
 scripts/                     configuration et commandes de déploiement et de test
 k6/                          scénario de charge de l'API
 ```
@@ -179,7 +188,7 @@ La suite compte **154 tests .NET**. Sans `LOLWATCH_TEST_POSTGRES`, 148 réussiss
 | Arrêt de l'observation | Demande acceptée puis fermeture du mode spectateur |
 | Arrêt hors mode spectateur | Aucune commande d'arrêt envoyée |
 
-La recherche Riot, l'affichage d'une vraie partie, la capture OBS, la lecture sur téléphone et l'arrêt local ont été confirmés sur le poste. Le tableau inclut aussi des cas d'erreur à contrôler lors des mises à jour. Le [suivi des validations](docs/AVANCEMENT.md) détaille les essais en local et dans le cloud.
+La recherche Riot, l'affichage d'une vraie partie, la capture OBS, la lecture sur téléphone et l'arrêt local ont été confirmés lors des essais précédents sur le poste. Le tableau inclut aussi des cas d'erreur à contrôler lors des mises à jour. Le [suivi des validations](docs/AVANCEMENT.md) détaille les essais en local et dans le cloud.
 
 ## Dépannage
 
@@ -192,7 +201,7 @@ La recherche Riot, l'affichage d'une vraie partie, la capture OBS, la lecture su
 | Commande LCU indisponible | Vérifier la compatibilité des routes avec la version actuelle du client |
 | Connexion LCU impossible | Vérifier que le client est ouvert ; relancer le diagnostic |
 | Quota atteint | Respecter le délai indiqué et éviter les recherches répétées |
-| Chargement des données spectateur impossible | Fermer l'erreur, vérifier le retour à l'accueil puis refaire une recherche explicite ; voir [le cas intermittent](docs/DEPANNAGE.md#chargement-spectateur-intermittent) |
+| Chargement des données spectateur impossible | Vérifier que le joueur est un ami. Pour le [cas intermittent](docs/DEPANNAGE.md#chargement-spectateur-intermittent), fermer l'erreur, vérifier le retour à l'accueil puis refaire une recherche explicite. |
 | Processus spectateur non identifié | Ne pas forcer l'arrêt par nom ; vérifier l'installation, le journal récent et l'instance de l'agent, puis quitter manuellement si le refus persiste |
 
 Dans le menu local, le choix 3 concerne uniquement LoL. En mode web, le bouton Arrêter pilote aussi OBS. Voir [le guide web/OBS](docs/WEB-ET-OBS.md).
