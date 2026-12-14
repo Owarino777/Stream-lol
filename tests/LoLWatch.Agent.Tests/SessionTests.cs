@@ -18,8 +18,22 @@ public sealed class SessionTests : IDisposable
         var first = Create(store, request); var second = Create(store, request);
         Assert.Equal(first.Id, second.Id);
         Assert.Single(store.List());
-        Assert.Equal("secret-key", store.Claim()!.SpectatorKey);
+        var mission = store.Claim()!;
+        Assert.Equal("start", mission.Action);
+        Assert.Equal("Joueur#EUW", mission.Player);
+        Assert.Equal("secret-key", mission.SpectatorKey);
         Assert.Null(store.Claim());
+    }
+
+    [Fact]
+    public void TestStreamStartHasNoPlayer()
+    {
+        var store = Store();
+        store.CreateTest(Guid.NewGuid(), new Uri("https://media.example.com"));
+        var mission = store.Claim()!;
+        Assert.Equal("start", mission.Action);
+        Assert.True(mission.IsTest);
+        Assert.Null(mission.Player);
     }
 
     [Fact]
@@ -54,7 +68,9 @@ public sealed class SessionTests : IDisposable
         store.RequestStop(session.Id);
         store.Report(session.Id, new MissionResult("start", true, null));
         Assert.Equal(SessionState.Stopping, store.Get(session.Id)!.State);
-        Assert.Equal("stop", store.Claim()!.Action);
+        var stop = store.Claim()!;
+        Assert.Equal("stop", stop.Action);
+        Assert.Null(stop.Player);
         Assert.Null(store.Claim());
         store.Report(session.Id, new MissionResult("stop", true, null));
         Assert.Equal(SessionState.Completed, store.Get(session.Id)!.State);

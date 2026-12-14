@@ -46,6 +46,7 @@ public sealed class WorkerTests
         using var fixture = new Fixture(); var worker = fixture.Worker(); var mission = fixture.Start();
         await worker.ExecuteMissionAsync(mission, default);
         Assert.Equal(1, fixture.League.LaunchCount);
+        Assert.Equal(mission.Player, fixture.League.LaunchedPlayer?.ToString());
         Assert.Equal(1, fixture.Obs.StartCount);
         await worker.ExecuteMissionAsync(new AgentMission { SessionId = mission.SessionId, Action = "stop" }, default);
         Assert.Equal(1, fixture.League.StopCount);
@@ -142,6 +143,7 @@ public sealed class WorkerTests
         {
             SessionId = Guid.NewGuid(),
             Action = "start",
+            Player = "Joueur#EUW",
             GameId = 42,
             PlatformId = "EUW1",
             SpectatorKey = "test-secret",
@@ -167,11 +169,18 @@ public sealed class WorkerTests
         public bool ForbidAccess { get; set; }
         public bool FailStop { get; set; }
         public int LaunchCount { get; private set; }
+        public RiotId? LaunchedPlayer { get; private set; }
         public int StopCount { get; private set; }
         private void CheckAccess() { if (ForbidAccess) throw new InvalidOperationException("Test streams must never access League."); }
         public Task<string> GetPhaseAsync(CancellationToken ct) { CheckAccess(); return Task.FromResult("InProgress"); }
         public Task<bool> IsSpectatingAsync(CancellationToken ct) { CheckAccess(); return Task.FromResult(true); }
-        public Task LaunchAsync(ActiveGame game, CancellationToken ct) { CheckAccess(); LaunchCount++; return Task.CompletedTask; }
+        public Task LaunchAsync(ActiveGame game, RiotId player, CancellationToken ct)
+        {
+            CheckAccess();
+            LaunchedPlayer = player;
+            LaunchCount++;
+            return Task.CompletedTask;
+        }
         public Task<bool> StopAsync(CancellationToken ct)
         {
             CheckAccess();

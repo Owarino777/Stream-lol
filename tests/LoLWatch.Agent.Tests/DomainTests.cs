@@ -37,6 +37,31 @@ public sealed class DomainTests
         Assert.DoesNotContain("secret", game.ToString());
     }
 
+    [Fact]
+    public void FriendLaunchAppendsThePresenceKeyAndLocalPuuidInOrder()
+    {
+        const string puuid = "12345678-1234-4567-89ab-123456789abc";
+        var game = new ActiveGame(42, "EUW1", "riot-key", 0);
+        Assert.Equal(new[]
+        {
+            "spectator spectator.euw1.lol.pvp.net:8080 riot-key 42 EUW1",
+            "-UseRads", "-GameBaseDir=..", "-SpectatorKey=friend+/=_-", $"-TargetPuuid={puuid}"
+        }, game.BuildLaunchArguments("friend+/=_-", puuid));
+        Assert.DoesNotContain("friend", game.ToString());
+        Assert.DoesNotContain(puuid, game.ToString());
+    }
+
+    [Fact]
+    public void FriendKeyIsLimitedTo512AsciiCharacters()
+    {
+        const string puuid = "12345678-1234-4567-89ab-123456789abc";
+        var game = new ActiveGame(42, "EUW1", "riot-key", 0);
+        var key = new string('a', 512);
+        Assert.Equal($"-SpectatorKey={key}", game.BuildLaunchArguments(key, puuid)[3]);
+        Assert.Throws<AgentException>(() => game.BuildLaunchArguments(key + "b", puuid));
+        Assert.Throws<AgentException>(() => game.BuildLaunchArguments("clé", puuid));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
