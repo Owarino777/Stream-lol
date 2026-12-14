@@ -2,6 +2,18 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Préparation de la supervision sur Kapsule
+
+### Prometheus et Grafana
+
+- [Installation et désinstallation](scripts/install-monitoring.ps1) avec [Helm 3.22.2 dans Docker](scripts/helm.ps1). Les [valeurs des charts](k8s/monitoring/) limitent les ressources sur le worker unique, sans volume persistant. Prometheus conserve les mesures pendant 6 h.
+- Le mot de passe Grafana est saisi masqué et transmis à kubectl sur son entrée standard. La [redirection locale](scripts/grafana.ps1) donne accès au tableau de bord « LoL Watch — API et relais » pour suivre les réplicas, le CPU par pod et l'état de collecte pendant k6.
+- Ajout des annotations de collecte sur le port 9998 du [relais](k8s/mediamtx.yaml). L'action `metrics` de MediaMTX est exclue de l'authentification (le port n'est joignable que dans le cluster). La [procédure Kubernetes](docs/DEPLOIEMENT-KUBERNETES.md#supervision--prometheus-et-grafana) précise l'ordre de la séance.
+
+### Vérifications hors cluster
+
+- Les trois nouveaux scripts ont passé le parseur PowerShell. `helm template` des deux charts épinglés avec leurs valeurs : 19 ressources valides pour kubeconform, aucun PVC. L'installation et la collecte sur Kapsule restent à vérifier.
+
 ## 2026-12-04 — TP Kubernetes sur Kapsule et préparation du test de charge
 
 ### Déploiement

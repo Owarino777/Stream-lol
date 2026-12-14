@@ -79,7 +79,7 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 | Kubernetes et pods | Cluster Kapsule testé puis supprimé. Les pods de l'API, de MediaMTX et de Caddy ont fonctionné sur un worker. |
 | Plusieurs relais et répartition | Non implémentés. Un seul relais configuré pour toutes les sessions. |
 | Mise à l'échelle | HPA CPU de l'API préparé. La mise à l'échelle selon le trafic réseau et l'ajout de workers ne sont pas implémentés. |
-| Supervision | Prometheus, Grafana et adaptateur de métriques non déployés. Les métriques MediaMTX sont activées sur le port 9998 dans le manifeste Kubernetes et désactivées sous [Compose](../deploy/mediamtx.yml). |
+| Supervision | **Préparée, jamais exécutée.** [Prometheus et Grafana](DEPLOIEMENT-KUBERNETES.md#supervision--prometheus-et-grafana) avec Helm, sans PVC. Tableau de bord de l'API et du HPA, accès local uniquement. Les métriques de MediaMTX (port 9998, interne au cluster) sont collectées sans authentification. Aucun adaptateur de métriques déployé. |
 | Favoris et commandes caméra | Non implémentés. La caméra se règle dans le jeu. |
 | Lecteur mobile | Application web progressive (PWA), sans application native Android ou iOS. Le QR ouvre la page de lecture MediaMTX. Le lecteur du relais assure les échanges WHEP. |
 
@@ -98,9 +98,9 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 ## Prochaines actions
 
 1. **Page 24.** Demander à l'enseignant si la répartition des sessions entre plusieurs relais est exigée pour le rendu.
-2. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster. Relancer le plan Terraform et conserver le résultat pour vérifier l'absence de changement (`No changes`).
-3. **Pages 26 et 27.** Vérifier les métriques CPU, activer le HPA et la route de charge avec `-WithAutoscaling -WithLoadTest`, puis démarrer le suivi du HPA avant de lancer k6. Consigner deux observations datées, pendant et après la charge, et mesurer le délai de retour à un seul pod. Désactiver ensuite la route de charge.
-4. **Fin de séance.** Relire le plan de suppression, supprimer les ressources de l'équipe et vérifier que `state list` est vide.
+2. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster, installer la supervision et ouvrir Grafana.
+3. **Pages 26 et 27.** Vérifier les métriques CPU, activer le HPA et la route de charge avec `-WithAutoscaling -WithLoadTest`, puis démarrer le suivi du HPA avant de lancer k6 avec Grafana ouvert. Consigner deux observations datées, pendant et après la charge, et mesurer le délai de retour à un seul pod. Désactiver ensuite la route de charge.
+4. **Fin de séance.** Relancer le plan Terraform et conserver le résultat attendu (`No changes`). Retirer la supervision, relire le plan de suppression, supprimer les ressources de l'équipe et vérifier que `state list` est vide.
 5. **Après chaque diffusion sur le poste du TP**, effacer manuellement le jeton de publication du profil OBS « LoL Watch » tant que la compilation du 1er décembre est utilisée.
 6. **Fin du module.** Révoquer la clé API Scaleway.
 
