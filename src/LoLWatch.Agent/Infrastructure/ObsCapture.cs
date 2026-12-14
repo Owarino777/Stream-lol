@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using LoLWatch.Agent.Presentation;
 using LoLWatch.Core.Domain;
 
 namespace LoLWatch.Agent.Infrastructure;
@@ -57,7 +58,7 @@ internal sealed class ObsCapture(IObsRpc rpc, string sceneName, OSPlatform syste
         };
         var sceneItemId = await EnsureInputAsync(items, Video, kind, seed, ct);
         JsonElement? window = null;
-        if (kind == PipeWire) Console.WriteLine("Dans le sélecteur PipeWire, choisis uniquement la fenêtre du jeu.");
+        if (kind == PipeWire) ConsoleUi.Current.WriteLine("Dans le sélecteur PipeWire, choisis uniquement la fenêtre du jeu.");
         else window = await ConfigureWindowAsync(kind, items, kinds.Contains(ApplicationAudio), ct);
         await rpc.RequestAsync("SetSceneItemTransform", new
         {
@@ -99,7 +100,7 @@ internal sealed class ObsCapture(IObsRpc rpc, string sceneName, OSPlatform syste
             await rpc.RequestAsync("SetInputSettings", new { inputName = Audio, inputSettings = audio }, ct);
             await EnableAsync(audioId, ct);
         }
-        else Console.WriteLine("Capture audio du jeu indisponible. Vérifie OBS et Windows 10 version 2004 ou ultérieure.");
+        else ConsoleUi.Current.Error("Capture audio du jeu indisponible. Vérifie OBS et Windows 10 version 2004 ou ultérieure.");
         return window;
     }
 

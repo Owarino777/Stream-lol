@@ -64,11 +64,24 @@ function Build-TeacherAgent([string]$Dotnet) {
     $missing = 'LoLWatch.Agent.dll','LoLWatch.Core.dll','LoLWatch.Agent.deps.json','LoLWatch.Agent.runtimeconfig.json' |
         Where-Object { -not [IO.File]::Exists((Join-Path $bin $_)) }
     if ($missing -or -not [IO.File]::Exists($stamp) -or [IO.File]::ReadAllText($stamp) -cne $inputs) {
-        Write-Host "Compilation de l'agent LoL Watch…"
+        Write-Host 'Préparation du lanceur (première ouverture, environ 1 minute)…'
+        $failure = 'Compilation impossible. Vérifiez le SDK, le dossier extrait et Smart App Control (0x800711C7).'
+        # Inherit both console streams so build errors reach the user, including those on stdout.
+        $info = New-LocalProcessInfo $Dotnet 'build src/LoLWatch.Agent -c Release -m:1 -v quiet -nologo --tl:off -clp:ErrorsOnly --artifacts-path .tools/prof-build --no-incremental -p:UseAppHost=false -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nodeReuse:false'
+        $compiler = $null
         try {
-            Invoke-LocalTool $Dotnet 'build src/LoLWatch.Agent -c Release -m:1 --artifacts-path .tools/prof-build --no-incremental -p:UseAppHost=false -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nodeReuse:false' -TimeoutSeconds 600
+            $compiler = [Diagnostics.Process]::Start($info)
+            if (-not $compiler.WaitForExit(600000)) {
+                $compiler.Kill()
+                throw $failure
+            }
+            if ($compiler.ExitCode -ne 0) {
+                Write-Host $failure -ForegroundColor Red
+                exit $compiler.ExitCode
+            }
         }
-        catch { throw 'Compilation impossible. Vérifiez le SDK, le dossier extrait et Smart App Control (0x800711C7).' }
+        catch { throw $failure }
+        finally { if ($compiler) { $compiler.Dispose() } }
         [IO.File]::WriteAllText($stamp, $inputs)
     }
     return Join-Path $bin 'LoLWatch.Agent.dll'

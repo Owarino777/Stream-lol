@@ -53,7 +53,8 @@ inputs=$(
 )
 if [[ ! -f "$bin/LoLWatch.Agent.dll" || ! -f "$bin/LoLWatch.Core.dll" || ! -f "$bin/LoLWatch.Agent.runtimeconfig.json" ||
     ! -f "$bin/LoLWatch.Agent.deps.json" || ! -f "$build/inputs" || $(<"$build/inputs") != "$inputs" ]]; then
-    "$dotnet" build src/LoLWatch.Agent -c Release -m:1 --artifacts-path "$build" --no-incremental \
+    echo "Préparation du lanceur (première ouverture, environ 1 minute)…"
+    "$dotnet" build src/LoLWatch.Agent -c Release -m:1 -v quiet -nologo --tl:off -clp:ErrorsOnly --artifacts-path "$build" --no-incremental \
         -p:UseAppHost=false -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nodeReuse:false
     printf '%s\n' "$inputs" > "$build/inputs"
 fi

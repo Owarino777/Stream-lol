@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using LoLWatch.Agent.Presentation;
 using LoLWatch.Core.Domain;
 using Microsoft.Win32;
 
@@ -16,7 +17,7 @@ internal static class ObsStartup
         {
             if (!OperatingSystem.IsMacOSVersionAtLeast(13))
                 throw new AgentException("La capture de fenêtre avec le son du jeu nécessite macOS 13 ou plus récent.");
-            Console.WriteLine("Autorise OBS dans Réglages Système › Confidentialité et sécurité › Enregistrement de l’écran.");
+            ConsoleUi.Current.WriteLine("Autorise OBS dans Réglages Système › Confidentialité et sécurité › Enregistrement de l’écran.");
         }
         var name = OperatingSystem.IsWindows() ? "obs64" : OperatingSystem.IsMacOS() ? "OBS" : "obs";
         var instances = Process.GetProcessesByName(name);

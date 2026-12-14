@@ -1,10 +1,9 @@
-using System.Text;
 using LoLWatch.Agent.Application;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Agent.Presentation;
 using LoLWatch.Core.Domain;
 
-Console.OutputEncoding = Encoding.UTF8;
+var ui = ConsoleUi.Current;
 try
 {
     var lockfile = LockfileReader.DefaultPath;
@@ -21,7 +20,7 @@ try
         {
             case "--help":
             case "-h":
-                Console.WriteLine("""
+                ui.WriteLine("""
                     LoL Watch — agent local EUW
 
                     --prof [--nouveau-code]   Observer un ami avec le code de la séance.
@@ -78,16 +77,16 @@ try
         var config = ObsConfiguration.Load(Environment.GetEnvironmentVariable("OBS_PASSWORD"));
         var obs = new ObsController(config.Password, port: config.Port);
         if (obsAction == "--obs-diagnostic")
-            Console.WriteLine($"OBS joignable — version {await obs.DiagnoseAsync(CancellationToken.None)}.");
+            ui.Success($"OBS joignable — version {await obs.DiagnoseAsync(CancellationToken.None)}.");
         else if (obsAction == "--obs-start")
         {
             await obs.StartAsync(whip!, CancellationToken.None);
-            Console.WriteLine("Demande de streaming acceptée par OBS.");
+            ui.Success("Demande de streaming acceptée par OBS.");
         }
         else
         {
             await obs.StopAsync(CancellationToken.None);
-            Console.WriteLine("Streaming OBS arrêté ou déjà inactif.");
+            ui.Success("Streaming OBS arrêté ou déjà inactif.");
         }
         return 0;
     }
@@ -100,6 +99,7 @@ try
     if (serverAddress is not null || professor)
     {
         if (professor) ProfessorSetup.CheckWorkstation(lockfileReader);
+        else if (watch && ui.Interactive) ProfessorSetup.Welcome();
         var lockDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LoLWatch");
         Directory.CreateDirectory(lockDirectory);
         FileStream workerLock;
@@ -134,7 +134,7 @@ try
     if (diagnostic)
     {
         var phase = await league.GetPhaseAsync(CancellationToken.None);
-        Console.WriteLine($"LCU joignable. État : {ConsoleAgent.SafePhase(phase)}.");
+        ui.Success($"LCU joignable. État : {ConsoleAgent.SafePhase(phase)}.");
         return 0;
     }
 
@@ -144,13 +144,13 @@ try
 }
 catch (Exception error) when (error is AgentException or GuestExpiredException)
 {
-    ConsoleStyle.WriteLine($"Erreur : {error.Message}", ConsoleColor.Red, standardError: true);
+    ui.Error($"Erreur : {error.Message}", standardError: true);
     return 1;
 }
 catch (Exception)
 {
     // Do not expose a stack trace or remote exception that may contain credentials.
-    ConsoleStyle.WriteLine("Erreur technique inattendue. Relance l'agent ; si le problème persiste, indique l'action effectuée sans joindre de clé ni le lockfile.",
-        ConsoleColor.Red, standardError: true);
+    ui.Error("Erreur technique inattendue. Relance l'agent ; si le problème persiste, indique l'action effectuée sans joindre de clé ni le lockfile.",
+        standardError: true);
     return 1;
 }

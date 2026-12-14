@@ -14,13 +14,14 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        ConsoleStyle.WriteLine("LoL Watch — agent local EUW", ConsoleColor.DarkYellow);
-        Console.WriteLine("Ouvre LoL et connecte-toi avant de lancer une observation.");
+        var ui = ConsoleUi.Current;
+        ui.Banner(owner: true);
+        ui.WriteLine("Ouvre LoL et connecte-toi avant de lancer une observation.");
+        const string menu = "\n1. Rechercher une partie\n2. Rechercher et observer\n3. Arrêter l'observation\n4. Vérifier la connexion au client LoL\n5. Remplacer la clé API Riot\n0. Fermer l'agent (l'observation reste ouverte)";
         while (!cancellationToken.IsCancellationRequested)
         {
-            Console.WriteLine("\n1. Rechercher une partie\n2. Rechercher et observer\n3. Arrêter l'observation\n4. Vérifier la connexion au client LoL\n5. Remplacer la clé API Riot\n0. Fermer l'agent (l'observation reste ouverte)");
-            Console.Write("Choix : ");
-            var choice = Console.ReadLine();
+            ui.WriteLine(ui.Indent(menu));
+            var choice = ui.ReadLine("Choix : ");
             if (choice is null or "0")
                 return;
 
@@ -32,34 +33,34 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
                     case "2":
                         var player = ReadPlayer();
                         var observations = GetObservations();
-                        Console.WriteLine("Recherche en cours…");
+                        ui.WriteLine("Recherche en cours…");
                         var game = choice.Trim() == "1"
                             ? await observations.FindAsync(player, cancellationToken)
                             : await observations.ObserveAsync(player, cancellationToken);
                         PrintGame(game);
                         if (choice.Trim() == "2")
-                            Console.WriteLine("Demande de lancement acceptée par la LCU. Attends l'ouverture du jeu ; le mode spectateur peut être différé.");
+                            ui.WriteLine("Demande de lancement acceptée par la LCU. Attends l'ouverture du jeu ; le mode spectateur peut être différé.");
                         break;
                     case "3":
-                        Console.WriteLine(await league.StopAsync(cancellationToken)
+                        ui.WriteLine(await league.StopAsync(cancellationToken)
                             ? "Demande d'arrêt de l'observation acceptée par la LCU."
                             : "Aucune observation active signalée par le client LoL.");
                         break;
                     case "4":
-                        Console.WriteLine($"Client LoL joignable. État : {SafePhase(await league.GetPhaseAsync(cancellationToken))}.");
+                        ui.WriteLine($"Client LoL joignable. État : {SafePhase(await league.GetPhaseAsync(cancellationToken))}.");
                         break;
                     case "5":
                         _observations = CreateObservations(ReadSecret());
-                        Console.WriteLine("Clé remplacée en mémoire. Elle n'est pas enregistrée sur disque.");
+                        ui.WriteLine("Clé remplacée en mémoire. Elle n'est pas enregistrée sur disque.");
                         break;
                     default:
-                        Console.WriteLine("Choisis un numéro entre 0 et 5.");
+                        ui.WriteLine("Choisis un numéro entre 0 et 5.");
                         break;
                 }
             }
             catch (AgentException error)
             {
-                ConsoleStyle.WriteLine($"Erreur : {error.Message}", ConsoleColor.Red);
+                ui.WriteLine($"Erreur : {error.Message}", ConsoleUi.Tone.Red);
             }
         }
     }
@@ -76,11 +77,8 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
     private ObservationService CreateObservations(string key) =>
         new(new RiotApiClient(riotHttp, key), league);
 
-    private static RiotId ReadPlayer()
-    {
-        Console.Write("Riot ID du joueur (Pseudo#TAG) : ");
-        return RiotId.Parse(Console.ReadLine() ?? "");
-    }
+    private static RiotId ReadPlayer() =>
+        RiotId.Parse(ConsoleUi.Current.ReadLine("Riot ID du joueur (Pseudo#TAG) : ") ?? "");
 
     public static string ReadSecret(string prompt = "Clé API Riot (saisie masquée, Échap pour annuler) : ",
         int maxLength = 256, CancellationToken ct = default)
@@ -88,7 +86,7 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
         if (Console.IsInputRedirected)
             throw new AgentException("La saisie masquée nécessite un terminal interactif.");
 
-        Console.Write(prompt);
+        using var input = ConsoleUi.Current.BeginInput(prompt);
         var buffer = new StringBuilder();
         while (true)
         {
@@ -100,15 +98,11 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
             var key = Console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Enter)
             {
-                Console.WriteLine();
                 if (buffer.Length > maxLength) throw new AgentException("Saisie trop longue.");
                 return buffer.ToString().Trim();
             }
             if (key.Key == ConsoleKey.Escape)
-            {
-                Console.WriteLine();
                 throw new AgentException("Saisie de la clé annulée.");
-            }
             if (key.Key == ConsoleKey.Backspace && buffer.Length > 0)
                 buffer.Length--;
             else if (!char.IsControl(key.KeyChar) && buffer.Length <= maxLength)
@@ -119,8 +113,8 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
     private static void PrintGame(ActiveGame game)
     {
         var minutes = (game.LengthSeconds / 60).ToString(CultureInfo.InvariantCulture);
-        Console.WriteLine($"Partie {game.GameId} — {game.PlatformId} — durée indiquée : {minutes} min.");
-        Console.WriteLine(game.CanSpectate
+        ConsoleUi.Current.WriteLine($"Partie {game.GameId} — {game.PlatformId} — durée indiquée : {minutes} min.");
+        ConsoleUi.Current.WriteLine(game.CanSpectate
             ? "Clé de chiffrement Riot disponible (masquée). L'observation nécessite aussi un ami en partie."
             : "Aucune clé de chiffrement Riot utilisable. Le lancement est impossible.");
     }

@@ -13,6 +13,7 @@ namespace LoLWatch.Agent.Presentation;
 internal sealed class WatchConsole(HttpClient server)
 {
     internal sealed record Session(Guid Id, string State);
+    private (Guid Id, string Player)? _lastObservation;
 
     public async Task RunAsync(AgentWorker worker, CancellationToken ct)
     {
@@ -34,6 +35,8 @@ internal sealed class WatchConsole(HttpClient server)
     // A background Console.ReadLine would survive cancellation and could consume or echo the next masked code.
     private static async Task<string> ReadPlayerLineAsync(CancellationToken ct)
     {
+        var ui = ConsoleUi.Current;
+        using var input = ui.BeginInput(ui.Indent("\nRiot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : "));
         var text = new StringBuilder();
         while (true)
         {
@@ -44,20 +47,16 @@ internal sealed class WatchConsole(HttpClient server)
                 continue;
             }
             var key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Enter)
-            {
-                Console.WriteLine();
-                return text.ToString();
-            }
+            if (key.Key == ConsoleKey.Enter) return text.ToString();
             if (key.Key == ConsoleKey.Backspace && text.Length != 0)
             {
                 text.Length--;
-                Console.Write("\b \b");
+                ui.Echo('\b');
             }
             else if (!char.IsControl(key.KeyChar) && text.Length <= 200)
             {
                 text.Append(key.KeyChar);
-                Console.Write(key.KeyChar);
+                ui.Echo(key.KeyChar);
             }
         }
     }
@@ -71,7 +70,6 @@ internal sealed class WatchConsole(HttpClient server)
         Guid? failed = resume is { } id ? await FollowAsync(viewer, new Session(id, "Resuming"), ct) : null;
         while (!ct.IsCancellationRequested)
         {
-            Console.Write("\nRiot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : ");
             var input = await ReadPlayerLineAsync(ct);
             try
             {
@@ -86,16 +84,18 @@ internal sealed class WatchConsole(HttpClient server)
                 // Keep the request ID across an uncertain response, never replay a game command.
                 if (pendingPlayer != player.ToString()) requestId = Guid.NewGuid();
                 pendingPlayer = player.ToString();
-                Console.WriteLine("Recherche de la partie…");
+                var ui = ConsoleUi.Current;
+                ui.WriteLine(ui.Indent("Recherche de la partie…"));
                 var session = await CreateAsync(requestId, player, ct);
+                _lastObservation = (session.Id, player.ToString());
                 pendingPlayer = null;
                 OpenPage(new Uri(server.BaseAddress!, $"/s/{session.Id:D}"));
                 failed = await FollowAsync(viewer, session, ct);
             }
-            catch (AgentException error) { ConsoleStyle.WriteLine(error.Message, ConsoleColor.Red); }
+            catch (AgentException error) { ConsoleUi.Current.Error(error.Message); }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                ConsoleStyle.WriteLine("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.", ConsoleColor.Red);
+                ConsoleUi.Current.Error("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.");
             }
         }
     }
@@ -130,6 +130,8 @@ internal sealed class WatchConsole(HttpClient server)
     private async Task<Guid?> FollowAsync(HttpClient viewer, Session session, CancellationToken ct)
     {
         var id = session.Id;
+        var ui = ConsoleUi.Current;
+        using var panel = ui.BeginObservation(_lastObservation is { } last && last.Id == id ? last.Player : "LoL Watch");
         string? displayed = null;
         var stopRequested = false;
         while (true)
@@ -137,21 +139,9 @@ internal sealed class WatchConsole(HttpClient server)
             if (displayed != session.State)
             {
                 displayed = session.State;
-                (string Message, ConsoleColor? Color) status = displayed switch
-                {
-                    "Queued" => ("Session en attente.", null),
-                    "Resuming" => ("Reprise du suivi de l’observation.", null),
-                    "Starting" => ("Démarrage du spectateur et de la diffusion…", ConsoleColor.Cyan),
-                    "Streaming" => ("Diffusion en cours. Scanne le QR avec ton téléphone.", ConsoleColor.Green),
-                    "Stopping" => ("Arrêt demandé. Attends la confirmation.", null),
-                    "Completed" => ("Observation terminée.", ConsoleColor.Green),
-                    "Failed" => ("Échec. Vérifie OBS et le jeu. Si nécessaire, saisis S puis Entrée pour demander l’arrêt.", ConsoleColor.Red),
-                    _ => ("État inconnu. Vérifie la page de la session.", ConsoleColor.Red)
-                };
-                ConsoleStyle.WriteLine(status.Message, status.Color);
+                ui.ShowStatus(displayed, stopRequested);
                 if (displayed == "Completed") return null;
                 if (displayed == "Failed") return id;
-                if (displayed != "Stopping" && !stopRequested) Console.WriteLine("Appuie sur S pour arrêter l'observation.");
             }
             try
             {
@@ -162,7 +152,8 @@ internal sealed class WatchConsole(HttpClient server)
                     {
                         await StopAsync(id, ct);
                         stopRequested = true;
-                        Console.WriteLine("Demande envoyée. Attends la fin de l’observation.");
+                        ui.StopRequested();
+                        ui.Success("Demande envoyée. Attends la fin de l’observation.");
                         break;
                     }
                     await Task.Delay(100, ct);
@@ -177,7 +168,7 @@ internal sealed class WatchConsole(HttpClient server)
             }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                ConsoleStyle.WriteLine("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.", ConsoleColor.Red);
+                ui.Error("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.");
                 await Task.Delay(1000, ct);
             }
         }
@@ -199,11 +190,12 @@ internal sealed class WatchConsole(HttpClient server)
 
     private static void OpenPage(Uri page)
     {
-        Console.WriteLine($"Page du QR (ouverture dans le navigateur) : {page}");
+        var ui = ConsoleUi.Current;
+        ui.WriteLine(ui.Indent($"Page du QR (ouverture dans le navigateur) : {page}"));
         try { Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException or IOException)
         {
-            ConsoleStyle.WriteLine("Ouverture automatique impossible. Colle cette adresse dans ton navigateur.", ConsoleColor.Red);
+            ui.Error("Ouverture automatique impossible. Colle cette adresse dans ton navigateur.");
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using LoLWatch.Agent.Application;
+using LoLWatch.Agent.Presentation;
 using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 
@@ -19,7 +20,7 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        Console.WriteLine("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
+        ConsoleUi.Current.Success("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -48,11 +49,11 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
             }
             catch (HttpRequestException)
             {
-                Console.WriteLine("Serveur indisponible. L'agent se reconnectera ; aucune commande de jeu n'est retentée.");
+                ConsoleUi.Current.Error("Serveur indisponible. L'agent se reconnectera ; aucune commande de jeu n'est retentée.");
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                Console.WriteLine("Délai de connexion au serveur dépassé.");
+                ConsoleUi.Current.Error("Délai de connexion au serveur dépassé.");
             }
             await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
         }
@@ -106,12 +107,12 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                 _currentSession = null;
             }
             await ReportAsync(mission.SessionId, new MissionResult(mission.Action, true, null), ct);
-            Console.WriteLine($"Mission {mission.SessionId:N} : {mission.Action} acceptée.");
+            ConsoleUi.Current.Success($"Mission {mission.SessionId:N} : {mission.Action} acceptée.");
         }
         catch (AgentException error)
         {
             await ReportAsync(mission.SessionId, new MissionResult(mission.Action, false, error.Message), ct);
-            Console.WriteLine($"Mission en échec : {error.Message}");
+            ConsoleUi.Current.Error($"Mission en échec : {error.Message}");
         }
     }
 

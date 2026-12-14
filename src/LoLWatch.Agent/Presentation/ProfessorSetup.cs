@@ -9,11 +9,17 @@ namespace LoLWatch.Agent.Presentation;
 
 internal static class ProfessorSetup
 {
+    internal static void Welcome()
+    {
+        var ui = ConsoleUi.Current;
+        ui.Banner();
+        ui.WriteLine(ui.Indent("LoL ouvert et connecté à l'accueil."));
+        ui.WriteLine(ui.Indent("Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min."));
+    }
+
     internal static void CheckWorkstation(LockfileReader reader)
     {
-        ConsoleStyle.WriteLine("LoL Watch — observation d’un ami EUW", ConsoleColor.DarkYellow);
-        Console.WriteLine("LoL ouvert et connecté à l'accueil.");
-        Console.WriteLine("Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min.");
+        Welcome();
         if (OperatingSystem.IsWindows())
         {
             if (RuntimeInformation.OSArchitecture != Architecture.X64 || !Environment.Is64BitProcess)
@@ -40,10 +46,10 @@ internal static class ProfessorSetup
             }
             catch (GuestExpiredException expired)
             {
-                Console.WriteLine();
+                ConsoleUi.Current.WriteLine();
                 ForgetExpiredCode(usingSavedCode ? AccessCodeStore.ForCurrentUser() : null, expired);
                 if (worker.CurrentSession.HasValue)
-                    Console.WriteLine("Vérifie OBS et le jeu si tu quittes le lanceur. La diffusion peut continuer.");
+                    ConsoleUi.Current.WriteLine("Vérifie OBS et le jeu si tu quittes le lanceur. La diffusion peut continuer.");
                 var access = await GetAccessAsync(true, agentId, ct);
                 // Both loops have stopped. Keep ownership of the current OBS output, game and pending result.
                 if (access.Server != server.BaseAddress || access.PublishToken != publishToken)
@@ -56,7 +62,7 @@ internal static class ProfessorSetup
 
     internal static void ForgetExpiredCode(AccessCodeStore? store, GuestExpiredException expired)
     {
-        ConsoleStyle.WriteLine(expired.Message, ConsoleColor.Red);
+        ConsoleUi.Current.Error(expired.Message);
         try { store?.Clear(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
         {
@@ -67,13 +73,14 @@ internal static class ProfessorSetup
     internal static async Task<AccessCode> GetAccessAsync(bool replace, Guid agentId, CancellationToken ct)
     {
         var store = AccessCodeStore.ForCurrentUser();
+        var ui = ConsoleUi.Current;
         string? saved = null;
         if (!replace)
         {
             try { saved = store.Read(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
             {
-                ConsoleStyle.WriteLine("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.", ConsoleColor.Red);
+                ui.Error("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.");
             }
         }
 
@@ -90,14 +97,14 @@ internal static class ProfessorSetup
                 await CheckServerAsync(health, server, access.PublishToken, ct);
                 if (saved is null) store.Save(code);
                 if (access.ExpiresAt is { } expiry)
-                    ConsoleStyle.WriteLine($"Code valable jusqu'à {expiry.ToLocalTime():HH':'mm}", ConsoleColor.DarkYellow);
+                    ui.WriteLine(ui.Indent($"Code valable jusqu'à {expiry.ToLocalTime():HH':'mm}"), ConsoleUi.Tone.Gold);
                 return access;
             }
             catch (GuestExpiredException expired) { ForgetExpiredCode(saved is null ? null : store, expired); }
-            catch (AgentException error) { ConsoleStyle.WriteLine(error.Message, ConsoleColor.Red); }
+            catch (AgentException error) { ui.Error(error.Message); }
             catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
             {
-                ConsoleStyle.WriteLine("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.", ConsoleColor.Red);
+                ui.Error("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
