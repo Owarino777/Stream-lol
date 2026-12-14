@@ -24,6 +24,11 @@ public sealed class SessionStore
     public IReadOnlyList<SessionRecord> List() =>
         _backend.Read(data => data.Sessions.OrderByDescending(s => s.CreatedAtUtc).Take(50).ToArray());
 
+    public IReadOnlyDictionary<string, int> ActiveCountsByRelay() =>
+        _backend.Read(data => data.Sessions.Where(s => IsActive(s.State))
+            .CountBy(s => s.RelayBaseUrl, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(StringComparer.OrdinalIgnoreCase));
+
     public SessionRecord Create(Guid requestId, RiotId player, ActiveGame game, Uri relay)
     {
         if (!game.CanSpectate) throw new AgentException("Aucune clé spectateur disponible pour cette partie.");

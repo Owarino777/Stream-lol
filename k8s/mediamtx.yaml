@@ -1,6 +1,5 @@
-# Page 23 : premier relais MediaMTX, ports publiés sur le worker, un relais par VM.
-# L'IP publique du worker (webrtcAdditionalHosts) et l'origine autorisée viennent de la ConfigMap lol-config,
-# créée par scripts\configure-k8s.ps1. La signalisation passe par Caddy (HTTPS) ; le média par 8189 en direct.
+# Pages 23 et 24 : un relais par worker. Caddy local transmet la signalisation HTTPS à 8889.
+# Le média passe directement par 8189 sur l'adresse publique du même worker.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -30,6 +29,8 @@ data:
     webrtcAddress: :8889
     webrtcLocalUDPAddress: :8189
     webrtcLocalTCPAddress: :8189
+    webrtcAdditionalHosts: ["IP_PUBLIQUE"]
+    webrtcAllowOrigins: ["ORIGINE_RELAIS"]
     paths:
       "~^(test|session-[a-f0-9]{32})$":
         source: publisher
@@ -40,6 +41,7 @@ metadata:
   name: mediamtx
   labels: {app: mediamtx}
 spec:
+  # Ajusté au nombre de workers par scripts\configure-k8s.ps1.
   replicas: 1
   strategy:
     type: Recreate
@@ -52,26 +54,53 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9998"
     spec:
+      serviceAccountName: relay
+      automountServiceAccountToken: false
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
                 matchLabels: {app: mediamtx}
               topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: configure-relay
+          image: alpine/k8s:1.37.0
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              addresses=$(kubectl get node "$NODE_NAME" -o jsonpath='{.status.addresses[?(@.type=="ExternalIP")].address}' --request-timeout=5s --cache-dir=/config/.kube)
+              octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+              ip=$(printf '%s\n' "$addresses" | tr ' ' '\n' | grep -m1 -E "^($octet[.]){3}$octet$") || {
+                echo "Aucune ExternalIP IPv4 pour $NODE_NAME." >&2
+                exit 1
+              }
+              origin=$(printf '%s' "$RELAY_URL_TEMPLATE" | sed "s/{ip}/$ip/g")
+              sed -e "s/IP_PUBLIQUE/$ip/g" -e "s|ORIGINE_RELAIS|$origin|g" /templates/mediamtx.yml > /config/mediamtx.yml
+          env:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: RELAY_URL_TEMPLATE
+              valueFrom: {configMapKeyRef: {name: lol-config, key: RELAY_URL_TEMPLATE}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            - {name: templates, mountPath: /templates, readOnly: true}
+            - {name: config, mountPath: /config}
       containers:
         - name: mediamtx
           image: bluenviron/mediamtx:1.21.3
           args: ["/config/mediamtx.yml"]
-          env:
-            - name: MTX_WEBRTCADDITIONALHOSTS
-              valueFrom: {configMapKeyRef: {name: lol-config, key: PUBLIC_IP}}
-            - name: MTX_WEBRTCALLOWORIGINS
-              valueFrom: {configMapKeyRef: {name: lol-config, key: MEDIAMTX_PUBLIC_URL}}
           ports:
             - {name: signal, containerPort: 8889, hostPort: 8889, protocol: TCP}
             - {name: ice, containerPort: 8189, hostPort: 8189, protocol: UDP}
             - {name: ice-tcp, containerPort: 8189, hostPort: 8189, protocol: TCP}
             - {name: metrics, containerPort: 9998}
+          readinessProbe:
+            tcpSocket: {port: signal}
+            periodSeconds: 5
           resources:
             requests: {cpu: 100m, memory: 64Mi}
             limits: {memory: 256Mi}
@@ -82,16 +111,26 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /config, readOnly: true}
       volumes:
-        - name: config
+        - name: account
+          projected:
+            sources:
+              - serviceAccountToken: {path: token}
+              - configMap:
+                  name: kube-root-ca.crt
+                  items: [{key: ca.crt, path: ca.crt}]
+        - name: templates
           configMap: {name: mediamtx-config}
+        - {name: config, emptyDir: {}}
 ---
-# Point d'accès interne pour Caddy (signalisation WebRTC / WHIP / WHEP).
+# Signalisation pour le Caddy de chaque worker. internalTrafficPolicy Local : chaque Caddy atteint
+# uniquement le relais de son propre nœud (le média, lui, passe par 8189 sur l'IP publique de ce nœud).
 apiVersion: v1
 kind: Service
 metadata:
   name: mediamtx
   labels: {app: mediamtx}
 spec:
+  internalTrafficPolicy: Local
   selector: {app: mediamtx}
   ports:
     - {name: signal, port: 8889, targetPort: signal}

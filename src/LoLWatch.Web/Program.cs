@@ -5,6 +5,7 @@ using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 using LoLWatch.Core.Infrastructure;
 using LoLWatch.Web;
+using LoLWatch.Web.Relays;
 using LoLWatch.Web.Sessions;
 using QRCoder;
 
@@ -12,6 +13,14 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 8192);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddSingleton<WebSettings>();
+builder.Services.AddSingleton(_ => KubernetesApi.CreateInCluster());
+builder.Services.AddSingleton<IRelayDirectory>(services =>
+{
+    var config = services.GetRequiredService<WebSettings>();
+    return config.RelayTemplate is { } template
+        ? new KubernetesRelayDirectory(services.GetRequiredService<KubernetesApi>(), template, services.GetService<TimeProvider>())
+        : new StaticRelayDirectory(config.Relay);
+});
 builder.Services.AddSingleton(services =>
 {
     var configuration = services.GetRequiredService<IConfiguration>();
@@ -33,7 +42,12 @@ builder.Services.AddRateLimiter(options =>
 });
 var app = builder.Build();
 WebSettings settings;
-try { settings = app.Services.GetRequiredService<WebSettings>(); }
+IRelayDirectory directory;
+try
+{
+    settings = app.Services.GetRequiredService<WebSettings>();
+    directory = app.Services.GetRequiredService<IRelayDirectory>();
+}
 catch (Exception error) when (error is InvalidOperationException or UriFormatException)
 {
     Console.Error.WriteLine($"Configuration invalide : {error.Message}");
@@ -47,8 +61,18 @@ app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
-    context.Response.Headers["Content-Security-Policy"] =
-        $"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'self' {settings.Relay.GetLeftPart(UriPartial.Authority)}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    context.Response.OnStarting(async () =>
+    {
+        // A conditional GET of the player can return 304 without a Content-Type.
+        var html = context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true
+            || (context.Response.StatusCode == StatusCodes.Status304NotModified
+                && context.Request.Path.Value?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) == true);
+        if (html && settings.RelayTemplate is not null) context.Response.Headers.CacheControl = "no-cache";
+        var known = html ? await PublicRelaysAsync(context.RequestAborted) : directory.KnownRelays;
+        var frames = string.Join(' ', known.Select(Origin).Prepend("'self'"));
+        context.Response.Headers["Content-Security-Policy"] =
+            $"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src {frames}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+    });
     if (context.Request.Path.StartsWithSegments("/api"))
         context.Response.Headers.CacheControl = "no-store";
     var admin = context.Request.Path.StartsWithSegments("/api/admin");
@@ -94,9 +118,13 @@ if (settings.LoadTestRoute)
         return Results.Ok(new { rounds = LoadTest.Rounds, digest = Convert.ToHexString(digest[..4]) });
     });
 }
-app.MapGet("/api/public/config", () => new { relay = settings.Relay.AbsoluteUri.TrimEnd('/'), settings.TestStreamOnly });
+app.MapGet("/api/public/config", async (CancellationToken ct) =>
+{
+    var relays = (await PublicRelaysAsync(ct)).Select(Origin).ToArray();
+    return new { relay = relays.FirstOrDefault(), relays, settings.TestStreamOnly };
+});
 app.MapGet("/api/public/sessions/{id:guid}", (Guid id, SessionStore store) =>
-    store.Get(id) is { } s ? Results.Ok(new { s.Id, s.State, s.ReadUrl }) : Results.NotFound());
+    store.Get(id) is { } s ? Results.Ok(new { s.Id, s.State, s.ReadUrl, s.WhepUrl, s.QrUrl }) : Results.NotFound());
 app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store) =>
 {
     if (store.Get(id) is not { } session) return Results.NotFound();
@@ -108,9 +136,14 @@ var adminApi = app.MapGroup("/api/admin").RequireRateLimiting("api");
 adminApi.MapGet("/sessions", (SessionStore store) => store.List());
 if (settings.TestStreamOnly)
 {
-    adminApi.MapPost("/test-sessions", (CreateTestSession request, SessionStore store) =>
-        request.RequestId == Guid.Empty ? Results.BadRequest(new { title = "Identifiant de demande requis." })
-            : Results.Ok(store.CreateTest(request.RequestId, settings.Relay)));
+    adminApi.MapPost("/test-sessions", async (CreateTestSession request, SessionStore store, CancellationToken ct) =>
+    {
+        if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
+        // On replay, let the store check the original request even if discovery is unavailable.
+        var relay = store.FindRequest(request.RequestId) is { } existing
+            ? new Uri(existing.RelayBaseUrl) : await directory.ChooseAsync(store, ct);
+        return Results.Ok(store.CreateTest(request.RequestId, relay));
+    });
 }
 else
 {
@@ -124,7 +157,7 @@ else
             return !existing.IsTest && existing.Player == player.ToString() ? Results.Ok(existing)
                 : Results.Conflict(new { title = "Cette demande correspond déjà à un autre joueur." });
         var game = await riot.FindGameAsync(player, ct);
-        return Results.Ok(store.Create(request.RequestId, player, game, settings.Relay));
+        return Results.Ok(store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct)));
     });
 }
 adminApi.MapPost("/sessions/{id:guid}/stop", (Guid id, SessionStore store) =>
@@ -148,6 +181,15 @@ app.MapPost("/api/media/auth", (MediaAuth request, SessionStore store) =>
     return allowed ? Results.Ok() : Results.Unauthorized();
 }).RequireRateLimiting("api");
 app.Run();
+
+static string Origin(Uri relay) => relay.GetLeftPart(UriPartial.Authority);
+
+async Task<IReadOnlyList<Uri>> PublicRelaysAsync(CancellationToken ct)
+{
+    // Keep the controls (including stop) available on a discovery failure, with no external frames allowed.
+    try { return await directory.GetReadyAsync(ct); }
+    catch (AgentException) { return []; }
+}
 
 static HttpClient CreateRiotHttpClient() => new(new HttpClientHandler
 {

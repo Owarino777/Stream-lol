@@ -2,11 +2,17 @@
 const field = document.getElementById("stream-url");
 const status = document.getElementById("player-status");
 const frame = document.getElementById("video");
-let allowedOrigin;
+const allowedOrigins = new Set();
 async function initialize() {
   try {
     const config = await fetch("/api/public/config", {cache:"no-store"}).then(r => { if (!r.ok) throw new Error(); return r.json(); });
-    allowedOrigin = new URL(config.relay).origin; field.value = "";
+    const relays = config.relays ?? [config.relay];
+    for (const relay of relays) allowedOrigins.add(new URL(relay).origin);
+    field.value = "";
+    if (!allowedOrigins.size) {
+      status.textContent = "Aucun relais vidéo prêt. Recharge la page dans quelques secondes.";
+      return;
+    }
     const session = new URLSearchParams(location.search).get("session");
     if (session) {
       if (!/^[0-9a-f-]{36}$/i.test(session)) throw new Error();
@@ -26,8 +32,8 @@ document.getElementById("connect-form").addEventListener("submit", event => {
   event.preventDefault();
   try {
     const target = new URL(field.value);
-    if (!allowedOrigin || target.origin !== allowedOrigin || target.username || target.password || target.search || target.hash || !/^\/(test|session-[0-9a-f]{32})\/?$/.test(target.pathname))
-      throw new Error("Utilise l’adresse de lecture du relais configuré, terminée par /test ou /session-….");
+    if (!allowedOrigins.has(target.origin) || target.username || target.password || target.search || target.hash || !/^\/(test|session-[0-9a-f]{32})\/?$/.test(target.pathname))
+      throw new Error("Utilise l’adresse de lecture d’un relais autorisé, terminée par /test ou /session-….");
     if (!navigator.onLine) throw new Error("Tu es hors ligne. Reconnecte-toi au réseau avant de lancer la vidéo.");
     frame.src = target.href + "?autoplay=false&muted=true";
     frame.hidden = false; document.getElementById("disconnect").hidden = false;

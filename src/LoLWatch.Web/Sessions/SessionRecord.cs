@@ -9,4 +9,6 @@ public sealed record SessionRecord(
     public bool IsTest { get; init; }
     public string StreamPath => $"session-{Id:N}";
     public string ReadUrl => $"{RelayBaseUrl}/{StreamPath}";
+    public string WhepUrl => $"{ReadUrl}/whep";
+    public string QrUrl => $"/api/public/sessions/{Id}/qr.svg";
 }

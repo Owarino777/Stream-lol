@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using LoLWatch.Web.Relays;
 
 namespace LoLWatch.Web;
 
@@ -10,6 +11,7 @@ public sealed class WebSettings
     public string PublishToken { get; }
     public string RiotKey { get; }
     public Uri Relay { get; }
+    public RelayUrlTemplate? RelayTemplate { get; }
     public bool TestStreamOnly { get; }
     public bool LoadTestRoute { get; }
 
@@ -22,7 +24,14 @@ public sealed class WebSettings
         // PDF infra 3, page 27: bounded local computation, only while measuring the HPA.
         LoadTestRoute = configuration.GetValue<bool>("LOAD_TEST_ROUTE");
         RiotKey = TestStreamOnly ? "" : Required(configuration, "RIOT_API_KEY", 1);
-        Relay = new Uri(configuration["MEDIAMTX_PUBLIC_URL"] ?? "http://127.0.0.1:8889");
+        RelayTemplate = configuration["RELAY_DISCOVERY"]?.Trim().ToLowerInvariant() switch
+        {
+            null or "" or "static" => null,
+            "kubernetes" => new RelayUrlTemplate(configuration["RELAY_URL_TEMPLATE"]),
+            _ => throw new InvalidOperationException("RELAY_DISCOVERY doit valoir static ou kubernetes.")
+        };
+        var staticUrl = RelayTemplate is null ? configuration["MEDIAMTX_PUBLIC_URL"] : null;
+        Relay = new Uri(staticUrl ?? "http://127.0.0.1:8889");
         if (Relay.Scheme is not ("http" or "https") || Relay.UserInfo.Length != 0
             || Relay.Query.Length != 0 || Relay.Fragment.Length != 0 || Relay.AbsolutePath != "/")
             throw new InvalidOperationException("MEDIAMTX_PUBLIC_URL doit être une origine HTTP(S), sans chemin ni identifiants.");

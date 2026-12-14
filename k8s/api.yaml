@@ -1,6 +1,6 @@
-# Pages 21 et 22 : application web (API + backoffice) et son Service NodePort 30080.
+# Pages 21, 22 et 24 : application web (API + backoffice) et son Service NodePort 30080.
 # Appliqué par scripts\configure-k8s.ps1, qui remplace IMAGE et crée avant lui :
-#   - la ConfigMap lol-config (IP publique du worker, domaines HTTPS sslip.io, URL du relais) ;
+#   - la ConfigMap lol-config (domaine du site et modèle des origines HTTPS des relais) ;
 #   - le Secret lol-secrets (clé Riot, jetons, DATABASE_URL) et l'imagePullSecret scw-registry.
 # Aucune valeur secrète dans ce fichier. Les sessions sont partagées entre pods par PostgreSQL.
 apiVersion: apps/v1
@@ -16,6 +16,7 @@ spec:
     metadata:
       labels: {app: api}
     spec:
+      serviceAccountName: api
       imagePullSecrets:
         - name: scw-registry
       securityContext:
@@ -30,6 +31,9 @@ spec:
             - {name: http, containerPort: 8080}
           env:
             - {name: ASPNETCORE_HTTP_PORTS, value: "8080"}
+            - {name: RELAY_DISCOVERY, value: kubernetes}
+            - name: RELAY_URL_TEMPLATE
+              valueFrom: {configMapKeyRef: {name: lol-config, key: RELAY_URL_TEMPLATE}}
           envFrom:
             - configMapRef: {name: lol-config}
             - secretRef: {name: lol-secrets}

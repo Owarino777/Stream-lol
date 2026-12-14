@@ -1,0 +1,55 @@
+# Page 24. Les initContainers de MediaMTX et de Caddy lisent leur nœud par son nom.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: relay
+  namespace: lol
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+  namespace: lol
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lol-node-reader
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lol-node-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: lol-node-reader
+subjects:
+  - {kind: ServiceAccount, name: relay, namespace: lol}
+  - {kind: ServiceAccount, name: api, namespace: lol}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: lol
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: api-pod-reader
+  namespace: lol
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-reader
+subjects:
+  - {kind: ServiceAccount, name: api, namespace: lol}
