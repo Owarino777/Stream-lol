@@ -20,6 +20,7 @@ public sealed class PostgresSessionTests : IDisposable
 {
     private static readonly string? ConnectionString = Environment.GetEnvironmentVariable("LOLWATCH_TEST_POSTGRES");
     private readonly List<PostgresSessionBackend> _backends = [];
+    private readonly Guid _agentId = Guid.NewGuid();
 
     public PostgresSessionTests()
     {
@@ -38,8 +39,8 @@ public sealed class PostgresSessionTests : IDisposable
         return new SessionStore(backend);
     }
 
-    private static SessionRecord Create(SessionStore store, Guid? request = null) => store.Create(request ?? Guid.NewGuid(),
-        RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10), new Uri("https://media.example.com"));
+    private static SessionRecord Create(SessionStore store, Guid? request = null, Guid? agentId = null) => store.Create(request ?? Guid.NewGuid(),
+        RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10), new Uri("https://media.example.com"), agentId);
 
     private static long CountStoredKeys()
     {
@@ -55,10 +56,10 @@ public sealed class PostgresSessionTests : IDisposable
         var a = Pod(); var b = Pod();
         var session = Create(a);
         Assert.Equal(session.Id, b.Get(session.Id)!.Id);
-        var mission = b.Claim()!;
+        var mission = b.Claim(_agentId)!;
         Assert.Equal("start", mission.Action);
         Assert.Equal("secret-key", mission.SpectatorKey);
-        Assert.Null(a.Claim());
+        Assert.Null(a.Claim(_agentId));
     }
 
     [PostgresFact]
@@ -67,7 +68,7 @@ public sealed class PostgresSessionTests : IDisposable
         var pods = Enumerable.Range(0, 4).Select(_ => Pod()).ToArray();
         Create(pods[0]);
         var claims = new System.Collections.Concurrent.ConcurrentBag<AgentMission>();
-        Parallel.For(0, 16, i => { if (pods[i % pods.Length].Claim() is { } mission) claims.Add(mission); });
+        Parallel.For(0, 16, i => { if (pods[i % pods.Length].Claim(Guid.NewGuid()) is { } mission) claims.Add(mission); });
         Assert.Single(claims);
     }
 
@@ -76,7 +77,7 @@ public sealed class PostgresSessionTests : IDisposable
     {
         var a = Pod(); Create(a);
         Assert.Equal(1, CountStoredKeys());
-        a.Claim();
+        a.Claim(_agentId);
         Assert.Equal(0, CountStoredKeys());
     }
 
@@ -84,20 +85,21 @@ public sealed class PostgresSessionTests : IDisposable
     public void StopOrderIsDeliveredOnceAcrossPods()
     {
         var a = Pod(); var b = Pod();
-        var session = Create(a); a.Claim();
-        a.Report(session.Id, new MissionResult("start", true, null));
+        var session = Create(a); a.Claim(_agentId);
+        a.Report(session.Id, new MissionResult("start", true, null), _agentId);
         b.RequestStop(session.Id);
-        Assert.Equal("stop", a.Claim()!.Action);
-        Assert.Null(b.Claim());
-        b.Report(session.Id, new MissionResult("stop", true, null));
+        Assert.Null(b.Claim(Guid.NewGuid()));
+        Assert.Equal("stop", a.Claim(_agentId)!.Action);
+        Assert.Null(b.Claim(_agentId));
+        b.Report(session.Id, new MissionResult("stop", true, null), _agentId);
         Assert.Equal(SessionState.Completed, a.Get(session.Id)!.State);
     }
 
     [PostgresFact]
     public void ANewPodKeepsActiveSessionsAndReadAccess()
     {
-        var a = Pod(); var session = Create(a); a.Claim();
-        a.Report(session.Id, new MissionResult("start", true, null));
+        var a = Pod(); var session = Create(a); a.Claim(_agentId);
+        a.Report(session.Id, new MissionResult("start", true, null), _agentId);
         var restarted = Pod();
         Assert.Equal(SessionState.Streaming, restarted.Get(session.Id)!.State);
         Assert.True(restarted.CanReadPath(session.StreamPath));
@@ -107,9 +109,44 @@ public sealed class PostgresSessionTests : IDisposable
     [PostgresFact]
     public void RefusedChangesLeaveTheDatabaseUntouched()
     {
-        var a = Pod(); var session = Create(a);
-        Assert.Throws<AgentException>(() => a.Report(session.Id, new MissionResult("stop", true, null)));
+        var a = Pod(); var session = Create(a, agentId: _agentId);
+        Assert.Throws<AgentException>(() => a.Report(session.Id, new MissionResult("stop", true, null), _agentId));
         Assert.Equal(SessionState.Queued, Pod().Get(session.Id)!.State);
+    }
+
+    [PostgresFact]
+    public void ReservedAgentAloneCanClaimReportAndStopAcrossPods()
+    {
+        var a = Pod();
+        var session = Create(a, agentId: _agentId);
+        var b = Pod();
+        var other = Guid.NewGuid();
+        Assert.Equal(_agentId, b.Get(session.Id)!.AgentId);
+        Assert.Null(b.Claim(other));
+        Assert.Equal(1, CountStoredKeys());
+        Assert.Throws<SessionAccessException>(() => Create(b, session.RequestId, other));
+        Assert.Throws<SessionAccessException>(() => b.RequestStop(session.Id, other));
+        Assert.Equal(session.Id, b.Claim(_agentId)!.SessionId);
+        var result = new MissionResult("start", true, null);
+        Assert.Throws<SessionAccessException>(() => a.Report(session.Id, result, other));
+        a.Report(session.Id, result, _agentId);
+        b.RequestStop(session.Id, _agentId);
+        Assert.Null(a.Claim(other));
+        Assert.Equal("stop", Pod().Claim(_agentId)!.Action);
+    }
+
+    [PostgresFact]
+    public void AgentColumnMigrationPreservesLegacyQueuedSessionsAndIsRepeatable()
+    {
+        var session = Create(Pod());
+        using var connection = new NpgsqlConnection(ConnectionString);
+        connection.Open();
+        using var legacy = new NpgsqlCommand("ALTER TABLE lol_sessions DROP COLUMN agent_id", connection);
+        legacy.ExecuteNonQuery();
+        var migrated = Pod();
+        Assert.Null(migrated.Get(session.Id)!.AgentId);
+        Assert.Equal(session.Id, migrated.Claim(_agentId)!.SessionId);
+        Assert.Equal(_agentId, Pod().Get(session.Id)!.AgentId);
     }
 
     public void Dispose()

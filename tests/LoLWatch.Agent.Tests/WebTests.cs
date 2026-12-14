@@ -43,6 +43,10 @@ public sealed class WebTests
             page.EnsureSuccessStatusCode();
             var csp = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
             Assert.Contains($"frame-src 'self' {FakeKubernetes.First} {FakeKubernetes.Second};", csp);
+            if (page == player)
+                Assert.Contains($"connect-src 'self' {FakeKubernetes.First} {FakeKubernetes.Second};", csp);
+            else
+                Assert.DoesNotContain("connect-src", csp);
             Assert.DoesNotContain("media.example.com", csp);
         }
 
@@ -53,6 +57,7 @@ public sealed class WebTests
         var revalidated = await client.SendAsync(conditional);
         var refreshed = Assert.Single(revalidated.Headers.GetValues("Content-Security-Policy"));
         Assert.Contains($"frame-src 'self' {FakeKubernetes.Second};", refreshed);
+        Assert.Contains($"connect-src 'self' {FakeKubernetes.Second};", refreshed);
     }
 
     [Theory]
@@ -86,8 +91,7 @@ public sealed class WebTests
         var qr = saved.GetProperty("qrUrl").GetString();
         Assert.Equal($"/api/public/sessions/{id}/qr.svg", qr);
         Assert.Contains("<svg", await viewer.GetStringAsync(qr));
-        using var agent = factory.CreateClient();
-        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        using var agent = factory.AgentClient();
         var claim = await agent.PostAsync("/api/agent/claim", null);
         Assert.Equal(read + "/whip", (await claim.Content.ReadFromJsonAsync<AgentMission>())!.WhipUrl);
         Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
@@ -132,8 +136,7 @@ public sealed class WebTests
         using var same = JsonDocument.Parse(await duplicate.Content.ReadAsStringAsync());
         Assert.Equal(id, same.RootElement.GetProperty("id").GetGuid());
         Assert.Equal(HttpStatusCode.MethodNotAllowed, (await admin.PostAsJsonAsync("/api/admin/sessions", new { requestId = Guid.NewGuid(), player = "Joueur#EUW" })).StatusCode);
-        using var agent = factory.CreateClient();
-        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        using var agent = factory.AgentClient();
         var claim = await agent.PostAsync("/api/agent/claim", null);
         var mission = await claim.Content.ReadFromJsonAsync<AgentMission>();
         Assert.True(mission!.IsTest);
@@ -167,6 +170,166 @@ public sealed class WebTests
     }
 
     [Fact]
+    public async Task MobilePlayerOffersInlineMutedPlaybackWithAnExplicitSoundButton()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateClient();
+        var html = await client.GetStringAsync("/player.html");
+        Assert.Contains("<video ", html);
+        Assert.Contains("playsinline muted autoplay", html);
+        Assert.Contains(">Activer le son</button>", html);
+        var script = await client.GetStringAsync("/player.js");
+        Assert.Contains("video.muted = false", script);
+        Assert.Contains("/whep", script);
+        Assert.DoesNotContain("getUserMedia", script);
+    }
+
+    [Fact]
+    public async Task AgentSessionEndpointsRequireTheAgentToken()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-LoLWatch-Agent", Guid.NewGuid().ToString());
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/agent/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/agent/sessions", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync($"/api/agent/sessions/{Guid.NewGuid()}/stop", null)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("invalide")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("f35ed175326d40a69f05ae7038593935")]
+    [InlineData("{f35ed175-326d-40a6-9f05-ae7038593935}")]
+    [InlineData("f35ed175-326d-40a6-9f05-ae7038593935,f35ed175-326d-40a6-9f05-ae7038593935")]
+    public async Task AllAgentEndpointsRequireOneNonEmptyCanonicalGuid(string? value)
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        if (value is not null) client.DefaultRequestHeaders.Add("X-LoLWatch-Agent", value);
+        var id = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/agent/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/agent/claim", null)).StatusCode);
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/agent/sessions", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync($"/api/agent/sessions/{id}/stop", null)).StatusCode);
+        var result = new MissionResult("start", true, null);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/agent/sessions/{id}/result", result)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TestOnlyServerRejectsAgentObservationWithoutRiot()
+    {
+        using var factory = new TestFactory(testMode: true);
+        using var agent = factory.AgentClient();
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        var response = await agent.PostAsJsonAsync("/api/agent/sessions", request);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("TEST_STREAM_ONLY", body.GetProperty("code").GetString());
+        Assert.Contains("mode test", body.GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AgentCreationValidatesPlayerAndRequestId()
+    {
+        using var factory = new TestFactory();
+        using var agent = factory.AgentClient();
+        var missing = new { requestId = Guid.Empty, player = "Joueur#EUW" };
+        var invalid = new { requestId = Guid.NewGuid(), player = "SansTag" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await agent.PostAsJsonAsync("/api/agent/sessions", missing)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await agent.PostAsJsonAsync("/api/agent/sessions", invalid)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AgentSessionIsIdempotentAndOnlyCreatorCanClaimReportAndStop()
+    {
+        var cluster = new FakeKubernetes { Pods = [FakeKubernetes.Pod("b")] };
+        using var factory = new TestFactory(cluster: cluster);
+        using var owner = factory.AgentClient();
+        using var other = factory.AgentClient();
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        var created = await owner.PostAsJsonAsync("/api/agent/sessions", request);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var session = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = session.GetProperty("id").GetGuid();
+        Assert.Equal("Queued", session.GetProperty("state").GetString());
+        Assert.Equal($"/s/{id}", session.GetProperty("pageUrl").GetString());
+        Assert.Equal($"{FakeKubernetes.Second}/session-{id:N}", session.GetProperty("readUrl").GetString());
+        Assert.DoesNotContain("spectator-secret", session.GetRawText());
+        Assert.False(session.TryGetProperty("agentId", out _));
+
+        cluster.Clock.Advance();
+        cluster.Forbidden = true;
+        var replay = await owner.PostAsJsonAsync("/api/agent/sessions", request);
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        var mismatch = new { request.requestId, player = "Autre#EUW" };
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsJsonAsync("/api/agent/sessions", mismatch)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync("/api/agent/sessions", request)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsync("/api/agent/claim", null)).StatusCode);
+        var path = $"/api/agent/sessions/{id}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync(path + "/stop", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.GetAsync("/api/agent/health")).StatusCode);
+        var start = await owner.PostAsync("/api/agent/claim", null);
+        Assert.Equal(id, (await start.Content.ReadFromJsonAsync<AgentMission>())!.SessionId);
+        var result = new MissionResult("start", true, null);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync(path + "/result", result)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/result", result)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsync(path + "/stop", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsync("/api/agent/claim", null)).StatusCode);
+        var stop = await owner.PostAsync("/api/agent/claim", null);
+        Assert.Equal("stop", (await stop.Content.ReadFromJsonAsync<AgentMission>())!.Action);
+        var ended = new MissionResult("stop", true, null);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.PostAsJsonAsync(path + "/result", ended)).StatusCode);
+        Assert.Contains("Completed", await owner.GetStringAsync($"/api/public/sessions/{id}"));
+    }
+
+    [Fact]
+    public async Task PublicPageEscapesThePlayerAndPublicJsonContainsOnlyViewerFields()
+    {
+        using var factory = new TestFactory();
+        var agentId = Guid.NewGuid();
+        using var agent = factory.AgentClient(agentId);
+        var request = new { requestId = Guid.NewGuid(), player = "<script>ami</script>#EUW" };
+        var created = await agent.PostAsJsonAsync("/api/agent/sessions", request);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var viewer = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"/s/{Guid.NewGuid()}")).StatusCode);
+        var page = await viewer.GetAsync($"/s/{id}");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.True(page.Headers.CacheControl!.NoStore);
+        Assert.DoesNotContain("connect-src", Assert.Single(page.Headers.GetValues("Content-Security-Policy")));
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("&lt;script&gt;ami&lt;/script&gt;", html);
+        Assert.DoesNotContain("<script>ami", html);
+        Assert.Contains("Scannez avec le téléphone (4G ou Wi-Fi)", html);
+        Assert.Contains($"/api/public/sessions/{id}/qr.svg", html);
+        Assert.Contains($"/player.html?session={id}", html);
+        Assert.Contains($"https://media.example.com/session-{id:N}", html);
+        Assert.Contains("3000", await viewer.GetStringAsync("/session.js"));
+        Assert.Contains("Diffusion en cours", await viewer.GetStringAsync("/session-states.js"));
+
+        await agent.PostAsync("/api/agent/claim", null);
+        var result = new MissionResult("start", true, "internal-diagnostic");
+        (await agent.PostAsJsonAsync($"/api/agent/sessions/{id}/result", result)).EnsureSuccessStatusCode();
+        var body = await viewer.GetFromJsonAsync<JsonElement>($"/api/public/sessions/{id}");
+        Assert.Equal(request.player, body.GetProperty("player").GetString());
+        Assert.Equal("Streaming", body.GetProperty("state").GetString());
+        Assert.Equal(new[] { "id", "player", "qrUrl", "readUrl", "state", "whepUrl" },
+            body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        foreach (var secret in new[] { TestFactory.AdminToken, TestFactory.AgentToken, TestFactory.PublishToken,
+            agentId.ToString(), request.requestId.ToString(), "spectator-secret", "internal-diagnostic", "/whip" })
+        {
+            Assert.DoesNotContain(secret, html);
+            Assert.DoesNotContain(secret, body.GetRawText());
+        }
+    }
+
+    [Fact]
     public async Task FullApiFlowCreatesQrClaimsOnceAndStopsWithoutDisclosingKeysToViewers()
     {
         using var factory = new TestFactory();
@@ -189,14 +352,18 @@ public sealed class WebTests
         Assert.Contains("<svg", await qr.Content.ReadAsStringAsync());
         Assert.DoesNotContain("spectator-secret", await viewer.GetStringAsync($"/api/public/sessions/{id}"));
 
-        using var agent = factory.CreateClient();
-        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        using var agent = factory.AgentClient();
+        using var other = factory.AgentClient();
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync($"/api/agent/sessions/{id}/stop", null)).StatusCode);
         var claim = await agent.PostAsync("/api/agent/claim", null);
         Assert.Contains("spectator-secret", await claim.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsync("/api/agent/claim", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
         (await agent.PostAsJsonAsync($"/api/agent/sessions/{id}/result", new MissionResult("start", true, null))).EnsureSuccessStatusCode();
         Assert.Contains("Streaming", await viewer.GetStringAsync($"/api/public/sessions/{id}"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync($"/api/agent/sessions/{id}/stop", null)).StatusCode);
         (await admin.PostAsync($"/api/admin/sessions/{id}/stop", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await other.PostAsync("/api/agent/claim", null)).StatusCode);
         var stop = await agent.PostAsync("/api/agent/claim", null);
         Assert.Contains("stop", await stop.Content.ReadAsStringAsync());
         (await agent.PostAsJsonAsync($"/api/agent/sessions/{id}/result", new MissionResult("stop", true, null))).EnsureSuccessStatusCode();
@@ -211,8 +378,7 @@ public sealed class WebTests
         var response = await client.PostAsJsonAsync("/api/admin/sessions", new { requestId = Guid.NewGuid(), player = "Joueur#EUW" });
         using var session = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var id = session.RootElement.GetProperty("id").GetGuid();
-        using var agent = factory.CreateClient();
-        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        using var agent = factory.AgentClient();
         await agent.PostAsync("/api/agent/claim", null);
         using var media = factory.CreateClient();
         var bad = await media.PostAsJsonAsync("/api/media/auth", new { action = "publish", path = $"session-{id:N}", token = "wrong" });
@@ -242,6 +408,14 @@ public sealed class WebTests
         public const string PublishToken = "publish-integration-test-only";
         private readonly string _path = Path.Combine(Path.GetTempPath(), "lol-watch-web-tests-" + Guid.NewGuid().ToString("N") + ".json");
 
+        public HttpClient AgentClient(Guid? agentId = null)
+        {
+            var client = CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AgentToken);
+            client.DefaultRequestHeaders.Add("X-LoLWatch-Agent", (agentId ?? Guid.NewGuid()).ToString("D"));
+            return client;
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
@@ -256,11 +430,16 @@ public sealed class WebTests
                 ["MEDIAMTX_PUBLIC_URL"] = "https://media.example.com",
                 ["RELAY_DISCOVERY"] = cluster is null ? null : "kubernetes",
                 ["RELAY_URL_TEMPLATE"] = cluster is null ? null : FakeKubernetes.Template,
+                ["DATABASE_URL"] = null,
                 ["SESSIONS_FILE"] = _path
             }));
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll<IRiotApi>(); services.AddSingleton<IRiotApi, FakeRiot>();
+                if (!testMode)
+                {
+                    services.RemoveAll<IRiotApi>();
+                    services.AddSingleton<IRiotApi, FakeRiot>();
+                }
                 if (cluster is not null)
                 {
                     services.RemoveAll<KubernetesApi>();
