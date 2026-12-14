@@ -68,7 +68,12 @@ spec:
           command: ["/bin/sh", "-ec"]
           args:
             - |
-              addresses=$(kubectl get node "$NODE_NAME" -o jsonpath='{.status.addresses[?(@.type=="ExternalIP")].address}' --request-timeout=5s --cache-dir=/config/.kube)
+              # kubectl 1.37 (alpine/k8s) ne bascule pas seul sur la configuration du cluster :
+              # kubeconfig sans secret, qui pointe vers le jeton et l'autorite du compte de service.
+              sa=/var/run/secrets/kubernetes.io/serviceaccount
+              mkdir -p /config/.kube
+              printf '%s' "{\"apiVersion\":\"v1\",\"kind\":\"Config\",\"clusters\":[{\"name\":\"lol\",\"cluster\":{\"server\":\"https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT\",\"certificate-authority\":\"$sa/ca.crt\"}}],\"users\":[{\"name\":\"relay\",\"user\":{\"tokenFile\":\"$sa/token\"}}],\"contexts\":[{\"name\":\"lol\",\"context\":{\"cluster\":\"lol\",\"user\":\"relay\"}}],\"current-context\":\"lol\"}" > /config/.kube/config
+              addresses=$(kubectl get node "$NODE_NAME" -o jsonpath='{.status.addresses[?(@.type=="ExternalIP")].address}' --request-timeout=5s --kubeconfig=/config/.kube/config --cache-dir=/config/.kube/cache)
               octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
               ip=$(printf '%s\n' "$addresses" | tr ' ' '\n' | grep -m1 -E "^($octet[.]){3}$octet$") || {
                 echo "Aucune ExternalIP IPv4 pour $NODE_NAME." >&2
