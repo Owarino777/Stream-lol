@@ -1,6 +1,6 @@
 # Déploiement Scaleway — VM DEV1-M (pages 11 à 18 du PDF)
 
-État au 4 décembre 2026 : **procédure principale**, prête et vérifiée hors ligne, **jamais appliquée**. Voir [l'avancement](AVANCEMENT.md). La variante [Serverless](DEPLOIEMENT-SERVERLESS.md) ne peut pas transporter la vidéo (pas de port 8189) : elle reste secondaire.
+État au 14 décembre 2026 : **procédure principale**, appliquée avec succès le 4 décembre 2026 (voir la séance ci-dessous), ressources supprimées. Voir [l'avancement](AVANCEMENT.md). La variante [Serverless](DEPLOIEMENT-SERVERLESS.md) ne peut pas transporter la vidéo (pas de port 8189) : elle reste secondaire.
 
 À montrer au professeur (page 11) : **dépôt, URL web, QR vidéo lu sur téléphone en 4G/5G, second plan sans changement**. Puis **suppression obligatoire** avant de quitter la séance (page 18). Ne jamais laisser une VM entre deux séances : le compte est partagé et facturé.
 

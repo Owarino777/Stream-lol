@@ -46,7 +46,7 @@ Non fait faute de temps : second plan **No changes**, HPA et test de charge (pag
 Prérequis : droits Kubernetes, VPC, Relational Database et Container Registry ; Docker Desktop ; un mot de passe PostgreSQL généré dans KeePassXC (16 caractères minimum, majuscule, minuscule, chiffre, `-` ou `_`).
 
 ```powershell
-# 1. Infrastructure (pages 19, 22) : attendu « 5 to add »
+# 1. Infrastructure (pages 19, 22) : attendu « 6 to add » (avec les règles du pare-feu du worker)
 .\scripts\terraform-scaleway.ps1 -Module kapsule plan -out=creation.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule apply creation.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule output      # db_host, registry_endpoint, pool_nodes
@@ -109,9 +109,9 @@ Vérifié le 4 décembre 2026 : test web (route absente par défaut, présente e
 
 ## Vérifié hors ligne (4 décembre 2026)
 
-- 129 tests .NET, dont 6 sur un vrai PostgreSQL 17 (4 « pods » en parallèle : mission livrée une seule fois ; clé effacée après remise ; ordre d'arrêt livré une fois ; redémarrage sans perte).
+- 130 tests .NET (avec le test de la route de charge), dont 6 sur un vrai PostgreSQL 17 (4 « pods » en parallèle : mission livrée une seule fois ; clé effacée après remise ; ordre d'arrêt livré une fois ; redémarrage sans perte).
 - Deux conteneurs web sur la même base : session créée sur l'un, réclamée sur l'autre, réclamation suivante vide, état et autorisation de lecture partagés, survie au redémarrage.
-- Terraform : `fmt`, `validate`, 5 tests (cluster, worker, PostgreSQL privé, registre privé, refus d'un mot de passe faible). Transport du mot de passe vérifié avec de fausses valeurs (plan et apply).
+- Terraform : `fmt`, `validate`, 6 tests (cluster, worker, PostgreSQL privé, registre privé, ports du worker, refus d'un mot de passe faible). Transport du mot de passe vérifié avec de fausses valeurs (plan et apply).
 - Manifestes : kubeconform, 8 ressources valides.
 
 ## Constaté en séance
