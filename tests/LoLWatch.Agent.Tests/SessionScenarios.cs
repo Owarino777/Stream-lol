@@ -11,6 +11,56 @@ internal static class SessionScenarios
         store.Create(request ?? Guid.NewGuid(), RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10),
             new Uri("https://media.example.com"), agentId);
 
+    internal static void CapacityAndReplays(SessionStore first, SessionStore second)
+    {
+        const string full = "Capacité atteinte : 2 observations en cours. Réessaie dans quelques minutes.";
+        var agent = Guid.NewGuid();
+        var session = Create(first, agentId: agent);
+        var queued = Create(second);
+        var relay = new Uri("https://media.example.com");
+        Assert.Equal(full, Assert.Throws<AgentException>(() => first.CheckCreation(Guid.NewGuid(), null)).Message);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => Create(second, agentId: Guid.NewGuid())).Message);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => second.CreateTest(Guid.NewGuid(), relay)).Message);
+        Assert.Equal(session.Id, second.CheckCreation(session.RequestId, agent)!.Id);
+        Assert.Equal(session.Id, Create(second, session.RequestId, agent).Id);
+        Assert.Equal(queued.Id, Create(first, queued.RequestId).Id);
+
+        first.Claim(agent);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => Create(second)).Message);
+        second.Report(session.Id, new MissionResult("start", true, null), agent);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => Create(first)).Message);
+        second.RequestStop(session.Id, agent);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => Create(first)).Message);
+        Assert.Equal("stop", first.Claim(agent)!.Action);
+        first.Report(session.Id, new MissionResult("stop", true, null), agent);
+        var test = second.CreateTest(Guid.NewGuid(), relay);
+        Assert.Equal(test.Id, first.CreateTest(test.RequestId, relay).Id);
+        Assert.Equal(SessionState.Completed, Create(second, session.RequestId, agent).State);
+
+        // Reopening a failed record for cleanup must not create a third active record.
+        var failed = first.Claim(agent)!;
+        first.Report(failed.SessionId, new MissionResult("start", false, "Échec"), agent);
+        var replacement = Create(second);
+        Assert.Equal(full, Assert.Throws<AgentException>(() => first.RequestStop(failed.SessionId, agent)).Message);
+        second.RequestStop(replacement.Id);
+        first.RequestStop(failed.SessionId, agent);
+        Assert.Equal("stop", second.Claim(agent)!.Action);
+    }
+
+    internal static void RaceForLastSlot(SessionStore first, SessionStore second)
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        Assert.Null(first.CheckCreation(a, null));
+        Assert.Null(second.CheckCreation(b, null));
+        Exception? left = null, right = null;
+        Parallel.Invoke(() => left = Record.Exception(() => Create(first, a)),
+            () => right = Record.Exception(() => Create(second, b)));
+        var rejected = Assert.Single(new[] { left, right }.OfType<Exception>());
+        Assert.IsType<AgentException>(rejected);
+        Assert.Single(first.List());
+    }
+
     internal static void IndependentReservations(SessionStore first, SessionStore second)
     {
         var a = Guid.NewGuid();

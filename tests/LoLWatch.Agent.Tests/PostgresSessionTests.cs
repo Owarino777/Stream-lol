@@ -33,11 +33,11 @@ public sealed class PostgresSessionTests : IDisposable
     }
 
     // Each call simulates another API pod sharing the same database.
-    private SessionStore Pod()
+    private SessionStore Pod(int maxActiveSessions = SessionStore.DefaultMaxActiveSessions)
     {
         var backend = new PostgresSessionBackend(ConnectionString!);
         _backends.Add(backend);
-        return new SessionStore(backend);
+        return new SessionStore(backend, maxActiveSessions);
     }
 
     private static long CountStoredKeys()
@@ -47,6 +47,12 @@ public sealed class PostgresSessionTests : IDisposable
         using var command = new NpgsqlCommand("SELECT count(*) FROM lol_sessions WHERE spectator_key IS NOT NULL", connection);
         return (long)command.ExecuteScalar()!;
     }
+
+    [PostgresFact]
+    public void FullSiteAcceptsReplaysAndReopensOnlyAfterStopAcrossPods() => CapacityAndReplays(Pod(2), Pod(2));
+
+    [PostgresFact]
+    public void ConcurrentPodsCannotExceedCapacity() => RaceForLastSlot(Pod(1), Pod(1));
 
     [PostgresFact]
     public void OnlyTheBusyAgentIsRefusedAcrossPods() => IndependentReservations(Pod(), Pod());

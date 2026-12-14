@@ -32,6 +32,32 @@ public sealed class WorkerTests
     }
 
     [Fact]
+    public async Task ExpirationDoesNotStopOrReplayAnObservationAndTheOwnerCanStillStopAfterRenewal()
+    {
+        using var fixture = new Fixture { Expired = true };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var worker = fixture.Worker();
+        var mission = fixture.Start();
+        await Assert.ThrowsAsync<GuestExpiredException>(() => worker.ExecuteMissionAsync(mission, timeout.Token));
+        Assert.Equal(1, fixture.ReportAttempts);
+        Assert.Equal(mission.SessionId, worker.CurrentSession);
+
+        fixture.Expired = false;
+        fixture.ExpireOnClaim = true;
+        await Assert.ThrowsAsync<GuestExpiredException>(() => worker.RunAsync(timeout.Token));
+        Assert.True(Assert.Single(fixture.Reports).Success);
+        Assert.Equal(1, fixture.Obs.StartCount);
+        Assert.Equal(0, fixture.Obs.StopCount);
+        Assert.Equal(0, fixture.League.StopCount);
+
+        fixture.ExpireOnClaim = false;
+        await worker.ExecuteMissionAsync(new AgentMission { SessionId = mission.SessionId, Action = "stop" }, timeout.Token);
+        Assert.Equal(1, fixture.Obs.StopCount);
+        Assert.Equal(1, fixture.League.StopCount);
+        Assert.Null(worker.CurrentSession);
+    }
+
+    [Fact]
     public async Task ObsPreflightFailureNeverLaunchesTheGame()
     {
         using var fixture = new Fixture { Obs = { Ready = false } };
@@ -130,6 +156,8 @@ public sealed class WorkerTests
         public FakeObs Obs { get; } = new();
         public List<MissionResult> Reports { get; } = [];
         public bool FailFirstReport { get; init; }
+        public bool Expired { get; set; }
+        public bool ExpireOnClaim { get; set; }
         public int ReportAttempts { get; private set; }
         public Queue<AgentMission> Missions { get; } = new();
         public Action? OnStopReported { get; set; }
@@ -151,11 +179,17 @@ public sealed class WorkerTests
         };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/claim", StringComparison.Ordinal))
+            var claim = request.RequestUri!.AbsolutePath.EndsWith("/claim", StringComparison.Ordinal);
+            if (!claim) ReportAttempts++;
+            if (Expired || (claim && ExpireOnClaim))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = System.Net.Http.Json.JsonContent.Create(new { code = "guest_expired" })
+                };
+            if (claim)
                 return Missions.TryDequeue(out var mission)
                     ? new HttpResponseMessage(HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(mission) }
                     : new HttpResponseMessage(HttpStatusCode.NoContent);
-            ReportAttempts++;
             if (FailFirstReport && ReportAttempts == 1) throw new HttpRequestException("Simulated network interruption");
             Reports.Add(JsonSerializer.Deserialize<MissionResult>(await request.Content!.ReadAsStringAsync(ct), new JsonSerializerOptions(JsonSerializerDefaults.Web))!);
             if (Reports.Last().Action == "stop") OnStopReported?.Invoke();

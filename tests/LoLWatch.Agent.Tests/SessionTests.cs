@@ -9,7 +9,22 @@ public sealed class SessionTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "lol-watch-tests-" + Guid.NewGuid().ToString("N"));
     private readonly Guid _agentId = Guid.NewGuid();
-    private SessionStore Store() => new(Path.Combine(_directory, "sessions.json"));
+    private SessionStore Store(int maxActiveSessions = SessionStore.DefaultMaxActiveSessions) =>
+        new(Path.Combine(_directory, "sessions.json"), maxActiveSessions);
+
+    [Fact]
+    public void FullSiteAcceptsReplaysAndReopensOnlyAfterStop()
+    {
+        var store = Store(2);
+        CapacityAndReplays(store, store);
+    }
+
+    [Fact]
+    public void ConcurrentCreationsCannotExceedCapacity()
+    {
+        var store = Store(1);
+        RaceForLastSlot(store, store);
+    }
 
     [Fact]
     public void DuplicateRequestsCreateOnlyOneSessionAndOneMission()
@@ -64,7 +79,7 @@ public sealed class SessionTests : IDisposable
     {
         var store = Store();
         var first = Create(store, agentId: _agentId);
-        for (var i = 0; i < 50; i++) Create(store);
+        for (var i = 0; i < 50; i++) store.RequestStop(Create(store).Id);
         Assert.Contains(first.Id, store.List().Select(s => s.Id));
     }
 

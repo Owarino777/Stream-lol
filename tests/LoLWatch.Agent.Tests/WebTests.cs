@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LoLWatch.Agent.Tests;
 
-public sealed class WebTests
+public sealed partial class WebTests
 {
     [Fact]
     public async Task DefaultConfigPreservesSingleRelayAndAddsOrigins()
@@ -246,6 +246,45 @@ public sealed class WebTests
         Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("/api/admin/sessions", false)]
+    [InlineData("/api/agent/sessions", false)]
+    [InlineData("/api/admin/test-sessions", true)]
+    public async Task SiteLimitRejectsNewRequestsBeforeRiotOrRelayLookupButAllowsReplay(string path, bool testMode)
+    {
+        var cluster = new FakeKubernetes();
+        using var factory = new TestFactory(testMode: testMode, cluster: cluster) { MaxActiveSessions = "1" };
+        using var admin = factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AdminToken);
+        using var agent = factory.AgentClient();
+        var creator = path == "/api/agent/sessions" ? agent : admin;
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        var created = await creator.PostAsJsonAsync(path, request);
+        created.EnsureSuccessStatusCode();
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        cluster.Clock.Advance();
+        var replay = await creator.PostAsJsonAsync(path, request);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        using var other = factory.AgentClient();
+        var next = path == "/api/agent/sessions" ? other : admin;
+        var refused = await next.PostAsJsonAsync(path, new { requestId = Guid.NewGuid(), request.player });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("Capacité atteinte : 1 observations en cours. Réessaie dans quelques minutes.",
+            (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        if (!testMode) Assert.Equal(1, Assert.IsType<FakeRiot>(factory.Services.GetRequiredService<IRiotApi>()).Calls);
+        Assert.Equal(1, cluster.ListCalls);
+
+        const string overview = "/api/admin/sessions?withCapacity=true";
+        var full = await admin.GetFromJsonAsync<JsonElement>(overview);
+        Assert.Equal(1, full.GetProperty("maxActiveSessions").GetInt32());
+        Assert.Equal(1, full.GetProperty("activeSessions").GetInt32());
+        Assert.Equal(id, Assert.Single(full.GetProperty("sessions").EnumerateArray()).GetProperty("id").GetGuid());
+        (await admin.PostAsync($"/api/admin/sessions/{id}/stop", null)).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await admin.GetFromJsonAsync<JsonElement>(overview)).GetProperty("activeSessions").GetInt32());
+    }
+
     [Fact]
     public async Task TwoAgentsCanStreamTogetherButOnlyOncePerAgent()
     {
@@ -455,6 +494,7 @@ public sealed class WebTests
         public const string AdminToken = "admin-integration-test-only";
         public const string AgentToken = "agent-integration-test-only";
         public const string PublishToken = "publish-integration-test-only";
+        public string? MaxActiveSessions { get; init; }
         private readonly string _path = Path.Combine(Path.GetTempPath(), "lol-watch-web-tests-" + Guid.NewGuid().ToString("N") + ".json");
 
         public HttpClient AgentClient(Guid? agentId = null)
@@ -476,6 +516,7 @@ public sealed class WebTests
                 ["RIOT_API_KEY"] = testMode ? null : "RGAPI-test-only",
                 ["TEST_STREAM_ONLY"] = testMode.ToString(),
                 ["LOAD_TEST_ROUTE"] = loadTest.ToString(),
+                ["MAX_ACTIVE_SESSIONS"] = MaxActiveSessions,
                 ["MEDIAMTX_PUBLIC_URL"] = "https://media.example.com",
                 ["RELAY_DISCOVERY"] = cluster is null ? null : "kubernetes",
                 ["RELAY_URL_TEMPLATE"] = cluster is null ? null : FakeKubernetes.Template,
@@ -507,7 +548,12 @@ public sealed class WebTests
 
     private sealed class FakeRiot : IRiotApi
     {
-        public Task<ActiveGame> FindGameAsync(RiotId player, CancellationToken ct) =>
-            Task.FromResult(new ActiveGame(42, "EUW1", "spectator-secret", 0));
+        public int Calls { get; private set; }
+
+        public Task<ActiveGame> FindGameAsync(RiotId player, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new ActiveGame(42, "EUW1", "spectator-secret", 0));
+        }
     }
 }

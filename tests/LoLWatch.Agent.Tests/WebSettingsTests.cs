@@ -6,6 +6,30 @@ namespace LoLWatch.Agent.Tests;
 public sealed class WebSettingsTests
 {
     [Theory]
+    [InlineData(null, 6)]
+    [InlineData("1", 1)]
+    [InlineData("50", 50)]
+    public void ActiveSessionLimitDefaultsToSixAndSupportsBothBounds(string? value, int expected)
+    {
+        var values = ValidConfiguration();
+        if (value is not null) values["MAX_ACTIVE_SESSIONS"] = value;
+        Assert.Equal(expected, Settings(values).MaxActiveSessions);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("51")]
+    [InlineData("3.5")]
+    [InlineData("six")]
+    public void InvalidActiveSessionLimitFailsAtStartup(string value)
+    {
+        var values = ValidConfiguration();
+        values["MAX_ACTIVE_SESSIONS"] = value;
+        Assert.Contains("MAX_ACTIVE_SESSIONS", Assert.Throws<InvalidOperationException>(() => Settings(values)).Message);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("TooShort123")]
     [InlineData("****************")]
