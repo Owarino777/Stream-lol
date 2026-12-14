@@ -36,6 +36,8 @@ Sur Kapsule, `-WithVideoAutoscaling` confie le nombre de relais au HPA vidéo ap
 
 ## Démarrer
 
+**[Tester le projet en local](docs/INSTALLATION-PROF.md)** — Sur Windows, lancez `installer\1-Installer.cmd`. Vérifiez la vidéo sur un téléphone connecté au même Wi-Fi, d’abord avec OBS seul, puis en observant la partie d’un ami.
+
 L'agent nécessite Windows, League of Legends et un SDK **.NET 10**. La version demandée par `global.json` est 10.0.403. Le SDK est disponible chez [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Le dossier local `.tools/dotnet` est exclu de Git.
 
 **Le poste du TP utilise la compilation de l'agent du 14 décembre.** Elle inclut l'effacement du jeton OBS après l'arrêt de la diffusion et la recherche de la clé spectateur d'un ami. L'utilisateur a désactivé Smart App Control pour exécuter cette compilation. Il peut le réactiver depuis Sécurité Windows.
