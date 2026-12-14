@@ -1,6 +1,6 @@
 # Commande web, OBS et lecteur mobile
 
-État au 6 novembre 2026. Voir [l'avancement](AVANCEMENT.md), [le changelog](../CHANGELOG.md) et [le dépannage](DEPANNAGE.md).
+Pour observer un ami sur le site de la séance, suivre le [guide enseignant](INSTALLATION-PROF.md). Le [guide local](TEST-LOCAL.md) décrit le parcours avec Docker sous Windows.
 
 Pour vérifier le parcours web → agent → OBS → MediaMTX sans connexion à Riot, suivre [le test de diffusion avec une fenêtre dédiée](TEST-DIFFUSION.md).
 
@@ -8,11 +8,21 @@ Pour vérifier le parcours web → agent → OBS → MediaMTX sans connexion à 
 
 Les pages 7 et 8 du PDF sont implémentées : le serveur retrouve la partie, crée une session et son QR code, puis transmet à l'agent le Game ID, la clé spectateur et l'adresse WHIP. L'agent lance LoL, attend que la LCU signale un mode spectateur en cours puis configure et démarre OBS.
 
-Le MVP possède un poste Windows et une observation simultanée. Les lecteurs d'un même flux partagent la même caméra. L'ajout de plusieurs postes et Kubernetes appartient à une évolution distincte.
+Le serveur garde une seule observation simultanée, même si plusieurs agents sont connectés. Les lecteurs d'un même flux partagent la même caméra.
+
+## Mode enseignant en ligne
+
+`--prof` vérifie le poste, le lockfile, le code, `/health` et l’accès authentifié avant de préparer OBS. Le code est conservé sous `%LOCALAPPDATA%\LoLWatch-Prof\acces` avec DPAPI (compte utilisateur). Sous macOS et Linux, le fichier est lisible en clair par le compte, mode `0600` dans un dossier `0700`, respectivement `~/Library/Application Support/LoLWatch/acces` et `$XDG_CONFIG_HOME/lolwatch/acces` (`~/.config` par défaut). Le remplacer avec `--prof --nouveau-code` ou supprimer ce fichier après la séance. Les clés restent dans le processus de l’agent. OBS peut conserver la clé de publication dans son profil pendant le direct. Vérifier son effacement après toute interruption.
+
+Le parcours interactif est aussi accessible avec `--server URL --watch`. Il crée la session, ouvre `/s/{id}`, puis surveille la touche **S** pendant que l’agent continue de traiter les missions. L’agent envoie le même GUID aléatoire au format `D` dans `X-LoLWatch-Agent` sur toutes ses routes authentifiées. Cet identifiant répartit les missions entre les postes partageant la clé agent. La réservation est immédiate depuis le lanceur, et se fait au premier retrait depuis le site. Les ordres et comptes rendus suivants restent attribués à cet agent. L’administration conserve son droit d’arrêt.
+
+Sur Mac, le lockfile par défaut est `/Applications/League of Legends.app/Contents/LoL/lockfile`. L’option `--lockfile CHEMIN` est prioritaire. Pour l’arrêt Watch sous macOS ou Linux, l’agent recherche dans `ps` un processus unique du jeu lancé depuis la demande, enfant du client et portant l’argument spectateur complet. Il confirme l’état LCU et l’identité avant `SIGTERM`, attend la sortie puis la confirmation LCU. En cas de doute, quitter depuis le jeu. Riot ne distribue pas LoL pour Linux.
 
 ## 1. Préparer une scène OBS dédiée
 
-Laisser la capture d'écran de test existante disponible. Pour l'observation automatique :
+Pour l’observation d’un ami, activer le serveur WebSocket avec authentification, puis laisser l’agent créer ou sélectionner le profil, la collection et la scène `LoL Watch`. Sur Mac, autoriser l’enregistrement de l’écran pour OBS. L’agent cible une fenêtre unique, coupe les entrées globales de cette collection et laisse le profil et la collection sélectionnés après arrêt. Le test sans jeu emploie la collection courante.
+
+Pour préparer une scène manuellement avec les options `--obs-*` ou une fenêtre de test, procéder ainsi.
 
 1. Dans OBS, créer un **profil** nommé exactement `LoL Watch`, puis le sélectionner.
 2. Créer une **scène** nommée exactement `LoL Watch`.
@@ -36,7 +46,7 @@ Tester la connexion sans lancer de partie ni de streaming :
 .\agent.cmd --obs-diagnostic
 ```
 
-Le mot de passe WebSocket est demandé avec saisie masquée. `OBS_PASSWORD` peut aussi être fourni dans l'environnement du processus.
+Le diagnostic lit le port et le mot de passe dans la configuration WebSocket locale d’OBS. La variable `OBS_PASSWORD` permet de remplacer le mot de passe.
 
 Pour un test manuel de publication :
 
@@ -74,9 +84,9 @@ Dans un deuxième terminal :
 .\agent.cmd --server http://127.0.0.1:5080
 ```
 
-Saisir la même `AGENT_TOKEN`, le mot de passe WebSocket OBS et la même clé de publication. L'agent interroge le serveur toutes les deux secondes. Il ne demande pas de clé Riot : la recherche est faite par le backend.
+Saisir les mêmes clés d’agent et de publication. L’agent lit le port et le mot de passe WebSocket dans la configuration locale d’OBS (`OBS_PASSWORD` reste prioritaire), démarre OBS si nécessaire et interroge le site toutes les deux secondes. Le serveur recherche la partie avec sa propre clé Riot.
 
-Une seule instance de ce mode peut être ouverte par compte Windows. Ctrl+C déconnecte l'agent ; cela ne tue pas le jeu ni le streaming. Utiliser le bouton Arrêter avant de fermer l'agent pour terminer proprement la session.
+Une seule instance de ce mode peut être ouverte par compte utilisateur sur chaque poste. Ctrl+C déconnecte l’agent et laisse le jeu et le flux ouverts. Utiliser **S** ou **Arrêter** avant de quitter. Une nouvelle instance ne reprend pas les missions de la précédente.
 
 ## 4. Lancer une session
 
@@ -89,7 +99,7 @@ En attente → Démarrage → Diffusion → Arrêt demandé → Terminée
 
 Si LoL reste sur l'écran des champions puis annonce un échec de téléchargement spectateur, consulter [le diagnostic du chargement intermittent](DEPANNAGE.md#chargement-spectateur-intermittent). L'acceptation du lancement et l'envoi d'octets par OBS ne garantissent pas que les données de la partie sont déjà affichées. Aucune relance automatique du jeu n'est effectuée.
 
-Le QR code pointe vers la page de lecture MediaMTX de cette session, comme demandé page 8. Le lien **Lecteur mobile** ouvre la PWA. La lecture y commence après un clic volontaire.
+Le QR code ouvre la page de lecture du relais. Sur Kapsule, le lecteur y démarre en sourdine, puis **Activer le son** permet d’écouter le jeu. Le lien **Lecteur mobile** ouvre la PWA et attend un clic sur **Se connecter**.
 
 Fermer seulement le lecteur permet de rouvrir le même lien tant que le flux reste actif. Après Arrêter, la session est terminée : aucune vidéo n'est enregistrée par ce service, et une nouvelle diffusion crée un autre lien et un autre QR code.
 
@@ -128,15 +138,19 @@ Les ports web sont liés à localhost par défaut. Pour le LAN, adapter explicit
 | `GET /api/admin/sessions` | Bearer administrateur | 50 dernières sessions |
 | `POST /api/admin/sessions` | Bearer administrateur | `{requestId, player}`, création idempotente |
 | `POST /api/admin/sessions/{id}/stop` | Bearer administrateur | Arrêt d'une session |
-| `POST /api/agent/claim` | Bearer agent | Une mission, ou HTTP 204 |
-| `POST /api/agent/sessions/{id}/result` | Bearer agent | Résultat idempotent `{action, success, message}` |
+| `GET /api/agent/health` | Bearer agent + GUID | HTTP 204 sans retirer de mission |
+| `POST /api/agent/sessions` | Bearer agent + GUID | `{requestId, player}`, session réservée, refus 409 en mode test |
+| `POST /api/agent/sessions/{id}/stop` | Bearer agent + GUID | Arrêt par l’agent attribué |
+| `POST /api/agent/claim` | Bearer agent + GUID | Une mission accessible à cet agent, ou HTTP 204 |
+| `POST /api/agent/sessions/{id}/result` | Bearer agent + GUID | Résultat idempotent `{action, success, message}` |
+| `GET /s/{id}` | lien non répertorié | Joueur, état, QR et liens de lecture |
 | `GET /api/public/sessions/{id}` | lien non répertorié | État et adresse de lecture, sans clé spectateur |
 | `GET /api/public/sessions/{id}/qr.svg` | lien non répertorié | QR code vers MediaMTX |
 | `POST /api/media/auth` | clé de publication dans le protocole MediaMTX | Autoriser publication/lecture |
 
 ## Limites opérationnelles
 
-Les missions de lancement et d'arrêt sont délivrées une seule fois ; les résultats peuvent être retentés. En cas de panne pendant une commande, vérifier le poste Windows. Une session en échec n'est pas relancée automatiquement. Après redémarrage du serveur, les sessions non terminées passent en échec pour éviter de rejouer une observation.
+Les missions de lancement et d’arrêt sont délivrées une seule fois. Les résultats peuvent être retentés. En cas de panne pendant une commande, vérifier le poste. Une session en échec n’est pas relancée automatiquement. Après redémarrage du serveur avec stockage fichier, les sessions non terminées passent en échec. Sur Kapsule, PostgreSQL conserve les sessions et leur attribution entre pods, et la clé spectateur jusqu’à la remise de la mission.
 
 Les clés spectateur restent en mémoire. Le fichier de sessions ne contient que les identifiants, Riot ID, adresses et états. L'historique ancien est purgé à la création de nouvelles sessions après 24 heures ; sauvegarder le volume `sessions` si l'historique doit être conservé. Ce stockage local et son verrou conviennent à une seule instance web, pas à plusieurs réplicas Kubernetes.
 

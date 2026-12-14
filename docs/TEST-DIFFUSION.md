@@ -45,7 +45,7 @@ Dans un deuxième terminal :
 .\agent.cmd --server http://127.0.0.1:5080
 ```
 
-Saisir la même `AGENT_TOKEN`, le mot de passe WebSocket OBS et la même `MEDIAMTX_PUBLISH_TOKEN` que côté web.
+Saisir les mêmes clés `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` que côté web. L’agent lit le mot de passe WebSocket dans la configuration d’OBS.
 
 Le mot de passe WebSocket OBS est celui de **Outils → Paramètres du serveur WebSocket** dans OBS, pas l'une des trois clés du serveur web. En cas d'échec, fermer l'agent avec Ctrl+C et vérifier d'abord `agent.cmd --obs-diagnostic`. Après correction, relancer l'agent puis créer une nouvelle session ; ne pas utiliser le lecteur d'une ancienne session en échec. Ne pas cliquer manuellement sur Commencer le streaming : l'agent doit sélectionner la destination de la nouvelle session.
 

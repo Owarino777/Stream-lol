@@ -41,7 +41,7 @@ Clé SSH : la clé **publique** `.tools/ssh/lol-watch.pub` est installée par cl
 | Access/Secret key Scaleway | Invite masquée de `terraform-scaleway.ps1` | Entrée standard du conteneur Terraform | Nulle part (ni fichier, ni historique, ni `docker inspect`, ni state, ni plan) |
 | Clé Riot + 3 jetons de l'application | Invite masquée de `configure-cloud.ps1` | Entrée standard SSH chiffrée | Uniquement sur la VM : `/opt/lol-watch/.env.secrets`, droits 600, détruit avec le disque |
 | Jeton admin | Champ mot de passe de la page web | En-tête HTTPS | Mémoire de l'onglet seulement (refuser l'enregistrement proposé par le navigateur) |
-| Jeton agent, mot de passe OBS, jeton de publication | Invites masquées de `agent.cmd` | HTTPS / WebSocket local | Le jeton de publication est effacé du profil OBS à l'arrêt du flux |
+| Jeton agent, mot de passe OBS, jeton de publication | Invites masquées de `agent.cmd` et configuration WebSocket locale d’OBS | HTTPS / WebSocket local | Le jeton de publication est effacé du profil OBS à l'arrêt du flux |
 | Phrase de passe de la clé SSH | Invite de `ssh` | — | Nulle part |
 
 Avec un module VM, **Terraform ne reçoit aucun secret applicatif** : le state et les plans ne contiennent que des identifiants (projet, organisation) et la clé SSH publique.
@@ -107,7 +107,7 @@ ssh -i .tools\ssh\lol-watch deployer@IP_PUBLIQUE "cd /opt/lol-watch && docker co
 ## 3. Tester (pages 16–17)
 
 1. Ouvrir `web_url` (certificat HTTPS valide), se connecter avec le jeton admin.
-2. LoL et OBS ouverts : `agent.cmd --server WEB_URL` (jeton agent, mot de passe OBS et jeton de publication en saisie masquée).
+2. LoL ouvert, WebSocket OBS activé avec authentification, lancer `agent.cmd --server WEB_URL` (jetons agent et publication en saisie masquée).
 3. Créer une session, attendre Diffusion, **scanner le QR en 4G/5G** : image et son. Capture.
 4. Tester Arrêter : OBS arrêté, spectateur fermé, session Terminée.
 5. Preuve de non-dérive :

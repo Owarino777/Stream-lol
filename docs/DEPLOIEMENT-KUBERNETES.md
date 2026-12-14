@@ -84,6 +84,7 @@ En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (
 - Avec `DATABASE_URL`, l'application stocke les sessions dans PostgreSQL ; sans elle, dans le fichier JSON (VM). Même logique métier dans les deux cas.
 - Chaque changement s'exécute dans une transaction derrière un verrou consultatif : deux pods ne livrent jamais la même mission à l'agent.
 - La clé spectateur n'est conservée que jusqu'à la remise de la mission à l'agent, puis effacée.
+- La colonne nullable `agent_id` est ajoutée au démarrage sans supprimer les sessions. Le lanceur réserve sa propre session. Une session créée par l’administration est attribuée au premier agent qui la réclame. Seul cet agent reçoit ensuite l’arrêt. Une seule observation peut être active sur le site.
 - Un pod qui redémarre garde les sessions actives (les autres pods les servent toujours).
 - Le mot de passe PostgreSQL est une **variable éphémère** (`password_wo`) : saisi masqué, jamais écrit dans le state ni dans le plan. Il faut donc le retaper à l'`apply`.
 
@@ -99,7 +100,9 @@ En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (
 4. Avec `RELAY_DISCOVERY=kubernetes`, [l'annuaire](../src/LoLWatch.Web/Relays/) interroge `https://kubernetes.default.svc` avec le namespace, le jeton et l'autorité du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`, puis retrouve chaque origine via `spec.nodeName` et l'IPv4 externe. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement dispose de 3 s et relit le jeton. L'attente d'un rafraîchissement concurrent est également limitée à 3 s.
 5. Pour chaque création normale ou de test, l'API compte les sessions `Queued`, `Starting`, `Streaming` et `Stopping` par relais dans le stockage partagé. Elle choisit le minimum, puis la première adresse par ordre alphabétique en cas d'égalité. **Un seul poste reste réservable à la fois.** Quand il est libre, les charges sont donc normalement nulles et le même relais peut être choisi à chaque fois.
 
-La colonne existante `relay_base_url` fixe le relais pour toute la session. Si `R` est cette origine et `P` le chemin `session-<32 chiffres hexadécimaux>`, la mission OBS contient `R/P/whip`. La réponse de `GET /api/public/sessions/{id}` fournit la page `readUrl` (`R/P`), le point de lecture `whepUrl` (`R/P/whep`) et `qrUrl` (`/api/public/sessions/{id}/qr.svg`). **Le QR encode la page de lecture MediaMTX**. Le lecteur mobile intégré vérifie l'origine dans `relays` de `/api/public/config` et la CSP limite les cadres à ces mêmes origines et au site. Le champ historique `relay` contient la première origine ou `null` si la liste est vide.
+La colonne `relay_base_url` fixe le relais pour toute la session. Si `R` est cette origine et `P` le chemin `session-<32 chiffres hexadécimaux>`, la mission OBS contient `R/P/whip`. La réponse de `GET /api/public/sessions/{id}` fournit `readUrl` (`R/P`), `whepUrl` (`R/P/whep`) et `qrUrl` (`/api/public/sessions/{id}/qr.svg`).
+
+**Le QR encode `R/P` sur le domaine vidéo.** Pour cette page, Caddy sert le lecteur LoL Watch depuis l’API. Le téléphone échange l’offre et la réponse WebRTC avec MediaMTX sur `R/P/whep`. Le lien de secours `R/P/` ouvre le lecteur natif MediaMTX. Le site propose aussi `/player.html?session=…`. Pour cette page, la CSP autorise les connexions aux origines découvertes dans `relays` de `/api/public/config`. MediaMTX accepte les deux origines HTTPS du relais et du site (`APP_DOMAIN`). Le champ historique `relay` contient la première origine ou `null` si la liste est vide.
 
 ### Accès et limites
 
@@ -147,13 +150,25 @@ docker push $image
 
 **À valider.** Le worker possède une IPv4 publique. Un pod API, un relais et Caddy sont prêts dans `lol`. Pour une séance entièrement sans LoL, ajouter `-TestStreamOnly` à chaque appel de configuration jusqu'à la fin des essais. Cette option dispense de clé Riot. Utiliser les mêmes jetons d'application et le même mot de passe PostgreSQL à chaque saisie masquée. Toute reconfiguration redémarre les pods, donc arrêter la diffusion avant chaque appel.
 
+### Donner l'accès à l'enseignant
+
+Après `configure-k8s.ps1` et les trois contrôles de déploiement, vérifier `https://app.IP.sslip.io/health` et la présence d’un relais prêt dans `/api/public/config`. Pour observer un ami, utiliser le mode normal avec une clé Riot valide. Déployer l’image et les lanceurs de la même version.
+
+```powershell
+.\scripts\access-code.ps1
+```
+
+Depuis Windows, envoyer le contenu du presse-papiers à l’enseignant par un canal privé avec le [guide de démarrage](INSTALLATION-PROF.md). Le script lit dans `lol` le domaine de `lol-config` et les deux clés de `lol-secrets`. Le code `LOLWATCH1-` contient une origine HTTPS et les droits d’agent et de publication. Il ne contient ni clé Riot ni jeton administrateur. Le Base64Url est réversible. Ne pas copier le code dans une commande, un rapport ou une capture.
+
+La copie est exclue de l’historique et de la synchronisation Windows. Elle est effacée après 120 secondes si elle est toujours présente. Le code reste utilisable pendant la séance. Renouveler les clés à chaque cluster, et transmettre un nouveau code en cas de changement d’adresse ou de clés. Arrêter la session avec **S** avant de quitter le lanceur, de redéployer ou de détruire le cluster. Un agent redémarré reçoit un autre identifiant et ne peut pas reprendre une observation en cours.
+
 ### Validation OBS et téléphone (page 24)
 
 **Durée estimée de 3 à 5 min.** Refaire la lecture sur téléphone hors HPA vidéo, avant de reconfigurer le site.
 
 1. Comparer les sorties de `get nodes -o wide` et `get pods -n lol -o wide`. Attendre un MediaMTX prêt par worker et un Caddy sur chacun. Vérifier les origines de `https://app.IP.sslip.io/api/public/config` et le certificat de chaque domaine vidéo.
-2. Lancer l'agent avec `--server https://app.IP.sslip.io`, ouvrir une session et attendre « Diffusion en cours ». Comparer l'hôte et le chemin de publication OBS à `readUrl` et `whepUrl` de la session, sans recopier la clé de publication.
-3. Scanner le QR en 4G. Vérifier que le navigateur ouvre `readUrl` et lit la vidéo et le son de cette session. Essayer aussi le lien **Lecteur mobile**, puis arrêter depuis le site.
+2. Lancer le mode enseignant et saisir le Riot ID d’un ami en partie. En mode test sans jeu, utiliser `--server https://app.IP.sslip.io` et créer la session depuis l’administration. Attendre « Diffusion en cours ». Comparer l’hôte et le chemin OBS à `readUrl` et `whepUrl` sans recopier la clé de publication.
+3. Scanner le QR en 4G. Vérifier dans Safari la lecture intégrée muette, le bouton **Activer le son**, la carte et le son du jeu seul. Essayer aussi **Lecteur mobile** et le lien de secours. Arrêter avec **S** dans le lanceur ou avec **Arrêter** sur le site. Vérifier la fermeture du spectateur, le retour à l’accueil, l’arrêt OBS et l’état **Terminée**.
 4. Avec deux workers, vérifier aussi le second relais. Sur le cluster de TP, hors diffusion, on peut temporairement limiter le Deployment MediaMTX à un réplica sur le second worker avec un `nodeSelector` sur `kubernetes.io/hostname`. Attendre l'expiration du cache et vérifier que seule son origine est proposée. Refaire le parcours, arrêter, puis retirer le sélecteur temporaire et rétablir les deux réplicas. Consigner le worker, l'origine, l'heure et le résultat.
 
 ## Supervision et débit des relais

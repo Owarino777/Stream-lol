@@ -1,8 +1,8 @@
 # LoL Watch Mobile
 
-Le projet permet de rechercher la partie active d'un joueur EUW, de la lancer sur un poste Windows puis de diffuser son image et son son vers un téléphone.
+LoL Watch recherche la partie active d’un ami EUW, l’ouvre en spectateur sur macOS ou Windows et diffuse l’image et le son vers un téléphone.
 
-**État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. **La lecture sur téléphone n'a pas été validée le 14 décembre.** Le lancement du spectateur LoL échoue depuis le patch 16.24.
+**État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. Le parcours avec un ami a fonctionné ensuite en local sous Windows. **Le nouveau lanceur et la lecture sur iPhone via Kapsule restent à valider en séance.**
 
 Sur Kapsule, le second plan Terraform a donné `No changes`. Les 6 ressources ont été détruites et `state list` était vide. Les ressources de la VM et de la variante Serverless ont aussi été supprimées.
 
@@ -10,6 +10,7 @@ Sur Kapsule, le second plan Terraform a donné `No changes`. Les 6 ressources on
 - [Historique des changements](CHANGELOG.md)
 - [Incidents connus et dépannage](docs/DEPANNAGE.md)
 - [Commande web, OBS et PWA](docs/WEB-ET-OBS.md)
+- [Faire tester le projet par l'enseignant (Windows, macOS)](docs/INSTALLATION-PROF.md)
 - [Tester la diffusion sans Riot](docs/TEST-DIFFUSION.md)
 - [Déploiement de la VM Scaleway DEV1-M avec Terraform](docs/DEPLOIEMENT-SCALEWAY.md)
 - [Déploiement Kubernetes sur Scaleway Kapsule](docs/DEPLOIEMENT-KUBERNETES.md)
@@ -36,11 +37,11 @@ Sur Kapsule, `-WithVideoAutoscaling` confie le nombre de relais au HPA vidéo ap
 
 ## Démarrer
 
-**[Tester le projet en local](docs/INSTALLATION-PROF.md)** — Sur Windows, lancez `installer\1-Installer.cmd`. Vérifiez la vidéo sur un téléphone connecté au même Wi-Fi, d’abord avec OBS seul, puis en observant la partie d’un ami.
+**[Tester le projet](docs/INSTALLATION-PROF.md)** — Pendant la séance, double-cliquez sur `LoLWatch-Prof.cmd` sous Windows ou `LoLWatch-Prof.command` sur Mac. Collez le code reçu, saisissez le Riot ID d’un ami et scannez le QR. **S** arrête l’observation. Sous Linux, `./lolwatch-prof.sh` s’arrête au contrôle de LoL.
 
-L'agent nécessite Windows, League of Legends et un SDK **.NET 10**. La version demandée par `global.json` est 10.0.403. Le SDK est disponible chez [Microsoft](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Le dossier local `.tools/dotnet` est exclu de Git.
+Le lanceur propose l’installation locale du SDK **.NET 10.0.403** de `global.json`. Le dossier `.tools/dotnet` est exclu de Git. [Essai local sous Windows avec Docker et Wi-Fi](docs/TEST-LOCAL.md).
 
-**Le poste du TP utilise la compilation de l'agent du 14 décembre.** Elle inclut l'effacement du jeton OBS après l'arrêt de la diffusion et la recherche de la clé spectateur d'un ami. L'utilisateur a désactivé Smart App Control pour exécuter cette compilation. Il peut le réactiver depuis Sécurité Windows.
+## Menu de développement sous Windows
 
 Dans PowerShell, depuis le dossier du projet :
 
@@ -176,7 +177,7 @@ Avec un SDK installé globalement, remplacer `.\.tools\dotnet\dotnet.exe` par `d
 
 Les tests vérifient notamment les entrées invalides, l'encodage des identifiants, les erreurs Riot sans fuite de clé, l'absence de clé spectateur, les états occupés de LoL et l'arrêt exclusivement spectateur. Les contrôles d'appartenance couvrent mauvais jeu, mauvaise clé, processus ancien ou ambigu et redémarrage du client.
 
-La suite compte **154 tests .NET**. Sans `LOLWATCH_TEST_POSTGRES`, 148 réussissent et les 6 [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Le 14 décembre 2026, les 154 ont réussi avec cette variable renseignée. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`.
+Avant le lanceur en ligne, les 154 tests .NET du 14 décembre ont réussi avec `LOLWATCH_TEST_POSTGRES`. Les nouveaux tests du lanceur et d’attribution restent à exécuter. Sans cette variable, les [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`. Pour la simulation hors ligne du lecteur, lancer `node --test tests/player.test.cjs`.
 
 ### Vérifications du parcours réel
 
