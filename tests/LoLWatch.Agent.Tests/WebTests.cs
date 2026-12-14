@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using LoLWatch.Agent.Presentation;
 using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 using LoLWatch.Web.Relays;
@@ -243,6 +244,54 @@ public sealed class WebTests
         Assert.Equal(HttpStatusCode.BadRequest, (await agent.PostAsJsonAsync("/api/agent/sessions", missing)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await agent.PostAsJsonAsync("/api/agent/sessions", invalid)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task TwoAgentsCanStreamTogetherButOnlyOncePerAgent()
+    {
+        var cluster = new FakeKubernetes();
+        using var factory = new TestFactory(cluster: cluster);
+        using var a = factory.AgentClient();
+        using var b = factory.AgentClient();
+        using var admin = factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AdminToken);
+
+        static Task<HttpResponseMessage> CreateAsync(HttpClient agent, string player) =>
+            agent.PostAsJsonAsync("/api/agent/sessions", new { requestId = Guid.NewGuid(), player });
+
+        var first = await CreateAsync(a, "Alice#EUW");
+        first.EnsureSuccessStatusCode();
+        var idA = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        cluster.Clock.Advance();
+        var rejected = await CreateAsync(a, "Bob#EUW");
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        const string busy = "Tu as déjà une observation en cours. Arrête-la (S) avant d'en lancer une autre.";
+        Assert.Equal(busy, (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        var error = await Assert.ThrowsAsync<AgentException>(() =>
+            new WatchConsole(a).CreateAsync(Guid.NewGuid(), RiotId.Parse("Bob#EUW"), default));
+        Assert.Equal(busy, error.Message);
+        Assert.Equal(1, cluster.ListCalls);
+        var second = await CreateAsync(b, "Bob#EUW");
+        second.EnsureSuccessStatusCode();
+        var idB = (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.NotEqual(idA, idB);
+
+        // Claim in reverse order so a global queue would send the wrong session to B.
+        foreach (var (agent, id, relay) in new[] { (b, idB, FakeKubernetes.Second), (a, idA, FakeKubernetes.First) })
+        {
+            var claim = await agent.PostAsync("/api/agent/claim", null);
+            var mission = await claim.Content.ReadFromJsonAsync<AgentMission>();
+            Assert.Equal("start", mission!.Action);
+            Assert.Equal(id, mission.SessionId);
+            Assert.Equal($"{relay}/session-{id:N}/whip", mission.WhipUrl);
+            var result = new MissionResult("start", true, null);
+            (await agent.PostAsJsonAsync($"/api/agent/sessions/{id}/result", result)).EnsureSuccessStatusCode();
+        }
+
+        var sessions = await admin.GetFromJsonAsync<JsonElement>("/api/admin/sessions");
+        var ids = sessions.EnumerateArray().Select(s => s.GetProperty("id").GetGuid());
+        Assert.Equal(new[] { idA, idB }.Order(), ids.Order());
+        Assert.All(sessions.EnumerateArray(), s => Assert.Equal("Streaming", s.GetProperty("state").GetString()));
     }
 
     [Fact]

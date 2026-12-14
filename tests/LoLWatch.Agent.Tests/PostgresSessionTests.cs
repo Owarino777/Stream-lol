@@ -2,6 +2,7 @@ using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 using LoLWatch.Web.Sessions;
 using Npgsql;
+using static LoLWatch.Agent.Tests.SessionScenarios;
 
 namespace LoLWatch.Agent.Tests;
 
@@ -39,9 +40,6 @@ public sealed class PostgresSessionTests : IDisposable
         return new SessionStore(backend);
     }
 
-    private static SessionRecord Create(SessionStore store, Guid? request = null, Guid? agentId = null) => store.Create(request ?? Guid.NewGuid(),
-        RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10), new Uri("https://media.example.com"), agentId);
-
     private static long CountStoredKeys()
     {
         using var connection = new NpgsqlConnection(ConnectionString);
@@ -49,6 +47,15 @@ public sealed class PostgresSessionTests : IDisposable
         using var command = new NpgsqlCommand("SELECT count(*) FROM lol_sessions WHERE spectator_key IS NOT NULL", connection);
         return (long)command.ExecuteScalar()!;
     }
+
+    [PostgresFact]
+    public void OnlyTheBusyAgentIsRefusedAcrossPods() => IndependentReservations(Pod(), Pod());
+
+    [PostgresFact]
+    public void FreeAgentsClaimAdminSessionsOldestFirstAcrossPods() => AdminQueue(Pod(), Pod());
+
+    [PostgresFact]
+    public void AnotherAgentsSessionDoesNotBlockStopAfterFailure() => StopAfterFailure(Pod(), Pod());
 
     [PostgresFact]
     public void ASessionCreatedOnOnePodIsClaimedOnAnother()
@@ -103,7 +110,10 @@ public sealed class PostgresSessionTests : IDisposable
         var restarted = Pod();
         Assert.Equal(SessionState.Streaming, restarted.Get(session.Id)!.State);
         Assert.True(restarted.CanReadPath(session.StreamPath));
-        Assert.Throws<AgentException>(() => Create(restarted));
+        Assert.Throws<AgentException>(() => Create(restarted, agentId: _agentId));
+        var other = Create(restarted, agentId: Guid.NewGuid());
+        Assert.Equal(SessionState.Queued, a.Get(other.Id)!.State);
+        Assert.True(a.CanReadPath(session.StreamPath));
     }
 
     [PostgresFact]

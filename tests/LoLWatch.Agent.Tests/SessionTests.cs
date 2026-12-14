@@ -1,6 +1,7 @@
 using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 using LoLWatch.Web.Sessions;
+using static LoLWatch.Agent.Tests.SessionScenarios;
 
 namespace LoLWatch.Agent.Tests;
 
@@ -9,9 +10,6 @@ public sealed class SessionTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "lol-watch-tests-" + Guid.NewGuid().ToString("N"));
     private readonly Guid _agentId = Guid.NewGuid();
     private SessionStore Store() => new(Path.Combine(_directory, "sessions.json"));
-
-    private static SessionRecord Create(SessionStore store, Guid? request = null, Guid? agentId = null) => store.Create(request ?? Guid.NewGuid(),
-        RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10), new Uri("https://media.example.com"), agentId);
 
     [Fact]
     public void DuplicateRequestsCreateOnlyOneSessionAndOneMission()
@@ -48,10 +46,26 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
-    public void SecondReservationIsRefusedWhileAJobIsActive()
+    public void SecondReservationIsRefusedOnlyForTheBusyAgent()
     {
-        var store = Store(); Create(store);
-        Assert.Throws<AgentException>(() => Create(store));
+        var store = Store();
+        IndependentReservations(store, store);
+    }
+
+    [Fact]
+    public void FreeAgentsClaimAdminSessionsOldestFirst()
+    {
+        var store = Store();
+        AdminQueue(store, store);
+    }
+
+    [Fact]
+    public void AdminListKeepsActiveSessionsBeyondTheFiftyMostRecent()
+    {
+        var store = Store();
+        var first = Create(store, agentId: _agentId);
+        for (var i = 0; i < 50; i++) Create(store);
+        Assert.Contains(first.Id, store.List().Select(s => s.Id));
     }
 
     [Fact]
@@ -134,12 +148,34 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public void FailedObservationCanBeStoppedWhileAnotherAgentIsActive()
+    {
+        var store = Store();
+        StopAfterFailure(store, store);
+    }
+
+    [Fact]
+    public void UnassignedFailureAfterRestartCanBeClosedWithoutSendingAStop()
+    {
+        var failed = Create(Store());
+        var restarted = Store();
+        Assert.Equal(SessionState.Failed, restarted.Get(failed.Id)!.State);
+        var waiting = Create(restarted);
+        var reserved = Create(restarted, agentId: _agentId);
+        restarted.RequestStop(failed.Id);
+        Assert.Equal(SessionState.Completed, restarted.Get(failed.Id)!.State);
+        Assert.Equal(reserved.Id, restarted.Claim(_agentId)!.SessionId);
+        Assert.Equal(waiting.Id, restarted.Claim(Guid.NewGuid())!.SessionId);
+    }
+
+    [Fact]
     public void CleanupOfAnOldFailureCannotInterruptAnotherSession()
     {
         var store = Store(); var old = Create(store); store.Claim(_agentId);
         store.Report(old.Id, new MissionResult("start", false, "Échec"), _agentId);
-        var current = Create(store);
+        var current = Create(store, agentId: _agentId);
         Assert.Throws<AgentException>(() => store.RequestStop(old.Id));
+        Assert.Equal(SessionState.Failed, store.Get(old.Id)!.State);
         Assert.Equal(current.Id, store.Claim(_agentId)!.SessionId);
     }
 
