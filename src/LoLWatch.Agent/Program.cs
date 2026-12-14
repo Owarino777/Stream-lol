@@ -144,12 +144,13 @@ try
 }
 catch (Exception error) when (error is AgentException or GuestExpiredException)
 {
-    Console.Error.WriteLine($"Erreur : {error.Message}");
+    ConsoleStyle.WriteLine($"Erreur : {error.Message}", ConsoleColor.Red, standardError: true);
     return 1;
 }
 catch (Exception)
 {
     // Do not expose a stack trace or remote exception that may contain credentials.
-    Console.Error.WriteLine("Erreur technique inattendue. Relance l'agent ; si le problème persiste, indique l'action effectuée sans joindre de clé ni le lockfile.");
+    ConsoleStyle.WriteLine("Erreur technique inattendue. Relance l'agent ; si le problème persiste, indique l'action effectuée sans joindre de clé ni le lockfile.",
+        ConsoleColor.Red, standardError: true);
     return 1;
 }

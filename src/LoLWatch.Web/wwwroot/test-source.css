@@ -1,1 +1,14 @@
-body{background:#142d45;color:#fff}main{max-width:1000px;text-align:center;padding:2rem}h1{font-size:clamp(2rem,6vw,4rem)}output{display:block;font-size:clamp(3rem,12vw,7rem);font-variant-numeric:tabular-nums;font-weight:700}.help{color:#d5dee8}.track{height:35px;background:#294963;margin:2rem 0;overflow:hidden;border-radius:8px}.marker{width:15%;height:100%;background:#60d5c3;animation:travel 3s linear infinite alternate}@keyframes travel{to{transform:translateX(566%)}}@media(prefers-reduced-motion:reduce){.marker{animation:none}}
+/* Mire capturée par OBS */
+main { max-width: 62rem; margin-block: auto; text-align: center; padding-block: 1.5rem; }
+.test-title { display: flex; align-items: center; gap: 1rem; font: 600 1rem/1.4 var(--title); letter-spacing: .08em; color: var(--light); }
+.test-title::before, .test-title::after { content: ""; flex: 1; height: 1px; background: var(--dark-gold); }
+h1 { font-size: clamp(1.8rem, 5vw, 3.8rem); }
+output { display: block; color: var(--gold); font-size: clamp(2.5rem, 14vw, 8rem); line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px var(--night); }
+.track { height: 2.25rem; margin: 1.5rem auto 2rem; overflow: hidden; background: var(--night); border: 1px solid var(--gold); }
+.marker { width: 15%; height: 100%; background: var(--cyan); box-shadow: 0 0 1rem var(--blue); }
+#sound[aria-pressed="true"] { border-color: var(--cyan); }
+.help { margin-top: 1rem; color: var(--light); }
+@keyframes travel { to { transform: translateX(566%); } }
+@media (prefers-reduced-motion: no-preference) {
+  .marker { animation: travel 3s linear infinite alternate; }
+}

@@ -14,7 +14,7 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        Console.WriteLine("LoL Watch — agent local EUW");
+        ConsoleStyle.WriteLine("LoL Watch — agent local EUW", ConsoleColor.DarkYellow);
         Console.WriteLine("Ouvre LoL et connecte-toi avant de lancer une observation.");
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -59,7 +59,7 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
             }
             catch (AgentException error)
             {
-                Console.WriteLine($"Erreur : {error.Message}");
+                ConsoleStyle.WriteLine($"Erreur : {error.Message}", ConsoleColor.Red);
             }
         }
     }

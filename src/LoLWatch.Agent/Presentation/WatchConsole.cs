@@ -92,10 +92,10 @@ internal sealed class WatchConsole(HttpClient server)
                 OpenPage(new Uri(server.BaseAddress!, $"/s/{session.Id:D}"));
                 failed = await FollowAsync(viewer, session, ct);
             }
-            catch (AgentException error) { Console.WriteLine(error.Message); }
+            catch (AgentException error) { ConsoleStyle.WriteLine(error.Message, ConsoleColor.Red); }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                Console.WriteLine("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.");
+                ConsoleStyle.WriteLine("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.", ConsoleColor.Red);
             }
         }
     }
@@ -137,17 +137,18 @@ internal sealed class WatchConsole(HttpClient server)
             if (displayed != session.State)
             {
                 displayed = session.State;
-                Console.WriteLine(displayed switch
+                (string Message, ConsoleColor? Color) status = displayed switch
                 {
-                    "Queued" => "Session en attente.",
-                    "Resuming" => "Reprise du suivi de l’observation.",
-                    "Starting" => "Démarrage du spectateur et de la diffusion…",
-                    "Streaming" => "Diffusion en cours. Scanne le QR avec ton téléphone.",
-                    "Stopping" => "Arrêt demandé. Attends la confirmation.",
-                    "Completed" => "Observation terminée.",
-                    "Failed" => "Échec. Vérifie OBS et le jeu. Si nécessaire, saisis S puis Entrée pour demander l’arrêt.",
-                    _ => "État inconnu. Vérifie la page de la session."
-                });
+                    "Queued" => ("Session en attente.", null),
+                    "Resuming" => ("Reprise du suivi de l’observation.", null),
+                    "Starting" => ("Démarrage du spectateur et de la diffusion…", ConsoleColor.Cyan),
+                    "Streaming" => ("Diffusion en cours. Scanne le QR avec ton téléphone.", ConsoleColor.Green),
+                    "Stopping" => ("Arrêt demandé. Attends la confirmation.", null),
+                    "Completed" => ("Observation terminée.", ConsoleColor.Green),
+                    "Failed" => ("Échec. Vérifie OBS et le jeu. Si nécessaire, saisis S puis Entrée pour demander l’arrêt.", ConsoleColor.Red),
+                    _ => ("État inconnu. Vérifie la page de la session.", ConsoleColor.Red)
+                };
+                ConsoleStyle.WriteLine(status.Message, status.Color);
                 if (displayed == "Completed") return null;
                 if (displayed == "Failed") return id;
                 if (displayed != "Stopping" && !stopRequested) Console.WriteLine("Appuie sur S pour arrêter l'observation.");
@@ -176,7 +177,7 @@ internal sealed class WatchConsole(HttpClient server)
             }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                Console.WriteLine("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.");
+                ConsoleStyle.WriteLine("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.", ConsoleColor.Red);
                 await Task.Delay(1000, ct);
             }
         }
@@ -202,7 +203,7 @@ internal sealed class WatchConsole(HttpClient server)
         try { Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException or IOException)
         {
-            Console.WriteLine("Ouverture automatique impossible. Colle cette adresse dans ton navigateur.");
+            ConsoleStyle.WriteLine("Ouverture automatique impossible. Colle cette adresse dans ton navigateur.", ConsoleColor.Red);
         }
     }
 }

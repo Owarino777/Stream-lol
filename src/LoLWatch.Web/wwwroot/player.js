@@ -11,6 +11,11 @@ const allowedOrigins = new Set();
 const fromQr = /^\/session-[0-9a-f]{32}$/.test(location.pathname);
 let active = null;
 
+function showStatus(text, className = "") {
+  feedback.className = className;
+  feedback.textContent = text;
+}
+
 async function getJson(path) {
   const request = new AbortController();
   const timer = setTimeout(() => request.abort(), 10000);
@@ -36,22 +41,23 @@ async function initialize() {
     const config = await getJson("/api/public/config");
     for (const relay of config.relays ?? [config.relay]) allowedOrigins.add(new URL(relay).origin);
     if (!allowedOrigins.size) {
-      feedback.textContent = "Aucun relais vidéo prêt. Recharge la page dans quelques secondes.";
+      showStatus("Aucun relais vidéo prêt. Recharge la page dans quelques secondes.", "error");
       return;
     }
     const session = new URLSearchParams(location.search).get("session");
     if (session) {
       if (!/^[0-9a-f-]{36}$/i.test(session)) throw new Error();
       const item = await getJson("/api/public/sessions/" + session);
-      if (!item) { feedback.textContent = "Session introuvable. Demande un nouveau lien de lecture."; return; }
+      if (!item) { showStatus("Session introuvable. Demande un nouveau lien de lecture.", "error"); return; }
       if (item.state === "Failed" || item.state === "Completed") {
-        feedback.textContent = "Cette session est terminée ou en échec. Ouvre le lecteur d’une nouvelle session.";
+        showStatus("Cette session est terminée ou en échec. Ouvre le lecteur d’une nouvelle session.", "error");
         return;
       }
       field.value = item.readUrl;
-      feedback.textContent = item.state === "Streaming" ? "Le flux est disponible. Appuie sur Se connecter." : "La session n’est pas encore en diffusion. Vérifie son état avant de te connecter.";
-    } else feedback.textContent = "Ouvre le lien Lecteur mobile depuis une session en diffusion, ou saisis son adresse de lecture.";
-  } catch { feedback.textContent = "Serveur inaccessible. Reconnecte-toi au réseau puis recharge la page."; }
+      if (item.state === "Streaming") showStatus("Le flux est disponible. Appuie sur Se connecter.", "success");
+      else showStatus("La session n’est pas encore en diffusion. Vérifie son état avant de te connecter.");
+    } else showStatus("Ouvre le lien Lecteur mobile depuis une session en diffusion, ou saisis son adresse de lecture.");
+  } catch { showStatus("Serveur inaccessible. Reconnecte-toi au réseau puis recharge la page.", "error"); }
 }
 
 function closePlayer() {
@@ -79,7 +85,7 @@ function closePlayer() {
 function fail(stream) {
   if (stream !== active) return;
   closePlayer();
-  feedback.textContent = "Flux indisponible. Attends la diffusion, puis réessaie ou ouvre le lecteur MediaMTX.";
+  showStatus("Flux indisponible. Attends la diffusion, puis réessaie ou ouvre le lecteur MediaMTX.", "error");
 }
 
 async function readWhep(base) {
@@ -97,7 +103,7 @@ async function readWhep(base) {
     if (event.track.kind === "video") {
       video.hidden = false;
       video.play().catch(() => {
-        if (active === stream) feedback.textContent = "Appuie sur Lecture dans la vidéo.";
+        if (active === stream) showStatus("Appuie sur Lecture dans la vidéo.");
       });
     }
   };
@@ -138,20 +144,20 @@ async function connect() {
     if (!allowedOrigins.has(target.origin) || target.username || target.password || target.search || target.hash ||
         !/^\/(test|session-[0-9a-f]{32})\/?$/.test(target.pathname)) throw new Error();
   } catch {
-    feedback.textContent = "Utilise l’adresse de lecture d’un relais autorisé, terminée par /test ou /session-….";
+    showStatus("Utilise l’adresse de lecture d’un relais autorisé, terminée par /test ou /session-….", "error");
     return;
   }
-  if (!navigator.onLine) { feedback.textContent = "Tu es hors ligne. Reconnecte-toi au réseau."; return; }
+  if (!navigator.onLine) { showStatus("Tu es hors ligne. Reconnecte-toi au réseau.", "error"); return; }
   closePlayer();
   const base = target.origin + target.pathname.replace(/\/$/, "");
   form.hidden = fromQr;
   direct.href = base + "/";
   direct.hidden = disconnect.hidden = false;
-  feedback.textContent = "Connexion à la vidéo…";
+  showStatus("Connexion à la vidéo…");
   if (target.protocol !== "https:" || !window.RTCPeerConnection || !RTCPeerConnection.prototype.addTransceiver) {
     frame.src = direct.href + "?autoplay=true&muted=true&playsInline=true&controls=true";
     frame.hidden = false;
-    feedback.textContent = "Utilise les commandes de la vidéo pour activer le son.";
+    showStatus("Utilise les commandes de la vidéo pour activer le son.");
     return;
   }
   const playback = readWhep(base);
@@ -163,25 +169,26 @@ video.addEventListener("loadeddata", () => {
   if (!active) return;
   clearTimeout(active.timer);
   sound.hidden = !video.muted;
-  feedback.textContent = video.paused ? "Appuie sur Lecture dans la vidéo." : "Diffusion en cours.";
+  if (video.paused) showStatus("Appuie sur Lecture dans la vidéo.");
+  else showStatus("Diffusion en cours.", "success");
 });
 video.addEventListener("volumechange", () => { sound.hidden = !active || video.hidden || !video.muted; });
 sound.addEventListener("click", () => {
   // Safari requires unmuting and play() inside the same user gesture.
   video.muted = false;
-  video.play().catch(() => { feedback.textContent = "Appuie sur Lecture dans la vidéo pour écouter la partie."; });
+  video.play().catch(() => { showStatus("Appuie sur Lecture dans la vidéo pour écouter la partie."); });
 });
 form.addEventListener("submit", event => { event.preventDefault(); connect(); });
 disconnect.addEventListener("click", () => {
   closePlayer();
   direct.hidden = true;
-  feedback.textContent = "Lecture déconnectée.";
+  showStatus("Lecture déconnectée.");
   field.focus();
 });
 window.addEventListener("pagehide", closePlayer);
 window.addEventListener("offline", () => {
   closePlayer();
-  feedback.textContent = "Connexion perdue. Reconnecte-toi puis appuie sur Se connecter.";
+  showStatus("Connexion perdue. Reconnecte-toi puis appuie sur Se connecter.", "error");
 });
 if (!fromQr && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 initialize();

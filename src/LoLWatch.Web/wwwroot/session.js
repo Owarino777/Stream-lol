@@ -2,6 +2,7 @@
 const state = document.getElementById("session-state");
 function showState(value) {
   const label = states[value] || "État inconnu";
+  if (state.dataset.state !== value) state.dataset.state = value;
   if (state.textContent !== label) state.textContent = label;
 }
 showState(state.dataset.state);
@@ -16,6 +17,7 @@ const timer = setInterval(async () => {
       cache: "no-store", signal: controller.signal
     });
     if (response.status === 404) {
+      delete state.dataset.state;
       state.textContent = "Cette session n’est plus disponible.";
       clearInterval(timer);
       return;
@@ -25,6 +27,7 @@ const timer = setInterval(async () => {
     showState(session.state);
     if (session.state === "Completed") clearInterval(timer);
   } catch {
+    delete state.dataset.state;
     const message = "Serveur inaccessible. Nouvelle tentative automatique…";
     if (state.textContent !== message) state.textContent = message;
   } finally {

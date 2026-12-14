@@ -11,7 +11,7 @@ internal static class ProfessorSetup
 {
     internal static void CheckWorkstation(LockfileReader reader)
     {
-        Console.WriteLine("LoL Watch — observation d’un ami EUW");
+        ConsoleStyle.WriteLine("LoL Watch — observation d’un ami EUW", ConsoleColor.DarkYellow);
         Console.WriteLine("LoL ouvert et connecté à l'accueil.");
         Console.WriteLine("Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min.");
         if (OperatingSystem.IsWindows())
@@ -56,7 +56,7 @@ internal static class ProfessorSetup
 
     internal static void ForgetExpiredCode(AccessCodeStore? store, GuestExpiredException expired)
     {
-        Console.WriteLine(expired.Message);
+        ConsoleStyle.WriteLine(expired.Message, ConsoleColor.Red);
         try { store?.Clear(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
         {
@@ -73,7 +73,7 @@ internal static class ProfessorSetup
             try { saved = store.Read(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
             {
-                Console.WriteLine("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.");
+                ConsoleStyle.WriteLine("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.", ConsoleColor.Red);
             }
         }
 
@@ -89,14 +89,15 @@ internal static class ProfessorSetup
                 using var server = AgentWorker.CreateServerClient(access.Server, access.AgentToken, agentId);
                 await CheckServerAsync(health, server, access.PublishToken, ct);
                 if (saved is null) store.Save(code);
-                if (access.ExpiresAt is { } expiry) Console.WriteLine($"Code valable jusqu'à {expiry.ToLocalTime():HH':'mm}");
+                if (access.ExpiresAt is { } expiry)
+                    ConsoleStyle.WriteLine($"Code valable jusqu'à {expiry.ToLocalTime():HH':'mm}", ConsoleColor.DarkYellow);
                 return access;
             }
             catch (GuestExpiredException expired) { ForgetExpiredCode(saved is null ? null : store, expired); }
-            catch (AgentException error) { Console.WriteLine(error.Message); }
+            catch (AgentException error) { ConsoleStyle.WriteLine(error.Message, ConsoleColor.Red); }
             catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
             {
-                Console.WriteLine("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.");
+                ConsoleStyle.WriteLine("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.", ConsoleColor.Red);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {

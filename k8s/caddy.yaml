@@ -26,7 +26,7 @@ data:
             rewrite * /player.html
             reverse_proxy api.lol.svc.cluster.local:80
         }
-        @assets path /player.js /style.css /icon-192.png /icon-512.png /manifest.webmanifest
+        @assets path /player.js /style.css /icon-192.png /icon-512.png /manifest.webmanifest /fonts/* /icon.svg
         handle @assets {
             reverse_proxy api.lol.svc.cluster.local:80
         }

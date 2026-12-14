@@ -86,12 +86,20 @@ async function refresh() {
   const {sessions, activeSessions, maxActiveSessions} = await api("sessions?withCapacity=true");
   const capacity = document.getElementById("capacity");
   const count = `${activeSessions} / ${maxActiveSessions} observations en cours`;
-  if (capacity.textContent !== count) capacity.textContent = count;
+  if (capacity.textContent !== count) {
+    capacity.textContent = count;
+    const gauge = document.querySelector(".capacity meter");
+    gauge.max = maxActiveSessions;
+    gauge.value = activeSessions;
+  }
   document.getElementById("empty").hidden = sessions.length > 0;
   const container = document.getElementById("sessions"); container.replaceChildren();
   for (const session of sessions) {
     const article = document.createElement("article"); article.className = "session";
-    const info = document.createElement("div"); info.append(text("h3", session.player), text("p", states[session.state] || "État inconnu", "state"));
+    const info = document.createElement("div");
+    const state = text("p", states[session.state] || "État inconnu", "state");
+    state.dataset.state = session.state;
+    info.append(text("h3", session.player), state);
     info.append(text("p", (session.isTest ? "Fenêtre de test" : "Partie " + session.gameId) + " · " + new Date(session.createdAtUtc).toLocaleString("fr-FR"), "help"));
     if (session.message) info.append(text("p", session.message, session.state === "Failed" ? "error" : "help"));
     const actions = document.createElement("div"); actions.className = "session-actions";

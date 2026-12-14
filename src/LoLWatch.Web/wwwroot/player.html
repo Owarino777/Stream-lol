@@ -1,17 +1,33 @@
-<!doctype html><html lang="fr"><head>
+<!doctype html>
+<html lang="fr">
+<head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#142d45"><meta name="description" content="Lecteur mobile WebRTC LoL Watch.">
-  <title>LoL Watch — Lecteur mobile</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"><script src="/player.js" defer></script>
-</head><body><header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/">Observations</a></nav></header>
-<main><h1>Ta partie, sur mobile</h1><p class="intro">La vidéo démarre sans son. Appuie sur « Activer le son » pour écouter la partie.</p>
-<section><form id="connect-form"><label for="stream-url">Adresse de lecture MediaMTX</label><div class="form-row"><input id="stream-url" type="url" required placeholder="https://video.example.com/session-…" aria-describedby="address-help"><button>Se connecter</button></div><p id="address-help" class="help">Utilise le lien « Ouvrir la vidéo » de ta session.</p></form>
-<p id="player-status" role="status" aria-live="polite"></p>
-<video id="video" class="player-frame" aria-label="Vidéo de la partie observée" controls playsinline muted autoplay hidden></video>
-<iframe id="relay" class="player-frame" title="Vidéo de la partie observée" allow="autoplay; fullscreen; picture-in-picture" referrerpolicy="no-referrer" hidden></iframe>
-<div class="session-actions">
-  <button type="button" id="sound" hidden>Activer le son</button>
-  <button type="button" id="disconnect" class="secondary" hidden>Se déconnecter du flux</button>
-  <a id="direct" hidden>Ouvrir le lecteur MediaMTX</a>
-</div></section>
-<p id="installation" class="help">Pour installer ce lecteur, utilise « Installer l’application » dans ton navigateur Android ou « Sur l’écran d’accueil » dans le menu Partager de Safari. L’installation nécessite HTTPS, ou localhost sur le PC.</p>
-</main></body></html>
+  <meta name="theme-color" content="#010a13"><meta name="description" content="Lecteur mobile WebRTC LoL Watch.">
+  <title>LoL Watch — Lecteur mobile</title>
+  <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
+  <script src="/player.js" defer></script>
+</head>
+<body>
+  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/">Observations</a></nav></header>
+  <main class="player">
+    <h1>Ta partie, sur mobile</h1>
+    <p class="intro">La vidéo démarre sans son. Appuie sur « Activer le son » pour écouter la partie.</p>
+    <section>
+      <form id="connect-form">
+        <label for="stream-url">Adresse de lecture MediaMTX</label>
+        <div class="form-row"><input id="stream-url" type="url" required placeholder="https://video.example.com/session-…" aria-describedby="address-help"><button>Se connecter</button></div>
+        <p id="address-help" class="help">Utilise le lien « Ouvrir la vidéo » de ta session.</p>
+      </form>
+      <video id="video" class="player-frame" aria-label="Vidéo de la partie observée" controls playsinline muted autoplay hidden></video>
+      <iframe id="relay" class="player-frame" title="Vidéo de la partie observée" allow="autoplay; fullscreen; picture-in-picture" referrerpolicy="no-referrer" hidden></iframe>
+      <p id="player-status" role="status" aria-live="polite"></p>
+      <div class="session-actions">
+        <button type="button" id="sound" hidden>Activer le son</button>
+        <button type="button" id="disconnect" class="secondary" hidden>Se déconnecter du flux</button>
+        <a id="direct" hidden>Ouvrir le lecteur MediaMTX</a>
+      </div>
+    </section>
+    <p id="installation" class="help">Pour installer ce lecteur, utilise « Installer l’application » dans ton navigateur Android ou « Sur l’écran d’accueil » dans le menu Partager de Safari. L’installation nécessite HTTPS, ou localhost sur le PC.</p>
+  </main>
+</body>
+</html>

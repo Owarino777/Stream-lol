@@ -1,4 +1,22 @@
-main{max-width:38rem;text-align:center;overflow-wrap:anywhere}
-section img{max-width:100%;height:auto}
-.session-actions{justify-content:center}
-.session-actions a{padding:.75rem}
+/* Page publique de l’observation */
+main { max-width: 39rem; text-align: center; padding-block: clamp(1.25rem, 3.5vh, 3rem); }
+/* Riot ID : police du texte, car le « 1 » de Cinzel se confond avec « I ». */
+h1 { font: 700 clamp(1.7rem, 5vw, 2.6rem)/1.2 Inter, system-ui, sans-serif; letter-spacing: 0; overflow-wrap: anywhere; }
+.state { margin: .65rem auto 1.4rem; }
+noscript { display: block; margin-bottom: 1rem; }
+section { padding: clamp(1rem, 4vw, 1.6rem); }
+#scan { font-size: clamp(1.1rem, 3vw, 1.35rem); }
+.session-actions { justify-content: center; gap: .75rem; margin-top: 1.4rem; }
+.session-actions .button { font-size: .95rem; }
+.help { margin: 1.2rem auto 0; text-wrap: balance; }
+
+/* Les ornements restent à l’extérieur de la zone blanche du QR. */
+.qr-frame { position: relative; width: min(100% - 1rem, 20rem); padding: .5rem; border: 1px solid var(--dark-gold); background: var(--night); margin: 1.4rem auto 0; }
+.qr-frame img { display: block; width: 100%; height: auto; padding: .65rem; background: white; color: var(--night); }
+.qr-frame::before, .qr-frame::after { content: ""; pointer-events: none; position: absolute; inset: -4px; border: 3px solid var(--gold); }
+.qr-frame::before { clip-path: polygon(0 0, 12% 0, 12% 12%, 0 12%, 0 88%, 12% 88%, 12% 100%, 0 100%); }
+.qr-frame::after { clip-path: polygon(100% 0, 88% 0, 88% 12%, 100% 12%, 100% 88%, 88% 88%, 88% 100%, 100% 100%); }
+@media (max-width: 600px) {
+  .state { margin-bottom: 1.1rem; }
+  .session-actions { margin-top: 1.2rem; }
+}

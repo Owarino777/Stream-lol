@@ -3,23 +3,43 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="Lancer une observation League of Legends et la regarder sur mobile.">
-  <meta name="theme-color" content="#142d45"><title>LoL Watch — Observations</title>
-  <link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#010a13"><title>LoL Watch — Observations</title>
+  <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
   <script src="/session-states.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/player.html">Lecteur mobile</a></nav></header>
-  <main>
+  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a class="mobile-link" href="/player.html">Lecteur mobile</a></nav></header>
+  <main class="dashboard">
     <h1 id="page-title">Regarder une partie sur mobile</h1>
     <p id="intro" class="intro">Recherche un joueur sur EUW. Chaque poste peut diffuser une partie à la fois, en parallèle des autres postes.</p>
-    <section id="login"><h2>Accès au poste de commande</h2>
+    <section id="login">
+      <svg class="crest" viewBox="0 0 240 80" aria-hidden="true" focusable="false">
+        <path fill="#091428" stroke="#c8aa6e" d="M37 24h62l21-21 21 21h62l-19 16h-31l-33 34-33-34H56z"/>
+        <path fill="#c8aa6e" d="M20 20h76l-7 7H41zm200 0h-76l7 7h48zM45 31h42l7 7H58zm150 0h-42l-7 7h36z"/>
+        <path fill="#785a28" d="M63 44h30l14 15-24-9zm114 0h-30l-14 15 24-9z"/>
+        <path fill="#010a13" stroke="#f0e6d2" stroke-width="2" d="m120 3 32 33-32 34-32-34z"/>
+        <path fill="#0ac8b9" d="m120 13 21 23-21 23-21-23z"/>
+        <path fill="#0397ab" d="m120 13 21 23-21 23 5-23z"/>
+        <path fill="#0f5063" d="m99 36 21 23 21-23-21 9z"/>
+        <path fill="#d5fff8" d="m120 13-21 23 13-6z"/>
+      </svg>
+      <h2>Accès au poste de commande</h2>
       <form id="login-form"><label for="access">Clé d’accès administrateur</label>
-        <div class="form-row"><input id="access" type="password" autocomplete="current-password" required maxlength="256"><button>Se connecter</button></div>
+        <div class="password">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c8aa6e" stroke-width="1.7" aria-hidden="true" focusable="false">
+            <path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>
+          </svg>
+          <input id="access" type="password" autocomplete="current-password" required maxlength="256">
+        </div>
+        <button>Se connecter</button>
       </form>
     </section>
     <section id="control" hidden><div class="section-heading"><h2>Nouvelle diffusion</h2><button id="logout" class="secondary">Se déconnecter</button></div>
-      <p id="capacity" role="status"></p>
+      <div class="capacity">
+        <p id="capacity" role="status"></p>
+        <meter aria-hidden="true" value="0"></meter>
+      </div>
       <form id="create-form"><label for="player">Riot ID du joueur</label>
         <p id="player-help" class="help">Pseudo et tag complets, par exemple Pseudo#EUW. Le joueur doit être en partie sur EUW.</p>
         <div class="form-row"><input id="player" placeholder="Pseudo#TAG" required maxlength="200" aria-describedby="player-help"><button id="create">Observer</button></div>

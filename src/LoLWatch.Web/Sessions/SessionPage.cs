@@ -11,8 +11,9 @@ internal static class SessionPage
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <meta name="robots" content="noindex,nofollow">
+          <meta name="theme-color" content="#010a13">
           <title>Observation de {HtmlEncoder.Default.Encode(session.Player)} — LoL Watch</title>
-          <link rel="icon" href="/icon-192.png">
+          <link rel="icon" href="/icon.svg">
           <link rel="stylesheet" href="/style.css">
           <link rel="stylesheet" href="/session.css">
           <script src="/session-states.js" defer></script>
@@ -26,10 +27,12 @@ internal static class SessionPage
             <noscript>Activez JavaScript pour suivre l’état de la diffusion.</noscript>
             <section aria-labelledby="scan">
               <h2 id="scan">Scannez avec le téléphone (4G ou Wi-Fi)</h2>
-              <img src="{session.QrUrl}" width="280" height="280" alt="QR code vers la vidéo de cette partie">
+              <div class="qr-frame">
+                <img src="{session.QrUrl}" width="280" height="280" alt="QR code vers la vidéo de cette partie">
+              </div>
               <div class="session-actions">
-                <a href="{HtmlEncoder.Default.Encode(session.ReadUrl)}">Ouvrir la vidéo</a>
-                <a href="/player.html?session={session.Id}">Lecteur mobile</a>
+                <a href="{HtmlEncoder.Default.Encode(session.ReadUrl)}" class="button">Ouvrir la vidéo</a>
+                <a href="/player.html?session={session.Id}" class="button secondary">Lecteur mobile</a>
               </div>
             </section>
             <p class="help">Toute personne disposant du lien peut regarder la partie pendant la diffusion.</p>
