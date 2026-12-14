@@ -8,13 +8,13 @@ Pour vérifier le parcours web → agent → OBS → MediaMTX sans connexion à 
 
 Les pages 7 et 8 du PDF sont implémentées : le serveur retrouve la partie, crée une session et son QR code, puis transmet à l'agent le Game ID, la clé spectateur et l'adresse WHIP. L'agent lance LoL, attend que la LCU signale un mode spectateur en cours puis configure et démarre OBS.
 
-Le serveur garde une seule observation simultanée, même si plusieurs agents sont connectés. Les lecteurs d'un même flux partagent la même caméra.
+**Plusieurs postes peuvent diffuser en parallèle.** Chaque agent peut avoir une seule observation active, de la réservation à la fin de l’arrêt (`Queued`, `Starting`, `Streaming`, `Stopping`). Chaque session a son propre lien et son QR. Les lecteurs d’un même flux partagent la même caméra.
 
 ## Mode enseignant en ligne
 
 `--prof` vérifie le poste, le lockfile, le code, `/health` et l’accès authentifié avant de préparer OBS. Le code est conservé sous `%LOCALAPPDATA%\LoLWatch-Prof\acces` avec DPAPI (compte utilisateur). Sous macOS et Linux, le fichier est lisible en clair par le compte, mode `0600` dans un dossier `0700`, respectivement `~/Library/Application Support/LoLWatch/acces` et `$XDG_CONFIG_HOME/lolwatch/acces` (`~/.config` par défaut). Le remplacer avec `--prof --nouveau-code` ou supprimer ce fichier après la séance. Les clés restent dans le processus de l’agent. OBS peut conserver la clé de publication dans son profil pendant le direct. Vérifier son effacement après toute interruption.
 
-Le parcours interactif est aussi accessible avec `--server URL --watch`. Il crée la session, ouvre `/s/{id}`, puis surveille la touche **S** pendant que l’agent continue de traiter les missions. L’agent envoie le même GUID aléatoire au format `D` dans `X-LoLWatch-Agent` sur toutes ses routes authentifiées. Cet identifiant répartit les missions entre les postes partageant la clé agent. La réservation est immédiate depuis le lanceur, et se fait au premier retrait depuis le site. Les ordres et comptes rendus suivants restent attribués à cet agent. L’administration conserve son droit d’arrêt.
+Le parcours interactif est aussi accessible avec `--server URL --watch`. Il crée la session, ouvre `/s/{id}`, puis surveille la touche **S** pendant que l’agent continue de traiter les missions. L’agent envoie le même GUID aléatoire au format `D` dans `X-LoLWatch-Agent` sur toutes ses routes authentifiées. Cet identifiant distingue les postes partageant la clé agent. Le lanceur réserve sa session dès la création. Seul l’agent titulaire reçoit les ordres d’arrêt et peut rendre compte du résultat. L’administration conserve son droit de demander l’arrêt.
 
 Sur Mac, le lockfile par défaut est `/Applications/League of Legends.app/Contents/LoL/lockfile`. L’option `--lockfile CHEMIN` est prioritaire. Pour l’arrêt Watch sous macOS ou Linux, l’agent recherche dans `ps` un processus unique du jeu lancé depuis la demande, enfant du client et portant l’argument spectateur complet. Il confirme l’état LCU et l’identité avant `SIGTERM`, attend la sortie puis la confirmation LCU. En cas de doute, quitter depuis le jeu. Riot ne distribue pas LoL pour Linux.
 
@@ -90,7 +90,9 @@ Une seule instance de ce mode peut être ouverte par compte utilisateur sur chaq
 
 ## 4. Lancer une session
 
-Depuis le poste de commande web, saisir `Pseudo#TAG` et choisir **Observer**. Le parcours est :
+Depuis l’administration, saisir `Pseudo#TAG` et choisir **Observer**. Plusieurs demandes peuvent attendre en même temps. Le premier agent libre qui réclame une mission reçoit la plus ancienne demande non attribuée. Un agent occupé garde sa réservation et ne prend aucune autre observation, même si son arrêt est déjà demandé.
+
+La liste affiche toutes les sessions actives. Pour chaque observation, suivre son état et utiliser son propre bouton **Arrêter**. L’[essai à deux postes](DEPLOIEMENT-KUBERNETES.md#essai-à-deux-postes) permet de vérifier que l’arrêt de l’une laisse l’autre en cours.
 
 ```text
 En attente → Démarrage → Diffusion → Arrêt demandé → Terminée
@@ -135,11 +137,11 @@ Les ports web sont liés à localhost par défaut. Pour le LAN, adapter explicit
 | Route | Autorisation | Rôle |
 | --- | --- | --- |
 | `GET /health` | publique | État du serveur |
-| `GET /api/admin/sessions` | Bearer administrateur | 50 dernières sessions |
-| `POST /api/admin/sessions` | Bearer administrateur | `{requestId, player}`, création idempotente |
+| `GET /api/admin/sessions` | Bearer administrateur | 50 dernières sessions et toute session active plus ancienne |
+| `POST /api/admin/sessions` | Bearer administrateur | `{requestId, player}`, mise en attente idempotente, sans attribution |
 | `POST /api/admin/sessions/{id}/stop` | Bearer administrateur | Arrêt d'une session |
 | `GET /api/agent/health` | Bearer agent + GUID | HTTP 204 sans retirer de mission |
-| `POST /api/agent/sessions` | Bearer agent + GUID | `{requestId, player}`, session réservée, refus 409 en mode test |
+| `POST /api/agent/sessions` | Bearer agent + GUID | `{requestId, player}`, réservation idempotente pour cet agent. HTTP 409 en mode test ou pour une nouvelle demande si cet agent est occupé |
 | `POST /api/agent/sessions/{id}/stop` | Bearer agent + GUID | Arrêt par l’agent attribué |
 | `POST /api/agent/claim` | Bearer agent + GUID | Une mission accessible à cet agent, ou HTTP 204 |
 | `POST /api/agent/sessions/{id}/result` | Bearer agent + GUID | Résultat idempotent `{action, success, message}` |
@@ -151,6 +153,8 @@ Les ports web sont liés à localhost par défaut. Pour le LAN, adapter explicit
 ## Limites opérationnelles
 
 Les missions de lancement et d’arrêt sont délivrées une seule fois. Les résultats peuvent être retentés. En cas de panne pendant une commande, vérifier le poste. Une session en échec n’est pas relancée automatiquement. Après redémarrage du serveur avec stockage fichier, les sessions non terminées passent en échec. Sur Kapsule, PostgreSQL conserve les sessions et leur attribution entre pods, et la clé spectateur jusqu’à la remise de la mission.
+
+Après un échec, une nouvelle session active sur le même agent empêche de demander l’arrêt de l’ancienne. Les autres agents peuvent continuer à diffuser. Si la session en échec n’a jamais été attribuée, le bouton **Arrêter** permet de la clôturer sans envoyer de commande.
 
 Les clés spectateur restent en mémoire. Le fichier de sessions ne contient que les identifiants, Riot ID, adresses et états. L'historique ancien est purgé à la création de nouvelles sessions après 24 heures ; sauvegarder le volume `sessions` si l'historique doit être conservé. Ce stockage local et son verrou conviennent à une seule instance web, pas à plusieurs réplicas Kubernetes.
 

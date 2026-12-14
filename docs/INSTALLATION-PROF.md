@@ -2,6 +2,8 @@
 
 Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confidentiel. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
 
+**Plusieurs personnes peuvent observer en même temps**, chacune sur son poste avec son lanceur et son QR. Sur un même poste, arrêtez l’observation avec **S** et attendez sa fin avant d’en lancer une autre.
+
 ## Avant la première partie
 
 - Utilisez **macOS 13 ou plus récent** (Apple Silicon ou Intel) ou **Windows 10/11 x64**. Sous Windows, le lanceur s’arrête si Smart App Control est actif. Sous Linux, le lanceur vérifie les prérequis jusqu’à LoL, que Riot ne propose pas sur ce système.
@@ -15,6 +17,8 @@ Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confi
 3. Saisissez le Riot ID **`Pseudo#TAG`** et validez. Gardez la fenêtre du lanceur ouverte. OBS sélectionne le profil et la collection `LoL Watch` et le navigateur affiche le QR.
 4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR avec l’iPhone en 4G. Dans Safari, touchez **Activer le son**. Toute personne disposant du lien peut voir la partie.
 5. Pour arrêter, appuyez sur **S** dans le lanceur et attendez **Observation terminée**. Saisissez un autre Riot ID ou appuyez sur Entrée pour quitter. Fermer Safari ne coupe pas la diffusion.
+
+**Essai à deux postes.** Lancez une observation sur le premier poste, puis une autre sur le second sans fermer la première. Scannez chaque QR et vérifiez les deux vidéos. Arrêtez la première avec **S** et vérifiez que la seconde continue avant de l’arrêter à son tour.
 
 ## Dépannage
 

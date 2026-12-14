@@ -2,6 +2,8 @@
 
 LoL Watch recherche la partie active d’un ami EUW, l’ouvre en spectateur sur macOS ou Windows et diffuse l’image et le son vers un téléphone.
 
+**Une observation par poste, plusieurs postes en parallèle.** Chaque lanceur réserve sa propre session. L’administration peut en préparer plusieurs et les agents libres les prennent dans l’ordre des demandes. L’arrêt d’une observation laisse les autres diffusions en cours.
+
 **État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. Le parcours avec un ami a fonctionné ensuite en local sous Windows. **Le nouveau lanceur et la lecture sur iPhone via Kapsule restent à valider en séance.**
 
 Sur Kapsule, le second plan Terraform a donné `No changes`. Les 6 ressources ont été détruites et `state list` était vide. Les ressources de la VM et de la variante Serverless ont aussi été supprimées.
@@ -177,7 +179,7 @@ Avec un SDK installé globalement, remplacer `.\.tools\dotnet\dotnet.exe` par `d
 
 Les tests vérifient notamment les entrées invalides, l'encodage des identifiants, les erreurs Riot sans fuite de clé, l'absence de clé spectateur, les états occupés de LoL et l'arrêt exclusivement spectateur. Les contrôles d'appartenance couvrent mauvais jeu, mauvaise clé, processus ancien ou ambigu et redémarrage du client.
 
-Avant le lanceur en ligne, les 154 tests .NET du 14 décembre ont réussi avec `LOLWATCH_TEST_POSTGRES`. Les nouveaux tests du lanceur et d’attribution restent à exécuter. Sans cette variable, les [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`. Pour la simulation hors ligne du lecteur, lancer `node --test tests/player.test.cjs`.
+Avant le lanceur en ligne, les 154 tests .NET du 14 décembre ont réussi avec `LOLWATCH_TEST_POSTGRES`. Les nouveaux tests du lanceur, de l’attribution et des observations simultanées restent à exécuter. Sans cette variable, les [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`. Pour la simulation hors ligne du lecteur, lancer `node --test tests/player.test.cjs`.
 
 ### Vérifications du parcours réel
 
@@ -187,7 +189,8 @@ Avant le lanceur en ligne, les 154 tests .NET du 14 décembre ont réussi avec `
 | Diagnostic, LoL ouvert et connecté | État du client affiché |
 | Recherche d'un joueur en partie EUW accessible | Identifiant de partie affiché, secrets masqués |
 | Observation depuis l'accueil | Demande acceptée puis jeu visible |
-| Nouvelle demande pendant une partie/observation | Refus sans nouveau lancement |
+| Nouvelle demande sur le même poste pendant une partie ou une observation | Refus sans nouveau lancement |
+| [Essai à deux postes](docs/DEPLOIEMENT-KUBERNETES.md#essai-à-deux-postes) à réaliser en séance | Deux QR distincts, deux flux en parallèle, arrêt de l’un sans interrompre l’autre |
 | Arrêt de l'observation | Demande acceptée puis fermeture du mode spectateur |
 | Arrêt hors mode spectateur | Aucune commande d'arrêt envoyée |
 

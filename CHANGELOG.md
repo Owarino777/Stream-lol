@@ -2,6 +2,12 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Observations simultanées sur plusieurs postes
+
+- La limite d’une observation active s’applique désormais à chaque agent. Le lanceur réserve sa propre session. Après un échec, seule une nouvelle observation sur le même agent bloque l’arrêt de l’ancienne.
+- L’administration affiche toutes les sessions actives et accepte plusieurs demandes en attente. Les agents libres les prennent de la plus ancienne à la plus récente. Chaque ordre d’arrêt reste réservé à l’agent titulaire.
+- Ajout de scénarios de test pour le fichier JSON, PostgreSQL et l’API, ainsi que d’un [essai à deux postes](docs/DEPLOIEMENT-KUBERNETES.md#essai-à-deux-postes) à réaliser en séance.
+
 ## 2026-12-14 — Séance Kapsule et agent du poste de TP
 
 ### [Séance de 13 h 55 à 15 h 55](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026) · Pages 19 à 27

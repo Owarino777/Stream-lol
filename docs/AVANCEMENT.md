@@ -91,11 +91,11 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 | Élément du schéma | Situation au 14 décembre |
 | --- | --- |
 | API et interface de commande | LoLWatch.Web assure la recherche Riot, la gestion des sessions et la transmission des missions. |
-| Agent Windows et parc de postes | LoLWatch.Agent lance l'observation et pilote OBS sur un seul poste. Aucun registre de disponibilité ni mécanisme d'affectation à plusieurs PC. |
+| Agents et parc de postes | Plusieurs postes peuvent diffuser en parallèle, avec une seule observation active par agent. Le lanceur réserve sa session dès la création. Le premier agent libre qui réclame une mission reçoit la plus ancienne demande de l’administration encore en attente. Seul l’agent titulaire reçoit l’ordre d’arrêt. |
 | Sessions sur VM | Sans `DATABASE_URL`, un [fichier JSON](../src/LoLWatch.Web/Sessions/FileSessionBackend.cs) suffit pour une seule instance web. La clé spectateur reste en mémoire. |
 | PostgreSQL managé | Avec `DATABASE_URL`, plusieurs pods partagent les sessions dans [PostgreSQL](../src/LoLWatch.Web/Sessions/PostgresSessionBackend.cs). Une transaction et un verrou consultatif empêchent la double remise d'une mission. Le [gestionnaire de sessions](../src/LoLWatch.Web/Sessions/SessionStore.cs) efface la clé spectateur dès la remise à l'agent. |
 | Kubernetes et pods | Cluster Kapsule testé puis supprimé. Les pods de l'API, de MediaMTX et de Caddy ont fonctionné sur un worker. |
-| Plusieurs relais et répartition | L'API choisit le relais prêt le moins occupé. Avec un seul poste disponible, les relais sont normalement à égalité lors d'une nouvelle réservation. La première adresse par ordre alphabétique l'emporte. |
+| Plusieurs relais et répartition | L’API choisit le relais prêt qui compte le moins de sessions actives. En cas d’égalité, la première adresse par ordre alphabétique l’emporte. |
 | Mise à l'échelle | HPA CPU de l'API testé avec Metrics Server le 14 décembre. Le HPA vidéo via Prometheus Adapter et l'ajout de workers pour les pods en attente restent à tester sur Kapsule. |
 | Supervision | Ancien tableau de bord Grafana affiché en local le 14 décembre. La [nouvelle supervision](DEPLOIEMENT-KUBERNETES.md#supervision-et-débit-des-relais) dans `obs` reste à déployer. Seule l'action `metrics` est anonyme sur le port interne 9998. |
 | Favoris et commandes caméra | Non implémentés. La caméra se règle dans le jeu. |
@@ -106,7 +106,7 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 | Contrôle | Résultat et limites |
 | --- | --- |
 | Tests .NET | **154 tests** réussis le 14 décembre avec une base PostgreSQL de test jetable, dont 6 [tests PostgreSQL](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) et 24 [tests de découverte des relais](../tests/LoLWatch.Agent.Tests/RelayTests.cs) et de [parcours web](../tests/LoLWatch.Agent.Tests/WebTests.cs) sur une API Kubernetes simulée. Les nouveaux tests échouaient sur le code précédent. Formatage vérifié. |
-| Sessions partagées | Les tests vérifient qu'une seule mission est remise quand plusieurs pods la demandent en même temps. Ils couvrent aussi l'effacement de la clé spectateur, la remise unique de l'ordre d'arrêt et le maintien de la session au redémarrage. |
+| Sessions partagées | Les tests vérifient qu'une même mission est remise une seule fois quand plusieurs pods la demandent en même temps. Ils couvrent aussi l'effacement de la clé spectateur, la remise unique de l'ordre d'arrêt et le maintien de la session au redémarrage. Les nouveaux scénarios à plusieurs agents restent à exécuter avec le fichier JSON et PostgreSQL. |
 | Terraform avec fournisseur simulé | 6 tests pour la [VM](../infra/scaleway/tests/security.tftest.hcl), 8 pour [Serverless](../infra/scaleway-serverless/tests/serverless.tftest.hcl). Pour [Kapsule](../infra-kapsule/tests/kapsule.tftest.hcl), formatage vérifié, `validate` réussi et 6 tests sur 6 réussis avec Terraform 1.17.1. Le nouveau test du pool échoue sur l'ancien `main.tf`. |
 | Contrôles statiques et simulations | 17 objets et deux fichiers de valeurs décodés, six panneaux JSON vérifiés, scripts analysés et scénarios PowerShell simulés. |
 | [Contrôles Docker du 14 décembre](DEPLOIEMENT-KUBERNETES.md#contrôles-hors-cluster-du-14-décembre) | Helm a rendu 46 objets pour `mon` et 11 pour `adapt`, sans PVC. Sur 57 ressources, kubeconform en a validé 56 et ignoré 1 faute de schéma. Aucune invalide. Les 17 ressources de `k8s/*.yaml` sont valides. MediaMTX 1.21.3 expose `paths_outbound_bytes` sur `/metrics`. |
@@ -119,7 +119,7 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 
 1. **Spectateur LoL.** Avec la compilation du 14 décembre, vérifier la lecture de la clé dans la présence d'un ami et l'affichage de la carte.
 2. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster avec l'image web mise à jour et les rôles nécessaires.
-3. **Page 24.** Refaire la [lecture sur téléphone](DEPLOIEMENT-KUBERNETES.md#validation-obs-et-téléphone-page-24) avec le relais découvert par l'API. Vérifier aussi le choix du relais après l'arrivée du deuxième worker.
+3. **Page 24.** Refaire la [lecture sur téléphone](DEPLOIEMENT-KUBERNETES.md#validation-obs-et-téléphone-page-24), puis réaliser l’[essai à deux postes](DEPLOIEMENT-KUBERNETES.md#essai-à-deux-postes). Vérifier que les deux flux restent lisibles en parallèle et que l’arrêt de l’un laisse l’autre en cours. Contrôler la répartition des sessions après l’arrivée du deuxième worker.
 4. **Pages 28 à 39.** Installer `mon` et `adapt` dans `obs`. Vérifier les cibles, le tableau de bord, le débit et l'adaptateur. Activer le HPA vidéo, produire du trafic OBS avec plusieurs lecteurs et dater l'arrivée du deuxième worker.
 5. **Page 40.** Exporter le tableau de bord et la chronologie, vérifier le second plan, retirer les HPA et la supervision, supprimer les namespaces, relire le plan de destruction, appliquer et contrôler l'état vide.
 6. **Fin du module.** Révoquer la clé API Scaleway.
