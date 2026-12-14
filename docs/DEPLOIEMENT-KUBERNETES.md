@@ -86,8 +86,10 @@ En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (
 - La clé spectateur n'est conservée que jusqu'à la remise de la mission à l'agent, puis effacée.
 - La colonne nullable `agent_id` est ajoutée au démarrage sans supprimer les sessions. Chaque lanceur réserve sa session dès la création. **Plusieurs postes peuvent diffuser en parallèle, avec une seule observation active par agent**, de la mise en attente à la confirmation de l’arrêt.
 - L’administration peut mettre plusieurs sessions en attente. Le premier agent libre qui réclame une mission reçoit la plus ancienne session non attribuée. Un agent occupé continue de recevoir les ordres d’arrêt de ses propres sessions.
+- Le plafond commun aux pods vaut **6 observations par défaut**. `configure-k8s.ps1 -MaxSessions 6` renseigne `MAX_ACTIVE_SESSIONS` dans `lol-config` (entier de 1 à 50). Les états `Queued`, `Starting`, `Streaming` et `Stopping` occupent chacun une place. La vérification sous verrou précède la recherche Riot et se répète à l’écriture. Un rejeu du même `requestId` retrouve sa session. À capacité atteinte, une nouvelle demande reçoit HTTP 409, y compris en mode test.
+- Le plafond ne bloque jamais l’arrêt d’une observation active. Relancer un arrêt sur un ancien échec attribué à un agent le remet en `Stopping` et nécessite donc une place libre. Si cette opération est refusée, vérifier immédiatement OBS et le jeu sur le poste concerné.
 - Un pod qui redémarre garde les sessions actives (les autres pods les servent toujours).
-- Le mot de passe PostgreSQL est une **variable éphémère** (`password_wo`) : saisi masqué, jamais écrit dans le state ni dans le plan. Il faut donc le retaper à l'`apply`.
+- Le mot de passe PostgreSQL est une **variable éphémère** transmise à `password_wo`. Le plan et le state ne le conservent pas. Les commandes manuelles le redemandent à l’`apply`. Le lanceur réutilise la saisie en mémoire.
 
 ## Un relais par worker (page 24)
 
@@ -119,6 +121,34 @@ Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Aucu
 - La sonde TCP 8889 indique que MediaMTX écoute. Sur chaque nouveau worker, vérifier le certificat, le routage local par Cilium et le passage du média en 8189. Si aucun relais n'est prêt, la création renvoie HTTP 409 avec « Aucun relais vidéo prêt » sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Les missions enregistrées et la commande d'arrêt restent accessibles. Une session en cours ne migre pas automatiquement.
 
 ## Procédure
+
+### Séance en une commande
+
+Sur Windows, utiliser une copie Git du projet avec Docker Desktop en mode Linux et les droits du TP sur Kapsule, le VPC, PostgreSQL, le registre et le pare-feu. Remplir `infra-kapsule/terraform.tfvars` à partir de [l’exemple](../infra-kapsule/terraform.tfvars.example), sans clé. Vérifier le projet, l’équipe, la région et le state local avant de commencer. Garder ce dossier sur le même poste jusqu’à la suppression.
+
+**Démarrage.** Double-cliquer sur [demarrer-seance.cmd](../demarrer-seance.cmd) ou exécuter `.\demarrer-seance.cmd` à la racine. Prévoir environ 20 minutes. Le budget indicatif du TP est de 0,05 €/h, jusqu’à 0,10 €/h avec trois workers. **L’expiration du code ne supprime aucune ressource.**
+
+1. Saisir une fois les deux clés Scaleway, le mot de passe PostgreSQL (16 à 128 caractères avec majuscule, minuscule, chiffre et `-` ou `_`), la clé Riot et le mot de passe Grafana (16 caractères minimum). Garder les identifiants Scaleway et le mot de passe PostgreSQL pour la suppression. Répondre **O** pour générer les trois jetons applicatifs ou **N** pour saisir `ADMIN_TOKEN`, `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` différents.
+2. Relire le plan affiché. Sur un état initial vide, attendre six créations pour la bonne équipe et aucune suppression. À « Créer ces ressources ? (O/N) », seul **O** applique `creation.tfplan`. **N** arrête le lancement avant la création.
+3. Le script extrait le kubeconfig du state local, attend les workers prêts et publie l’image `lol-watch-web:sAAAAMMJJ-<sha court>` du répertoire de travail. Le tag identifie le commit courant, y compris si des modifications locales restent à intégrer. La connexion au registre passe par un [gestionnaire d’identifiants Docker](https://docs.docker.com/reference/cli/docker/login/#credential-helper-protocol) dédié. Il ignore la demande de stockage et fournit la clé au seul registre de cette séance pendant le push.
+4. Le script active le HPA de l’API sans route de charge, attend les déploiements, installe la supervision, active le HPA vidéo, puis vérifie `/health` en HTTPS. Après renouvellement de l’accès invité et déploiement de l’API, transmettre **le code invité** en privé dans les 120 secondes. Si les jetons ont été générés, appuyer ensuite sur Entrée pour copier **le jeton administrateur** et le coller sur le site. Ne jamais le transmettre au groupe. Chaque copie est exclue de l’historique et de la synchronisation Windows et s’efface après 120 secondes si elle est encore en place.
+5. Ouvrir le site affiché. Dans deux terminaux distincts, lancer `.\scripts\grafana.ps1` et `.\scripts\prometheus.ps1`. Vérifier [Grafana](http://localhost:3000) avec le compte `admin`, [les cibles Prometheus](http://127.0.0.1:9090/targets) et le compteur de l’administration. Suivre ensuite les essais du cours ci-dessous.
+
+**Fin de séance.** Arrêter les observations avec **S**, fermer les redirections et lancer [terminer-seance.cmd](../terminer-seance.cmd) ou `.\terminer-seance.cmd`. Le faire aussi après une création interrompue, même si le site ne répond pas. Les deux clés Scaleway et le mot de passe PostgreSQL sont demandés une fois.
+
+Le lanceur retire la supervision **avant** le plan de suppression si le cluster du state répond. Si le cluster manque ou ne répond plus, il poursuit avec Terraform. Relire `suppression.tfplan` puis répondre à « Supprimer ces ressources ? (O/N) ». **N** conserve les ressources Terraform et leur facturation éventuelle. La supervision peut déjà être retirée. **O** applique le plan. Attendre « State Terraform vide » et « Séance terminée ». Le nettoyage retire le kubeconfig, les deux plans de la séance et `terraform.tfstate.backup`, puis déconnecte le registre. Il conserve le state courant. En cas d’alerte, garder tous les fichiers, vérifier l’inventaire et relancer la suppression. Si la supervision n’a pas pu être retirée, contrôler aussi les volumes Helm locaux.
+
+**Répétition hors ligne.** Les commandes suivantes emploient des données factices et vérifient les arguments sans écrire le kubeconfig, les plans ou le presse-papiers. Ajouter `-ReponseSimulation N` pour contrôler un refus.
+
+```powershell
+.\scripts\demarrer-seance.ps1 -Simulation
+.\scripts\terminer-seance.ps1 -Simulation
+.\scripts\terminer-seance.ps1 -Simulation -ClusterAbsentSimulation
+```
+
+Pour simuler une saisie manuelle des trois jetons, ajouter `-GenerationSimulation N` au démarrage. Deux scénarios doivent sortir en erreur avec le code 1. Au démarrage, `-Simulation -EchecApplySimulation` doit rappeler de supprimer les ressources. À la fin, `-Simulation -StateNonVideSimulation` doit afficher une alerte rouge et conserver les fichiers locaux.
+
+Les étapes manuelles des pages 19 à 40 restent disponibles ci-dessous pour le cours. Après un démarrage automatique, passer directement aux contrôles de la séance. Relancer la configuration redémarre les relais.
 
 ### Page 28 · Créer l'infrastructure et déployer l'application · 10 à 20 min
 
@@ -159,9 +189,13 @@ Après `configure-k8s.ps1` et les trois contrôles de déploiement, vérifier `h
 .\scripts\access-code.ps1
 ```
 
-Depuis Windows, envoyer le contenu du presse-papiers à l’enseignant par un canal privé avec le [guide de démarrage](INSTALLATION-PROF.md). Le script lit dans `lol` le domaine de `lol-config` et les deux clés de `lol-secrets`. Le code `LOLWATCH1-` contient une origine HTTPS et les droits d’agent et de publication. Il ne contient ni clé Riot ni jeton administrateur. Le Base64Url est réversible. Ne pas copier le code dans une commande, un rapport ou une capture.
+Depuis Windows, envoyer le contenu du presse-papiers à l’enseignant par un canal privé avec le [guide de démarrage](INSTALLATION-PROF.md). Le script lit le domaine dans `lol-config` et uniquement la clé de publication dans `lol-secrets`. Il crée une nouvelle clé invitée aléatoire de 32 caractères, applique `lol-guest` par l’entrée standard de kubectl, redémarre uniquement `deployment/api` et attend la fin du déploiement. **Chaque renouvellement révoque le code précédent pour tout le groupe.** En cas de déploiement interrompu, vérifier les pods et relancer le script.
 
-La copie est exclue de l’historique et de la synchronisation Windows. Elle est effacée après 120 secondes si elle est toujours présente. Le code reste utilisable pendant la séance. Renouveler les clés à chaque cluster, et transmettre un nouveau code en cas de changement d’adresse ou de clés. Arrêter la session avec **S** avant de quitter le lanceur, de redéployer ou de détruire le cluster. Un agent redémarré reçoit un autre identifiant et ne peut pas reprendre une observation en cours.
+Le code `LOLWATCH2-` contient `server`, `agentToken` invité, `publishToken` et `expiresAt`. L’encodage Base64Url est réversible. Ne jamais le placer dans une commande, un rapport ou une capture. La copie protégée s’efface au bout de 120 secondes. Le lanceur lit encore les anciens codes `LOLWATCH1-`. **Renouveler les jetons avant de réutiliser un environnement dont l’ancien code a été partagé**, car la clé personnelle `AGENT_TOKEN` reste permanente.
+
+La durée est de **4 h** à partir de la génération. `-Heures` accepte 1 à 12. L’API vérifie en UTC la paire facultative `GUEST_AGENT_TOKEN` et `GUEST_AGENT_EXPIRES_AT` du Secret. Sans cette paire, aucun accès invité. Dès l’échéance, le serveur refuse les nouvelles observations avec HTTP 401 et `guest_expired`. Une diffusion continue. Pendant 30 minutes, le lanceur titulaire peut encore demander et confirmer l’arrêt. Si une demande est encore en file, aucun démarrage ne sera envoyé avec le code expiré. Libérer sa place avec **S**. Garder le même lanceur ouvert et arrêter avant de changer de code, de redéployer ou de détruire le cluster.
+
+La clé de publication reste commune. Pour `session-…`, MediaMTX exige également une session en démarrage, diffusion ou arrêt sur ce chemin. Le chemin spécial `test`, utilisé lors de la vérification initiale du lanceur, accepte la clé de publication seule. Renouveler cette clé si le code a été divulgué.
 
 ### Validation OBS et téléphone (page 24)
 

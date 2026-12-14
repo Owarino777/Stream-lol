@@ -2,6 +2,13 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Plafond du site, code invité et séance Kapsule
+
+- L’administration affiche le nombre d’observations en cours sur le plafond commun aux agents, à l’administration et aux tests. La limite vaut six par défaut et se règle entre 1 et 50. Une demande supplémentaire reçoit HTTP 409. Un rejeu conserve sa session.
+- Le code `LOLWATCH2-` utilise une clé invitée renouvelable, distincte de la clé personnelle. Le serveur contrôle les quatre heures de validité et laisse au titulaire 30 minutes pour arrêter sa diffusion. Le lanceur conserve la lecture des codes v1 et redemande le code à l’expiration.
+- Sous Windows, [demarrer-seance.cmd et terminer-seance.cmd](docs/DEPLOIEMENT-KUBERNETES.md#séance-en-une-commande) orchestrent les plans avec confirmation, la publication de l’image, les déploiements, la supervision et la suppression. Les deux parcours ont un mode `-Simulation`. La procédure manuelle du cours reste disponible.
+- Ajout de scénarios xUnit pour le stockage fichier, PostgreSQL, les routes HTTP et le renouvellement côté agent. La validation du parcours complet sur Kapsule reste à réaliser en séance.
+
 ## 2026-12-14 — Observations simultanées sur plusieurs postes
 
 - La limite d’une observation active s’applique désormais à chaque agent. Le lanceur réserve sa propre session. Après un échec, seule une nouvelle observation sur le même agent bloque l’arrêt de l’ancienne.

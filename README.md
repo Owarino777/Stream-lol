@@ -2,7 +2,7 @@
 
 LoL Watch recherche la partie active d’un ami EUW, l’ouvre en spectateur sur macOS ou Windows et diffuse l’image et le son vers un téléphone.
 
-**Une observation par poste, plusieurs postes en parallèle.** Chaque lanceur réserve sa propre session. L’administration peut en préparer plusieurs et les agents libres les prennent dans l’ordre des demandes. L’arrêt d’une observation laisse les autres diffusions en cours.
+**Une observation par poste, six en parallèle par défaut sur le site.** Chaque lanceur réserve sa session. L’administration affiche le nombre de places occupées. Les demandes en attente et les arrêts non confirmés comptent dans le plafond. `MAX_ACTIVE_SESSIONS` accepte un entier de 1 à 50 dans Compose ou via `configure-k8s.ps1 -MaxSessions 6` sur Kapsule.
 
 **État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. Le parcours avec un ami a fonctionné ensuite en local sous Windows. **Le nouveau lanceur et la lecture sur iPhone via Kapsule restent à valider en séance.**
 
@@ -39,7 +39,9 @@ Sur Kapsule, `-WithVideoAutoscaling` confie le nombre de relais au HPA vidéo ap
 
 ## Démarrer
 
-**[Tester le projet](docs/INSTALLATION-PROF.md)** — Pendant la séance, double-cliquez sur `lol-watch.cmd` sous Windows ou `lol-watch.command` sur Mac. Collez le code reçu, saisissez le Riot ID d’un ami et scannez le QR. **S** arrête l’observation. Sous Linux, `./lol-watch.sh` s’arrête au contrôle de LoL.
+**[Organiser une séance Scaleway](docs/DEPLOIEMENT-KUBERNETES.md#séance-en-une-commande)** — Sous Windows, préparer Docker Desktop et `infra-kapsule/terraform.tfvars`, puis lancer `.\demarrer-seance.cmd`. Compter environ 20 minutes. Relire le plan et confirmer par **O**. Transmettre uniquement le code invité. Pour supprimer les ressources facturées, lancer **`.\terminer-seance.cmd`**, confirmer le plan de suppression et vérifier que le state est vide. En cas de démarrage partiel, utiliser la même commande de fin. Les deux lanceurs acceptent `-Simulation` pour une répétition hors ligne.
+
+**[Tester le projet](docs/INSTALLATION-PROF.md)** — Pendant la séance, double-cliquez sur `lol-watch.cmd` sous Windows ou `lol-watch.command` sur Mac. Collez le code invité valable **4 h**, saisissez le Riot ID d’un ami et scannez le QR. **S** arrête l’observation. Après expiration, la diffusion continue et le même lanceur conserve le droit d’arrêt pendant 30 minutes. Sous Linux, `./lol-watch.sh` s’arrête au contrôle de LoL.
 
 Le lanceur propose l’installation locale du SDK **.NET 10.0.403** de `global.json`. Le dossier `.tools/dotnet` est exclu de Git. [Essai local sous Windows avec Docker et Wi-Fi](docs/TEST-LOCAL.md).
 

@@ -1,8 +1,10 @@
 # Regarder la partie d’un ami sur iPhone
 
-Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confidentiel. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
+Le site fonctionne **uniquement pendant la séance**. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
 
-**Plusieurs personnes peuvent observer en même temps**, chacune sur son poste avec son lanceur et son QR. Sur un même poste, arrêtez l’observation avec **S** et attendez sa fin avant d’en lancer une autre.
+Le **code invité est valable 4 heures par défaut** à partir de sa création par l’organisateur. Gardez-le confidentiel. Collez-le uniquement dans la saisie masquée du lanceur et ne le montrez jamais dans une capture d’écran. Si l’organisateur génère un nouveau code, le précédent cesse de fonctionner pour tout le groupe.
+
+Le site accepte **6 observations simultanées par défaut**, à raison d’une par poste. Chaque personne utilise son lanceur et son propre QR.
 
 ## Avant la première partie
 
@@ -13,15 +15,19 @@ Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confi
 ## À chaque séance
 
 1. Extrayez tout le projet. Double-cliquez sur **`lol-watch.command`** sur Mac ou **`lol-watch.cmd`** sur Windows. Si le SDK .NET manque, tapez **O** pour l’installer dans ce dossier.
-2. À la première demande, collez le code reçu et appuyez sur Entrée. La saisie est invisible. Le code est conservé pour votre compte. Il change à chaque séance.
+2. À la première demande, collez le code reçu et appuyez sur Entrée. Le lanceur le conserve pour votre compte et affiche « Code valable jusqu'à HH:MM » à l’heure locale de votre ordinateur.
 3. Saisissez le Riot ID **`Pseudo#TAG`** et validez. Gardez la fenêtre du lanceur ouverte. OBS sélectionne le profil et la collection `LoL Watch` et le navigateur affiche le QR.
 4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR avec l’iPhone en 4G. Dans Safari, touchez **Activer le son**. Toute personne disposant du lien peut voir la partie.
 5. Pour arrêter, appuyez sur **S** dans le lanceur et attendez **Observation terminée**. Saisissez un autre Riot ID ou appuyez sur Entrée pour quitter. Fermer Safari ne coupe pas la diffusion.
+
+**Si le code expire pendant la partie**, la diffusion continue. Gardez le même lanceur ouvert et appuyez sur **S** dans les **30 minutes** qui suivent l’expiration pour arrêter l’observation ou annuler une demande encore en attente. Passé ce délai, si la diffusion continue, arrêtez-la dans OBS et quittez le mode spectateur dans LoL. Pour démarrer une autre observation, il faut un nouveau code, même si le site reste accessible.
 
 **Essai à deux postes.** Lancez une observation sur le premier poste, puis une autre sur le second sans fermer la première. Scannez chaque QR et vérifiez les deux vidéos. Arrêtez la première avec **S** et vérifiez que la seconde continue avant de l’arrêter à son tour.
 
 ## Dépannage
 
+- **« Code d'accès expiré. Demande un nouveau code à l'organisateur. »** Le serveur vérifie l’heure d’expiration. Le lanceur efface le code expiré enregistré et vous invite à coller le nouveau. Si le lanceur signale une autre séance, vérifiez OBS et le jeu avant de le rouvrir.
+- **« Capacité atteinte : 6 observations en cours. Réessaie dans quelques minutes. »** Le nombre affiché dépend de la séance. Attendez qu’une place se libère, puis saisissez à nouveau le Riot ID. Vous pouvez garder le même code tant qu’il est valide.
 - **Mac et ZIP** — Si Gatekeeper bloque le lanceur, vérifiez sa provenance, puis clic droit → Ouvrir. Si nécessaire, dans Terminal depuis le dossier extrait, lancez `bash lol-watch.command`.
 - **SDK ou Windows** — [Installation manuelle du SDK](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) (`.pkg` sur Mac). Si Smart App Control bloque, utilisez un poste autorisé.
 - **Code refusé ou site absent** — Vérifiez la séance. Pour remplacer le code, lancez `./lol-watch.command --nouveau-code` ou `.\lol-watch.cmd -NouveauCode`.
