@@ -1,0 +1,14 @@
+# Page 30 : collecte directe des pods, sans publier le port 9998 sur le worker.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mediamtx
+  namespace: lol
+  labels: {release: mon}
+spec:
+  selector:
+    matchLabels: {app: mediamtx}
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s

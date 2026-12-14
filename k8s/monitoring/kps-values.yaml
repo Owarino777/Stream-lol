@@ -1,0 +1,109 @@
+# mon dans obs, kube-prometheus-stack 96.2.1. Un DEV1-M au démarrage.
+alertmanager:
+  enabled: false
+defaultRules:
+  create: false
+
+# Le plan de contrôle est managé et Cilium remplace kube-proxy.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubelet:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    honorLabels: true
+    cAdvisor: true
+    resource: false
+    # Conserver le CPU par conteneur de l'API sans stocker toutes les séries cAdvisor.
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__, namespace, container]
+        action: keep
+        regex: 'container_cpu_usage_seconds_total;lol;api'
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 300m, memory: 192Mi}
+  prometheusConfigReloader:
+    resources:
+      requests: {cpu: 5m, memory: 16Mi}
+      limits: {cpu: 50m, memory: 64Mi}
+
+prometheus:
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+  prometheusSpec:
+    retention: 6h
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    # Le chart sélectionne release=mon. Les objets du TP sont dans lol.
+    podMonitorSelectorNilUsesHelmValues: true
+    podMonitorNamespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: lol}
+    ruleSelectorNilUsesHelmValues: true
+    ruleNamespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: lol}
+    resources:
+      requests: {cpu: 150m, memory: 256Mi}
+      limits: {cpu: 600m, memory: 768Mi}
+
+kube-state-metrics:
+  namespaces: lol
+  collectors: [deployments, horizontalpodautoscalers]
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 96Mi}
+
+prometheus-node-exporter:
+  hostNetwork: false
+  resources:
+    requests: {cpu: 20m, memory: 32Mi}
+    limits: {cpu: 100m, memory: 64Mi}
+
+grafana:
+  enabled: true
+  defaultDashboardsEnabled: false
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: false
+  persistence:
+    enabled: false
+  deploymentStrategy:
+    type: Recreate
+  testFramework:
+    enabled: false
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 400m, memory: 384Mi}
+  rbac:
+    namespaced: true
+  sidecar:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {cpu: 100m, memory: 96Mi}
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      resource: configmap
+      searchNamespace: obs
+    datasources:
+      enabled: true
+      defaultDatasourceEnabled: true
+      uid: prometheus
+      resource: configmap
+      searchNamespace: obs

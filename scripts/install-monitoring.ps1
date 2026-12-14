@@ -5,28 +5,53 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $kubectl = Join-Path $scripts 'kubectl.ps1'
 $helm = Join-Path $scripts 'helm.ps1'
+$dashboard = Join-Path (Split-Path -Parent $scripts) 'k8s\monitoring\dashboard-lol-watch.json'
 
 function Invoke-MonitoringHelm {
     & $helm @args
     if ($LASTEXITCODE -ne 0) { throw "Echec de Helm ($($args[0])). Consulter le message ci-dessus." }
 }
 
+function Get-MonitoringCrd {
+    # Liste de desinstallation de kube-prometheus-stack 96.2.1.
+    $kinds = @('alertmanagerconfigs', 'alertmanagers', 'podmonitors', 'probes', 'prometheusagents',
+        'prometheuses', 'prometheusrules', 'scrapeconfigs', 'servicemonitors', 'thanosrulers')
+    $names = & $kubectl get crd @args -o name
+    if ($LASTEXITCODE -ne 0) { throw 'Lecture des CRD de supervision impossible.' }
+    $names | Where-Object { $_ -match '/([a-z]+)\.monitoring\.coreos\.com$' -and $Matches[1] -in $kinds }
+}
+
 # Ne pas prendre possession d'un namespace partage, ni le supprimer par erreur.
-$owner = & $kubectl get namespace monitoring --ignore-not-found -o 'jsonpath={.metadata.name}/{.metadata.labels.lol-watch-monitoring}'
-if ($LASTEXITCODE -ne 0) { throw 'Lecture du namespace monitoring impossible. Verifier le kubeconfig.' }
-if ($owner -and $owner -ne 'monitoring/true') {
-    throw 'Le namespace monitoring existe deja et ne porte pas le label lol-watch-monitoring=true.'
+$owner = & $kubectl get namespace obs --ignore-not-found -o 'jsonpath={.metadata.name}/{.metadata.labels.lol-watch-monitoring}'
+if ($LASTEXITCODE -ne 0) { throw 'Lecture du namespace obs impossible. Verifier le kubeconfig.' }
+if ($owner -and $owner -cne 'obs/true') {
+    throw 'Le namespace obs existe deja et ne porte pas le label lol-watch-monitoring=true.'
 }
 
 if ($Uninstall) {
     if ($owner) {
-        # Helm retire aussi les roles et les liaisons de roles de portee cluster.
-        foreach ($release in 'grafana', 'prometheus') {
-            Invoke-MonitoringHelm uninstall $release --namespace monitoring --ignore-not-found --wait --timeout 8m
+        Invoke-MonitoringHelm uninstall adapt mon -n obs --ignore-not-found --wait --timeout 10m
+
+        # Helm 3 conserve les CRD car les supprimer efface leurs objets dans TOUS les namespaces.
+        # Ne retirer que celles ajoutees par mon, apres verification de leur contenu.
+        $owned = @(Get-MonitoringCrd -l lol-watch-monitoring=true)
+        if ($owned.Count) {
+            $types = @($owned | ForEach-Object { $_.Split('/')[1] })
+            $objects = @{ 'podmonitors.monitoring.coreos.com' = 'mediamtx'; 'prometheusrules.monitoring.coreos.com' = 'debit' }
+            foreach ($type in $objects.Keys) {
+                if ($type -notin $types) { continue }
+                & $kubectl delete $type -n lol -l release=mon "--field-selector=metadata.name=$($objects[$type])" --ignore-not-found
+                if ($LASTEXITCODE -ne 0) { throw "Retrait de $type dans lol impossible." }
+            }
+            $remaining = & $kubectl get ($types -join ',') --all-namespaces -o name
+            if ($LASTEXITCODE -ne 0 -or $remaining) {
+                throw 'CRD conservees. Verifier les objets de supervision encore presents avant de relancer -Uninstall.'
+            }
+            & $kubectl delete @owned --ignore-not-found --timeout=3m
+            if ($LASTEXITCODE -ne 0) { throw 'Suppression des CRD de supervision inachevee.' }
         }
-        # Le Secret est supprime avec le namespace dedie.
-        & $kubectl delete namespace monitoring --ignore-not-found --timeout=5m
-        if ($LASTEXITCODE -ne 0) { throw 'Suppression du namespace monitoring inachevee.' }
+        & $kubectl delete namespace obs --ignore-not-found --timeout=5m
+        if ($LASTEXITCODE -ne 0) { throw 'Suppression du namespace obs inachevee.' }
         & docker volume rm lol-watch-helm-cache lol-watch-helm-config
         if ($LASTEXITCODE -ne 0) { throw 'Supervision retiree du cluster, mais volumes Helm locaux encore presents.' }
     }
@@ -34,19 +59,23 @@ if ($Uninstall) {
     return
 }
 
+$json = [System.IO.File]::ReadAllText($dashboard)
+if (($json | ConvertFrom-Json).uid -ne 'lol-watch') { throw 'Tableau de bord lol-watch invalide.' }
 $secure = Read-Host 'Mot de passe administrateur de Grafana (16 caracteres minimum)' -AsSecureString
 $bytes = $null
 try {
     if ($secure.Length -lt 16) { throw 'Le mot de passe Grafana doit contenir au moins 16 caracteres.' }
-    @'
+    if (-not $owner) {
+        @'
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: monitoring
+  name: obs
   labels:
     lol-watch-monitoring: "true"
-'@ | & $kubectl apply --server-side --field-manager=lol-watch -f -
-    if ($LASTEXITCODE -ne 0) { throw 'Creation du namespace monitoring refusee.' }
+'@ | & $kubectl create -f -
+        if ($LASTEXITCODE -ne 0) { throw 'Creation du namespace obs refusee.' }
+    }
 
     # Base64 permet les guillemets, accents et autres caracteres sans interpolation YAML.
     $bytes = [System.Text.Encoding]::UTF8.GetBytes([System.Net.NetworkCredential]::new('', $secure).Password)
@@ -55,7 +84,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: grafana-admin
-  namespace: monitoring
+  namespace: obs
 type: Opaque
 data:
   admin-user: "$([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('admin')))"
@@ -71,17 +100,32 @@ finally {
     $setup = $bytes = $null
 }
 
-# repo add --force-update recharge aussi l'index si le depot existe deja.
+# Fournir le JSON tel quel au sidecar, y compris les legendes Grafana entre doubles accolades.
+@{
+    apiVersion = 'v1'
+    kind = 'ConfigMap'
+    metadata = @{ name = 'dashboard-lol-watch'; namespace = 'obs'; labels = @{ grafana_dashboard = '1' } }
+    data = @{ 'dashboard-lol-watch.json' = $json }
+} | ConvertTo-Json -Depth 5 -Compress | & $kubectl apply --server-side --field-manager=lol-watch -f -
+if ($LASTEXITCODE -ne 0) { throw 'Application du tableau de bord Grafana impossible.' }
+
 Invoke-MonitoringHelm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
-Invoke-MonitoringHelm repo add grafana https://grafana-community.github.io/helm-charts --force-update
+$before = @(Get-MonitoringCrd)
+try {
+    # La version du Secret externe declenche le remplacement du pod Grafana si besoin.
+    Invoke-MonitoringHelm upgrade --install mon prometheus-community/kube-prometheus-stack --version 96.2.1 `
+        --namespace obs --values /monitoring/kps-values.yaml --wait --timeout 10m --hide-notes `
+        --set-string "grafana.podAnnotations.lol-watch-revision=$revision"
+}
+finally {
+    # Helm peut avoir installe les CRD meme si un pod n'est pas pret avant le timeout.
+    $created = @(Get-MonitoringCrd | Where-Object { $_ -notin $before })
+    if ($created.Count) {
+        & $kubectl label @created lol-watch-monitoring=true
+        if ($LASTEXITCODE -ne 0) { throw 'Marquage des nouvelles CRD impossible. Verifier avant la suppression.' }
+    }
+}
+Invoke-MonitoringHelm upgrade --install adapt prometheus-community/prometheus-adapter --version 5.4.4 `
+    --namespace obs --values /monitoring/adapter-values.yaml --wait --timeout 10m --hide-notes
 
-Invoke-MonitoringHelm upgrade --install prometheus prometheus-community/prometheus --version 31.2.0 `
-    --namespace monitoring --values /monitoring/prometheus-values.yaml --wait --timeout 8m --hide-notes
-
-# Le chart ne suit pas le Secret externe. Sa version declenche le remplacement du pod si besoin.
-Invoke-MonitoringHelm upgrade --install grafana grafana/grafana --version 15.0.0 `
-    --namespace monitoring --values /monitoring/grafana-values.yaml --wait --timeout 8m --hide-notes `
-    --set-string "podAnnotations.lol-watch-revision=$revision"
-
-Write-Host 'Dans un autre terminal, lancer la redirection vers http://localhost:3000 (utilisateur admin).'
-Write-Host 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts\grafana.ps1'
+Write-Host 'Dans deux autres terminaux, lancer .\scripts\prometheus.ps1 et .\scripts\grafana.ps1 (utilisateur admin).'

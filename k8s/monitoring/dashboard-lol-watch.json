@@ -1,0 +1,178 @@
+{
+  "uid": "lol-watch",
+  "title": "LoL Watch — API et relais",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "time": {"from": "now-10m", "to": "now"},
+  "refresh": "15s",
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "API · CPU par pod",
+      "description": "Moyenne sur deux minutes. Le seuil de 60 mCPU correspond à 60 % des 100 mCPU demandés par pod. Le HPA utilise la moyenne des pods mesurée par Metrics Server.",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"lol\",container=\"api\"}[2m]))",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: mCPU", "min": 0, "decimals": 1,
+          "custom": {"axisSoftMax": 100, "lineWidth": 2, "thresholdsStyle": {"mode": "dashed"}},
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"value": null, "color": "green"}, {"value": 60, "color": "orange"}]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {"mode": "multi", "sort": "desc"},
+        "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}
+      }
+    },
+    {
+      "id": 2,
+      "title": "Vidéo · Débit sortant par relais",
+      "description": "Somme des débits de tous les chemins du pod sur une minute. Ajouter des lecteurs pour dépasser 4 Mbit/s. Sans compteur de chemin, la courbe peut être absente.",
+      "type": "timeseries",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "8 * sum by (pod) (rate(paths_outbound_bytes{namespace=\"lol\"}[1m]))",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps", "min": 0,
+          "custom": {"axisSoftMax": 5000000, "lineWidth": 2, "thresholdsStyle": {"mode": "dashed"}},
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"value": null, "color": "green"}, {"value": 4000000, "color": "orange"}]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {"mode": "multi", "sort": "desc"},
+        "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}
+      }
+    },
+    {
+      "id": 3,
+      "title": "API · Pods disponibles",
+      "description": "Nombre de réplicas disponibles du Deployment api. Comparer à la demande du HPA api pendant la montée en charge.",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 8, "w": 6, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kube_deployment_status_replicas_available{namespace=\"lol\",deployment=\"api\"}",
+          "legendFormat": "Pods disponibles"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 0,
+          "custom": {"axisSoftMax": 6, "lineInterpolation": "stepAfter", "fillOpacity": 12}
+        },
+        "overrides": []
+      },
+      "options": {"legend": {"showLegend": true, "calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 4,
+      "title": "HPA · Réplicas demandés",
+      "description": "Chaque HPA apparaît après son activation. Un nouveau relais peut rester en attente pendant le démarrage du worker.",
+      "type": "timeseries",
+      "gridPos": {"x": 6, "y": 8, "w": 8, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"lol\"}",
+          "legendFormat": "{{horizontalpodautoscaler}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "decimals": 0,
+          "custom": {"axisSoftMax": 6, "lineInterpolation": "stepAfter", "lineWidth": 2}
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {"mode": "multi"},
+        "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}
+      }
+    },
+    {
+      "id": 5,
+      "title": "Vidéo · lol_relay_bps par pod",
+      "description": "Débit enregistré pour l’adaptateur. Si le débit ne peut pas encore être calculé, la règle fournit zéro pour chaque relais dont la collecte réussit. Le HPA vise une moyenne de 4 Mbit/s.",
+      "type": "timeseries",
+      "gridPos": {"x": 14, "y": 8, "w": 10, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "lol_relay_bps{namespace=\"lol\"}",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bps", "min": 0,
+          "custom": {"axisSoftMax": 5000000, "lineWidth": 2}
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {"mode": "multi", "sort": "desc"},
+        "legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]}
+      }
+    },
+    {
+      "id": 6,
+      "title": "Prometheus · État de collecte par cible",
+      "description": "Une collecte réussie vaut 1, un échec vaut 0. Une cible non découverte ne produit aucune série. Vérifier la présence de chaque pod MediaMTX.",
+      "type": "timeseries",
+      "gridPos": {"x": 0, "y": 16, "w": 24, "h": 9},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "legendFormat": "{{job}} · {{pod}} · {{instance}} {{metrics_path}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none", "min": 0, "max": 1, "decimals": 0,
+          "custom": {"lineInterpolation": "stepAfter"},
+          "mappings": [
+            {"type": "value", "options": {
+              "0": {"text": "Échec (0)", "color": "red"},
+              "1": {"text": "OK (1)", "color": "green"}
+            }}
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {"mode": "multi", "sort": "asc"},
+        "legend": {"showLegend": true, "displayMode": "table", "placement": "right", "calcs": ["last", "min"]}
+      }
+    }
+  ]
+}

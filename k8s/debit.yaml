@@ -1,0 +1,16 @@
+# Page 34 : un relais sans flux ne vaut zéro que si sa collecte réussit.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: debit
+  namespace: lol
+  labels: {release: mon}
+spec:
+  groups:
+    - name: lol.relais
+      interval: 15s
+      rules:
+        - record: lol_relay_bps
+          expr: |
+            8 * sum by (namespace,pod) (rate(paths_outbound_bytes{namespace="lol"}[1m]))
+            or on (namespace,pod) (0 * max by (namespace,pod) (up{namespace="lol",pod=~"mediamtx-.*"} == 1))

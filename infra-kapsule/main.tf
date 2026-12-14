@@ -1,4 +1,4 @@
-# Page 19 : réseau privé, cluster Kapsule et un seul worker DEV1-M.
+# Pages 19 et 39 : réseau privé, cluster Kapsule et pool de 1 à 3 workers DEV1-M.
 locals {
   tags = ["lol-watch", "training", "team:${var.equipe}"]
 }
@@ -27,7 +27,9 @@ resource "scaleway_k8s_pool" "workers" {
   name        = "workers-${var.equipe}"
   node_type   = "DEV1-M"
   size        = 1
-  autoscaling = false
+  min_size    = 1
+  max_size    = 3
+  autoscaling = true
   autohealing = true
   zone        = var.zone
   region      = var.region
@@ -36,6 +38,11 @@ resource "scaleway_k8s_pool" "workers" {
   public_ip_disabled  = false
   wait_for_pool_ready = true
   tags                = local.tags
+
+  # Après la création, Kapsule ajuste la taille du pool selon les pods en attente.
+  lifecycle {
+    ignore_changes = [size]
+  }
 }
 
 # Page 22 : PostgreSQL managé, joignable uniquement par le réseau privé du cluster (aucun point d'accès public).
@@ -68,9 +75,10 @@ resource "scaleway_registry_namespace" "images" {
   is_public  = false
 }
 
-# Le groupe de sécurité créé par Kapsule pour le worker refuse tout en entrée et n'a aucune règle :
-# ouvrir uniquement HTTP/HTTPS (Caddy, certificats Let's Encrypt), le média WebRTC 8189 (UDP et TCP)
-# et le NodePort 30080 de la page 22. Supprimées avec le reste par terraform destroy.
+# Les workers, y compris ceux ajoutés par Kapsule, partagent le groupe de sécurité du pool.
+# Ce groupe refuse par défaut les connexions entrantes sur le cluster du TP.
+# Les règles ouvrent uniquement HTTP/HTTPS (Caddy, certificats Let's Encrypt), le média WebRTC 8189
+# (UDP et TCP) et le NodePort 30080 de la page 22.
 resource "scaleway_instance_security_group_rules" "workers" {
   # Le pool renvoie un UUID nu ; la ressource attend « zone/uuid ».
   security_group_id = strcontains(scaleway_k8s_pool.workers.security_group_id, "/") ? scaleway_k8s_pool.workers.security_group_id : "${var.zone}/${scaleway_k8s_pool.workers.security_group_id}"

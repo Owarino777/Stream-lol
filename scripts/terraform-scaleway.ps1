@@ -18,6 +18,7 @@ Course order (PDF pages 14, 17 and 18):
   .\scripts\terraform-scaleway.ps1 output
   .\scripts\terraform-scaleway.ps1 plan                      # attendu : No changes
   .\scripts\terraform-scaleway.ps1 plan -destroy -out=suppression.tfplan
+  .\scripts\terraform-scaleway.ps1 show suppression.tfplan
   .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
   .\scripts\terraform-scaleway.ps1 state list                # attendu : liste vide
 Serverless variant: add -Module serverless (and -WithAppSecrets for a phase 2 plan).
@@ -45,12 +46,12 @@ foreach ($argument in @($TerraformArguments | Select-Object -Skip 1)) {
     else { $arguments += $argument }
 }
 
-$allowed = @('init', 'fmt', 'validate', 'test', 'plan', 'apply', 'output', 'state', 'version')
+$allowed = @('init', 'fmt', 'validate', 'test', 'plan', 'show', 'apply', 'output', 'state', 'version')
 if ($command -notin $allowed) {
     throw "Commande non prise en charge : $command. Pour supprimer : plan -destroy -out=suppression.tfplan puis apply suppression.tfplan."
 }
-if ($command -eq 'apply' -and ($arguments.Count -ne 1 -or $arguments[0] -notmatch '^[A-Za-z0-9_-]+\.tfplan$')) {
-    throw 'apply attend uniquement un plan relu, par exemple : apply creation.tfplan'
+if ($command -in @('show', 'apply') -and ($arguments.Count -ne 1 -or $arguments[0] -notmatch '^[A-Za-z0-9_][A-Za-z0-9_-]*\.tfplan$')) {
+    throw "$command attend uniquement un nom de plan, par exemple : $command creation.tfplan"
 }
 if ($command -eq 'state' -and ($arguments.Count -ne 1 -or $arguments[0] -ne 'list')) {
     throw 'Seule la commande state list est prise en charge.'

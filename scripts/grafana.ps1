@@ -8,8 +8,8 @@ if (-not (Test-Path -LiteralPath $kubeconfig -PathType Leaf)) {
 $image = 'registry.k8s.io/kubectl:v1.37.0'
 Write-Host 'Grafana sur http://localhost:3000 une fois la redirection ouverte. Ctrl+C pour fermer.'
 # Dans le conteneur, kubectl doit accepter les connexions du pont Docker.
-& docker run --rm --pull missing -p 127.0.0.1:3000:3000 `
+& docker run --rm --cpus 2 --pull missing -p 127.0.0.1:3000:3000 `
     --mount "type=bind,source=$kubeconfig,target=/kube/config,readonly" `
     --env 'KUBECONFIG=/kube/config' $image `
-    port-forward --address 0.0.0.0 -n monitoring service/grafana 3000:80
+    port-forward --address 0.0.0.0 -n obs svc/mon-grafana 3000:80
 exit $LASTEXITCODE

@@ -1,0 +1,20 @@
+# adapt dans obs, prometheus-adapter 5.4.4. Le HPA CPU garde Metrics Server.
+prometheus:
+  url: http://prometheus-operated.obs.svc
+  port: 9090
+metricsRelistInterval: 1m
+resources:
+  requests: {cpu: 30m, memory: 48Mi}
+  limits: {cpu: 200m, memory: 160Mi}
+rules:
+  default: false
+  custom:
+    - seriesQuery: 'lol_relay_bps{pod!="",namespace!=""}'
+      resources:
+        overrides:
+          namespace: {resource: namespace}
+          pod: {resource: pod}
+      name:
+        matches: "^lol_relay_bps$"
+        as: lol_relay_bps
+      metricsQuery: 'max(<<.Series>>{<<.LabelMatchers>>}) by (<<.GroupBy>>)'

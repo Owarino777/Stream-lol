@@ -1,8 +1,8 @@
 <#
-Configures the Kapsule cluster created by infra-kapsule (PDF infra 3, pages 20 to 26) and deploys k8s\*.yaml.
+Configures the Kapsule cluster created by infra-kapsule (PDF infra 3, pages 20 to 39).
 
-- Counts workers for MediaMTX and selects the site IP. Each worker builds its own video URL at startup.
-- Asks in masked prompts: Riot key, the three application tokens, the PostgreSQL password and the
+- One relay per worker by default. With -WithVideoAutoscaling the HPA controls the relay count.
+- Asks in masked prompts: Riot key (unless -TestStreamOnly), three application tokens, PostgreSQL password and
   Scaleway secret key (registry pull). They are sent to the cluster on kubectl's standard input only:
   never in arguments, files, PowerShell history or Git. Kubernetes keeps them in the Secrets of namespace lol,
   deleted with the cluster.
@@ -16,7 +16,9 @@ param(
     [string]$Image = 'rg.fr-par.scw.cloud/lol-roman-malik/lol-watch-web:tp1',
     [switch]$WithAutoscaling,
     # Page 27: enables the bounded /api/public/load route used by k6 (disable it again after the test).
-    [switch]$WithLoadTest
+    [switch]$WithLoadTest,
+    [switch]$WithVideoAutoscaling,
+    [switch]$TestStreamOnly
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -32,6 +34,27 @@ if ($Image -notmatch '^rg\.[a-z]{2}-[a-z]{3}\.scw\.cloud/[a-z0-9-]+/[a-z0-9-]+:[
     throw 'Image : rg.REGION.scw.cloud/NAMESPACE/NOM:TAG avec un tag fixe (pas latest).'
 }
 $registry = $Image.Split('/')[0]
+
+# Check prerequisites before prompting for secrets or modifying the deployment.
+if ($WithVideoAutoscaling) {
+    $crds = @(& $kubectl get crd podmonitors.monitoring.coreos.com prometheusrules.monitoring.coreos.com --ignore-not-found -o name)
+    if ($LASTEXITCODE -ne 0) { throw 'Lecture des CRD de supervision impossible. Verifier les droits Kubernetes.' }
+    if ($crds.Count -ne 2) { throw "CRD PodMonitor ou PrometheusRule absente, installer d'abord la supervision (scripts\install-monitoring.ps1)." }
+}
+
+# Refuse a competing controller, including an HPA with a different name targeting the same Deployment.
+$hpas = (& $kubectl get hpa -n lol -o json | Out-String) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Lecture des HPA impossible. Verifier le kubeconfig.' }
+$videoHpa = $false
+foreach ($hpa in $hpas.items) {
+    $target = $hpa.spec.scaleTargetRef
+    $targetsRelay = $target.kind -eq 'Deployment' -and $target.name -eq 'mediamtx'
+    if ($hpa.metadata.name -ne 'mediamtx' -and -not $targetsRelay) { continue }
+    if ($hpa.metadata.name -ne 'mediamtx' -or -not $targetsRelay -or $hpa.metadata.labels.'app.kubernetes.io/managed-by' -ne 'lol-watch') {
+        throw "Le HPA $($hpa.metadata.name) existe deja et entre en conflit avec le pilotage des relais."
+    }
+    $videoHpa = $true
+}
 
 # 1. Keep the site on the oldest schedulable worker when adding workers to the Kapsule pool.
 $nodes = (& $kubectl get nodes -o json | Out-String) | ConvertFrom-Json
@@ -51,7 +74,7 @@ $workerIps = foreach ($worker in $workers) {
 $publicIp = @($workerIps)[0]
 $appDomain = "app.$publicIp.sslip.io"
 $mediaDomain = "video.$publicIp.sslip.io"
-Write-Host "Site : https://$appDomain ; relais video : $($workers.Count)"
+Write-Host "Site : https://$appDomain ; workers : $($workers.Count)"
 
 # 2. Secrets, masked prompts.
 function Read-Secret([string]$Label, [string]$Pattern, [string]$Rule) {
@@ -65,7 +88,7 @@ function Read-Secret([string]$Label, [string]$Pattern, [string]$Rule) {
 }
 $token = '^[A-Za-z0-9_-]{16,256}$'
 $tokenRule = '16 a 256 lettres, chiffres, - ou _.'
-$riot = Read-Secret 'RIOT_API_KEY' '^[A-Za-z0-9_-]{16,256}$' $tokenRule
+$riot = if ($TestStreamOnly) { '' } else { Read-Secret 'RIOT_API_KEY' $token $tokenRule }
 $admin = Read-Secret 'ADMIN_TOKEN' $token $tokenRule
 $agent = Read-Secret 'AGENT_TOKEN' $token $tokenRule
 $publish = Read-Secret 'MEDIAMTX_PUBLISH_TOKEN' $token $tokenRule
@@ -99,6 +122,7 @@ data:
   RELAY_URL_TEMPLATE: 'https://video.{ip}.sslip.io'
   SESSIONS_FILE: /app/data/sessions.json
   LOAD_TEST_ROUTE: '$(if ($WithLoadTest) { 'true' } else { 'false' })'
+  TEST_STREAM_ONLY: '$(if ($TestStreamOnly) { 'true' } else { 'false' })'
 ---
 apiVersion: v1
 kind: Secret
@@ -132,16 +156,23 @@ finally {
     [GC]::Collect()
 }
 
-# 3. Manifests (pages 21 to 26). The HPA needs Metrics Server: only with -WithAutoscaling.
+# 3. The API HPA uses Metrics Server. The video HPA uses the Prometheus Adapter.
 $files = @('rbac.yaml', 'api.yaml', 'mediamtx.yaml', 'caddy.yaml')
 if ($WithAutoscaling) { $files += 'hpa-api.yaml' }
+if ($WithVideoAutoscaling) { $files += 'podmonitor.yaml', 'debit.yaml', 'hpa-video.yaml' }
 foreach ($file in $files) {
     $manifest = [System.IO.File]::ReadAllText((Join-Path $root "k8s\$file")).Replace('image: IMAGE', "image: $Image")
-    if ($file -eq 'mediamtx.yaml') {
-        $manifest = $manifest.Replace('replicas: 1', "replicas: $($workers.Count)")
-    }
     $manifest | & $kubectl apply --server-side --field-manager=lol-watch -n lol -f -
     if ($LASTEXITCODE -ne 0) { throw "Application de k8s\$file refusee." }
+}
+if (-not $WithVideoAutoscaling) {
+    if ($videoHpa) {
+        & $kubectl delete hpa mediamtx -n lol --wait --timeout=1m
+        if ($LASTEXITCODE -ne 0) { throw 'Retrait du HPA video refuse. Nombre de relais inchange.' }
+    }
+    # Keep spec.replicas out of server-side apply so the HPA can take over without a reset.
+    & $kubectl scale deployment/mediamtx -n lol "--replicas=$($workers.Count)"
+    if ($LASTEXITCODE -ne 0) { throw 'Ajustement du nombre de relais aux workers refuse.' }
 }
 & $kubectl rollout restart deployment/api deployment/mediamtx daemonset/caddy -n lol | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Redemarrage des pods refuse.' }

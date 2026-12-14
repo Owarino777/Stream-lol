@@ -1,4 +1,4 @@
-# Pages 23 et 24 : un relais par worker. Caddy local transmet la signalisation HTTPS à 8889.
+# Pages 23, 24 et 37 : un relais au plus par worker. Caddy local transmet la signalisation HTTPS à 8889.
 # Le média passe directement par 8189 sur l'adresse publique du même worker.
 apiVersion: v1
 kind: ConfigMap
@@ -41,8 +41,7 @@ metadata:
   name: mediamtx
   labels: {app: mediamtx}
 spec:
-  # Ajusté au nombre de workers par scripts\configure-k8s.ps1.
-  replicas: 1
+  # Le HPA vidéo ou, en mode manuel, kubectl scale pilote le nombre de réplicas.
   strategy:
     type: Recreate
   selector:
@@ -50,9 +49,6 @@ spec:
   template:
     metadata:
       labels: {app: mediamtx}
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9998"
     spec:
       serviceAccountName: relay
       automountServiceAccountToken: false
