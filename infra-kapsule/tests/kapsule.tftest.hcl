@@ -7,7 +7,7 @@ variables {
   db_password = "Test-Password-12345"
 }
 
-run "cluster_and_single_worker" {
+run "cluster_and_autoscaling_pool" {
   command = plan
   assert {
     condition = (
@@ -27,11 +27,13 @@ run "cluster_and_single_worker" {
     condition = (
       scaleway_k8s_pool.workers.node_type == "DEV1-M"
       && scaleway_k8s_pool.workers.size == 1
-      && !scaleway_k8s_pool.workers.autoscaling
+      && scaleway_k8s_pool.workers.min_size == 1
+      && scaleway_k8s_pool.workers.max_size == 3
+      && scaleway_k8s_pool.workers.autoscaling
       && scaleway_k8s_pool.workers.root_volume_type == "l_ssd"
       && !scaleway_k8s_pool.workers.public_ip_disabled
     )
-    error_message = "Un seul worker DEV1-M, sans autoscaling, disque local et IP publique (ExternalIP pour MediaMTX)."
+    error_message = "Le pool doit démarrer avec un DEV1-M et s'ajuster entre 1 et 3 workers avec disque local et IP publique."
   }
 }
 
@@ -56,10 +58,23 @@ run "private_database_and_registry" {
 
 run "worker_ports" {
   command = plan
+  override_resource {
+    target          = scaleway_k8s_pool.workers
+    override_during = plan
+    values = {
+      security_group_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    }
+  }
+  assert {
+    condition     = scaleway_instance_security_group_rules.workers.security_group_id == "${var.zone}/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    error_message = "Le pare-feu doit cibler le groupe de sécurité du pool entier."
+  }
   assert {
     condition = (
       length(scaleway_instance_security_group_rules.workers.inbound_rule) == 5
-      && alltrue([for rule in scaleway_instance_security_group_rules.workers.inbound_rule : rule.action == "accept" && contains([80, 443, 8189, 30080], rule.port)])
+      && toset([for rule in scaleway_instance_security_group_rules.workers.inbound_rule : "${rule.protocol}/${rule.port}" if rule.action == "accept"]) == toset([
+        "TCP/80", "TCP/443", "TCP/8189", "TCP/30080", "UDP/8189"
+      ])
     )
     error_message = "Seuls 80, 443, 8189 (TCP et UDP) et 30080 doivent être ouverts sur le worker."
   }
