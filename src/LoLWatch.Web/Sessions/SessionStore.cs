@@ -28,6 +28,18 @@ public sealed class SessionStore
         return existing;
     }
 
+    // Reject a new request before calling Riot or looking up a relay. Replays keep their original session.
+    public SessionRecord? CheckCreation(Guid requestId, Guid? agentId) =>
+        _backend.Read(data => CheckCreation(data, requestId, agentId));
+
+    private static SessionRecord? CheckCreation(SessionData data, Guid requestId, Guid? agentId)
+    {
+        var existing = FindRequest(data, requestId, agentId);
+        if (existing is null && ActiveSessionFor(data, agentId) is not null)
+            throw new AgentException("Tu as déjà une observation en cours. Arrête-la (S) avant d'en lancer une autre.");
+        return existing;
+    }
+
     // Only the administrator can operate without an agent ID.
     private static void CheckAssignment(SessionRecord session, Guid? agentId)
     {
@@ -35,7 +47,11 @@ public sealed class SessionStore
     }
 
     public IReadOnlyList<SessionRecord> List() =>
-        _backend.Read(data => data.Sessions.OrderByDescending(s => s.CreatedAtUtc).Take(50).ToArray());
+        _backend.Read(data => data.Sessions.OrderByDescending(s => s.CreatedAtUtc)
+            .Where((session, index) => index < 50 || IsActive(session.State)).ToArray());
+
+    private static SessionRecord? ActiveSessionFor(SessionData data, Guid? agentId) =>
+        agentId.HasValue ? data.Sessions.Find(s => s.AgentId == agentId && IsActive(s.State)) : null;
 
     public IReadOnlyDictionary<string, int> ActiveCountsByRelay() =>
         _backend.Read(data => data.Sessions.Where(s => IsActive(s.State))
@@ -56,16 +72,14 @@ public sealed class SessionStore
         if (requestId == Guid.Empty) throw new AgentException("Identifiant de demande requis.");
         return _backend.Write(data =>
         {
-            // Repeat the ownership check under the write lock in case two agents raced.
-            var existing = FindRequest(data, requestId, agentId);
+            // A concurrent creation or claim can have reserved this agent since the first check.
+            var existing = CheckCreation(data, requestId, agentId);
             if (existing is not null)
             {
                 if (existing.Player != player || existing.IsTest != (game is null))
                     throw new AgentException("Cet identifiant de demande correspond déjà à un autre joueur.");
                 return existing;
             }
-            if (data.Sessions.Any(s => IsActive(s.State)))
-                throw new AgentException("Le poste est déjà réservé par une session. Termine-la avant d'en créer une autre.");
             var now = DateTimeOffset.UtcNow;
             var session = new SessionRecord(Guid.NewGuid(), requestId, player, game?.GameId ?? 0,
                 relay.AbsoluteUri.TrimEnd('/'), SessionState.Queued, now, now, null)
@@ -84,30 +98,32 @@ public sealed class SessionStore
         var session = data.Sessions.Find(s => s.Id == id) ?? throw new AgentException("Session introuvable.");
         CheckAssignment(session, agentId);
         if (session.State is SessionState.Completed or SessionState.Stopping) return 0;
-        if (session.State == SessionState.Failed && data.Sessions.Any(s => s.Id != id && IsActive(s.State)))
-            throw new AgentException("Une autre session est active. Vérifie le poste avant d'arrêter cette ancienne observation.");
+        if (session.State == SessionState.Failed && ActiveSessionFor(data, session.AgentId) is not null)
+            throw new AgentException("Une autre session est active sur ce poste. Vérifie son état avant d'arrêter cette ancienne observation.");
+        // A restart can leave an unclaimed session in Failed with no agent to acknowledge a stop.
+        var cancel = session.State == SessionState.Queued || (session.State == SessionState.Failed && session.AgentId is null);
         data.Update(session with
         {
-            State = session.State == SessionState.Queued ? SessionState.Completed : SessionState.Stopping,
+            State = cancel ? SessionState.Completed : SessionState.Stopping,
             UpdatedAtUtc = DateTimeOffset.UtcNow
         });
-        if (session.State == SessionState.Queued) data.Games.Remove(id);
+        if (cancel) data.Games.Remove(id);
         return 0;
     });
 
     public AgentMission? Claim(Guid agentId) => _backend.Write(data =>
     {
-        var stop = data.Sessions.Find(s => s.State == SessionState.Stopping
-            && s.AgentId == agentId && !data.StopDelivered.Contains(s.Id));
-        if (stop is not null)
+        var active = ActiveSessionFor(data, agentId);
+        if (active is { State: SessionState.Stopping })
         {
-            data.StopDelivered.Add(stop.Id);
+            if (!data.StopDelivered.Add(active.Id)) return null;
             data.Changed = true;
-            return new AgentMission { SessionId = stop.Id, Action = "stop" };
+            return new AgentMission { SessionId = active.Id, Action = "stop" };
         }
-        var queued = data.Sessions.Find(s => s.State == SessionState.Queued
-            && (s.AgentId is null || s.AgentId == agentId));
-        if (queued is null) return null;
+        // A reservation belongs to its creator. Only a free agent can take work from the admin queue.
+        var queued = active ?? data.Sessions.Where(s => s.AgentId is null && s.State == SessionState.Queued)
+            .MinBy(s => s.CreatedAtUtc);
+        if (queued is not { State: SessionState.Queued }) return null;
         var game = queued.IsTest ? null : data.Games[queued.Id];
         data.Update(queued with { AgentId = agentId, State = SessionState.Starting, UpdatedAtUtc = DateTimeOffset.UtcNow });
         // The key is only needed for this delivery: forget it right away.

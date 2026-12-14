@@ -223,7 +223,7 @@ async Task<IResult> CreateSessionAsync(HttpContext context, CreateSession reques
     try { player = RiotId.Parse(request.Player ?? ""); }
     catch (AgentException error) { return Results.BadRequest(new { title = error.Message }); }
     var agentId = context.Features.Get<AgentIdentity>()?.Id;
-    var session = store.FindRequest(request.RequestId, agentId);
+    var session = store.CheckCreation(request.RequestId, agentId);
     if (session is null)
     {
         var game = await riot.FindGameAsync(player, ct);

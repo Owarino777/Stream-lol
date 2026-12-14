@@ -29,7 +29,7 @@ document.getElementById("login-form").addEventListener("submit", async event => 
     document.getElementById("page-title").textContent = config.testStreamOnly ? "Tester la diffusion sur mobile" : "Regarder une partie sur mobile";
     document.getElementById("intro").textContent = config.testStreamOnly
       ? "Vérifie la vidéo et le son avec une fenêtre de test, puis arrête la diffusion à distance."
-      : "Recherche un joueur sur EUW. Ton poste lancera l’observation et diffusera la partie.";
+      : "Recherche un joueur sur EUW. Chaque poste peut diffuser une partie à la fois, en parallèle des autres postes.";
     document.getElementById("access").value = "";
     document.getElementById("login").hidden = true;
     document.getElementById("control").hidden = false;
@@ -53,7 +53,7 @@ document.getElementById("start-test").addEventListener("click", async event => {
   try {
     await api("test-sessions", {method:"POST", body:JSON.stringify({requestId})});
     delete button.dataset.requestId;
-    message("Test créé. L’agent va démarrer la diffusion OBS."); await refresh();
+    message("Test créé. Le premier agent libre qui le réclame démarrera la diffusion OBS."); await refresh();
   } catch (error) { message(error.message, true); }
   finally { button.disabled = false; }
 });
@@ -77,7 +77,7 @@ document.getElementById("create-form").addEventListener("submit", async event =>
     event.target.dataset.player = player; event.target.dataset.requestId = requestId;
     await api("sessions", {method:"POST", body:JSON.stringify({requestId, player})});
     delete event.target.dataset.requestId;
-    message("Session créée. L’agent doit être connecté pour lancer l’observation."); await refresh();
+    message("Session créée. Les agents libres prennent les observations dans l’ordre des demandes."); await refresh();
   } catch (error) { message(error.message, true); }
   finally { button.disabled = false; }
 });

@@ -79,6 +79,7 @@ internal sealed class WatchConsole(HttpClient server)
             throw new AgentException(title switch
             {
                 "Joueur introuvable. Vérifie le pseudo et le tag." or "Aucune partie active accessible pour ce joueur sur EUW." => title,
+                "Tu as déjà une observation en cours. Arrête-la (S) avant d'en lancer une autre." => title,
                 _ when title?.StartsWith("Le poste est déjà réservé", StringComparison.Ordinal) == true => "Une autre session est en cours. Attends sa fin.",
                 _ when title?.StartsWith("Aucun relais", StringComparison.Ordinal) == true => "Aucun relais vidéo prêt. Réessaie dans quelques instants.",
                 _ => "Observation refusée. Vérifie la partie EUW et demande au responsable de vérifier le site et la clé Riot."
