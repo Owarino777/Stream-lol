@@ -10,7 +10,7 @@ Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confi
 
 ## À chaque séance
 
-1. Extrayez tout le projet. Double-cliquez sur **`LoLWatch-Prof.command`** sur Mac ou **`LoLWatch-Prof.cmd`** sur Windows. Si le SDK .NET manque, tapez **O** pour l’installer dans ce dossier.
+1. Extrayez tout le projet. Double-cliquez sur **`lol-watch.command`** sur Mac ou **`lol-watch.cmd`** sur Windows. Si le SDK .NET manque, tapez **O** pour l’installer dans ce dossier.
 2. À la première demande, collez le code reçu et appuyez sur Entrée. La saisie est invisible. Le code est conservé pour votre compte. Il change à chaque séance.
 3. Saisissez le Riot ID **`Pseudo#TAG`** et validez. Gardez la fenêtre du lanceur ouverte. OBS sélectionne le profil et la collection `LoL Watch` et le navigateur affiche le QR.
 4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR avec l’iPhone en 4G. Dans Safari, touchez **Activer le son**. Toute personne disposant du lien peut voir la partie.
@@ -18,9 +18,9 @@ Le site fonctionne **uniquement pendant la séance**. Gardez le code reçu confi
 
 ## Dépannage
 
-- **Mac et ZIP** — Si Gatekeeper bloque le lanceur, vérifiez sa provenance, puis clic droit → Ouvrir. Si nécessaire, dans Terminal depuis le dossier extrait, lancez `bash LoLWatch-Prof.command`.
+- **Mac et ZIP** — Si Gatekeeper bloque le lanceur, vérifiez sa provenance, puis clic droit → Ouvrir. Si nécessaire, dans Terminal depuis le dossier extrait, lancez `bash lol-watch.command`.
 - **SDK ou Windows** — [Installation manuelle du SDK](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) (`.pkg` sur Mac). Si Smart App Control bloque, utilisez un poste autorisé.
-- **Code refusé ou site absent** — Vérifiez la séance. Pour remplacer le code, lancez `./LoLWatch-Prof.command --nouveau-code` ou `.\LoLWatch-Prof.cmd -NouveauCode`.
+- **Code refusé ou site absent** — Vérifiez la séance. Pour remplacer le code, lancez `./lol-watch.command --nouveau-code` ou `.\lol-watch.cmd -NouveauCode`.
 - **OBS ou image noire** — Vérifiez WebSocket, l’autorisation d’écran et la fenêtre du jeu visible. Relancez OBS après tout changement de permission.
 - **Partie introuvable** — Vérifiez le tag EUW, l’amitié acceptée, le délai Riot et l’accueil de LoL. En cas d’arrêt refusé, quittez le spectateur manuellement.
 - **Safari** — Touchez Lecture, puis Activer le son. Essayez le lecteur MediaMTX ou passez de la 4G au Wi-Fi et scannez de nouveau.

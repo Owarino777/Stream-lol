@@ -37,7 +37,7 @@ Sur Kapsule, `-WithVideoAutoscaling` confie le nombre de relais au HPA vidéo ap
 
 ## Démarrer
 
-**[Tester le projet](docs/INSTALLATION-PROF.md)** — Pendant la séance, double-cliquez sur `LoLWatch-Prof.cmd` sous Windows ou `LoLWatch-Prof.command` sur Mac. Collez le code reçu, saisissez le Riot ID d’un ami et scannez le QR. **S** arrête l’observation. Sous Linux, `./lolwatch-prof.sh` s’arrête au contrôle de LoL.
+**[Tester le projet](docs/INSTALLATION-PROF.md)** — Pendant la séance, double-cliquez sur `lol-watch.cmd` sous Windows ou `lol-watch.command` sur Mac. Collez le code reçu, saisissez le Riot ID d’un ami et scannez le QR. **S** arrête l’observation. Sous Linux, `./lol-watch.sh` s’arrête au contrôle de LoL.
 
 Le lanceur propose l’installation locale du SDK **.NET 10.0.403** de `global.json`. Le dossier `.tools/dotnet` est exclu de Git. [Essai local sous Windows avec Docker et Wi-Fi](docs/TEST-LOCAL.md).
 
