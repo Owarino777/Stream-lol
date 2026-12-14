@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
+using LoLWatch.Web.Relays;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -14,6 +15,106 @@ namespace LoLWatch.Agent.Tests;
 
 public sealed class WebTests
 {
+    [Fact]
+    public async Task DefaultConfigPreservesSingleRelayAndAddsOrigins()
+    {
+        using var factory = new TestFactory();
+        using var client = factory.CreateClient();
+        var config = await client.GetFromJsonAsync<JsonElement>("/api/public/config");
+        Assert.Equal("https://media.example.com", config.GetProperty("relay").GetString());
+        Assert.Equal("https://media.example.com", Assert.Single(config.GetProperty("relays").EnumerateArray()).GetString());
+    }
+
+    [Fact]
+    public async Task KubernetesConfigAndPlayerCspAllowExactlyTheReadyRelayOrigins()
+    {
+        var cluster = new FakeKubernetes();
+        using var factory = new TestFactory(cluster: cluster);
+        using var client = factory.CreateClient();
+        var player = await client.GetAsync("/player.html");
+        Assert.Equal(1, cluster.ListCalls);
+        var response = await client.GetAsync("/api/public/config");
+        var config = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(FakeKubernetes.First, config.GetProperty("relay").GetString());
+        Assert.Equal(new[] { FakeKubernetes.First, FakeKubernetes.Second },
+            config.GetProperty("relays").EnumerateArray().Select(value => value.GetString()));
+        foreach (var page in new[] { response, player })
+        {
+            page.EnsureSuccessStatusCode();
+            var csp = Assert.Single(page.Headers.GetValues("Content-Security-Policy"));
+            Assert.Contains($"frame-src 'self' {FakeKubernetes.First} {FakeKubernetes.Second};", csp);
+            Assert.DoesNotContain("media.example.com", csp);
+        }
+
+        cluster.Clock.Advance();
+        cluster.Pods = [FakeKubernetes.Pod("b")];
+        using var conditional = new HttpRequestMessage(HttpMethod.Get, "/player.html");
+        conditional.Headers.IfNoneMatch.Add(player.Headers.ETag!);
+        var revalidated = await client.SendAsync(conditional);
+        var refreshed = Assert.Single(revalidated.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains($"frame-src 'self' {FakeKubernetes.Second};", refreshed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SessionKeepsChosenRelayForReplayWhipWhepAndQrEvenIfDiscoveryFails(bool testMode)
+    {
+        var cluster = new FakeKubernetes { Pods = [FakeKubernetes.Pod("b")] };
+        using var factory = new TestFactory(testMode: testMode, cluster: cluster);
+        using var admin = factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AdminToken);
+        var path = testMode ? "/api/admin/test-sessions" : "/api/admin/sessions";
+        var request = new { requestId = Guid.NewGuid(), player = "Joueur#EUW" };
+        var response = await admin.PostAsJsonAsync(path, request);
+        response.EnsureSuccessStatusCode();
+        var session = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var id = session.GetProperty("id").GetGuid();
+        var read = $"{FakeKubernetes.Second}/session-{id:N}";
+        Assert.Equal(FakeKubernetes.Second, session.GetProperty("relayBaseUrl").GetString());
+        Assert.Equal(read, session.GetProperty("readUrl").GetString());
+
+        cluster.Clock.Advance();
+        cluster.Forbidden = true;
+        var replay = await admin.PostAsJsonAsync(path, request);
+        replay.EnsureSuccessStatusCode();
+        Assert.Equal(id, (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+        using var viewer = factory.CreateClient();
+        var saved = await viewer.GetFromJsonAsync<JsonElement>($"/api/public/sessions/{id}");
+        Assert.Equal(read, saved.GetProperty("readUrl").GetString());
+        Assert.Equal(read + "/whep", saved.GetProperty("whepUrl").GetString());
+        var qr = saved.GetProperty("qrUrl").GetString();
+        Assert.Equal($"/api/public/sessions/{id}/qr.svg", qr);
+        Assert.Contains("<svg", await viewer.GetStringAsync(qr));
+        using var agent = factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AgentToken);
+        var claim = await agent.PostAsync("/api/agent/claim", null);
+        Assert.Equal(read + "/whip", (await claim.Content.ReadFromJsonAsync<AgentMission>())!.WhipUrl);
+        Assert.Equal(HttpStatusCode.NoContent, (await agent.PostAsync("/api/agent/claim", null)).StatusCode);
+        Assert.Equal(1, cluster.ListCalls);
+        (await viewer.GetAsync("/health")).EnsureSuccessStatusCode();
+        var config = await viewer.GetFromJsonAsync<JsonElement>("/api/public/config");
+        Assert.Empty(config.GetProperty("relays").EnumerateArray());
+        (await admin.PostAsync($"/api/admin/sessions/{id}/stop", null)).EnsureSuccessStatusCode();
+        var stop = await agent.PostAsync("/api/agent/claim", null);
+        Assert.Equal("stop", (await stop.Content.ReadFromJsonAsync<AgentMission>())!.Action);
+    }
+
+    [Fact]
+    public async Task NoReadyRelayDoesNotFallBackToStaticOrReserveTheWorkstation()
+    {
+        var cluster = new FakeKubernetes { Pods = [] };
+        using var factory = new TestFactory(testMode: true, cluster: cluster);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", TestFactory.AdminToken);
+        var config = await client.GetFromJsonAsync<JsonElement>("/api/public/config");
+        Assert.Empty(config.GetProperty("relays").EnumerateArray());
+        var response = await client.PostAsJsonAsync("/api/admin/test-sessions", new { requestId = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("Aucun relais vidéo prêt", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/admin/sessions")).EnumerateArray());
+    }
+
     [Fact]
     public async Task TestModeRunsWithoutRiotKeyAndKeepsNormalSearchDisabled()
     {
@@ -133,7 +234,8 @@ public sealed class WebTests
         Assert.Equal(global::LoadTest.Rounds, body.RootElement.GetProperty("rounds").GetInt32());
     }
 
-    private sealed class TestFactory(bool testMode = false, bool loadTest = false) : WebApplicationFactory<LoLWatch.Web.WebEntryPoint>
+    private sealed class TestFactory(bool testMode = false, bool loadTest = false, FakeKubernetes? cluster = null)
+        : WebApplicationFactory<LoLWatch.Web.WebEntryPoint>
     {
         public const string AdminToken = "admin-integration-test-only";
         public const string AgentToken = "agent-integration-test-only";
@@ -152,11 +254,19 @@ public sealed class WebTests
                 ["TEST_STREAM_ONLY"] = testMode.ToString(),
                 ["LOAD_TEST_ROUTE"] = loadTest.ToString(),
                 ["MEDIAMTX_PUBLIC_URL"] = "https://media.example.com",
+                ["RELAY_DISCOVERY"] = cluster is null ? null : "kubernetes",
+                ["RELAY_URL_TEMPLATE"] = cluster is null ? null : FakeKubernetes.Template,
                 ["SESSIONS_FILE"] = _path
             }));
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IRiotApi>(); services.AddSingleton<IRiotApi, FakeRiot>();
+                if (cluster is not null)
+                {
+                    services.RemoveAll<KubernetesApi>();
+                    services.AddSingleton(_ => cluster.CreateApi());
+                    services.AddSingleton<TimeProvider>(cluster.Clock);
+                }
             });
         }
 
