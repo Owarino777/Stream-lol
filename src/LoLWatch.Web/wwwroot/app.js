@@ -83,7 +83,10 @@ document.getElementById("create-form").addEventListener("submit", async event =>
 });
 function text(tag, value, className) { const node = document.createElement(tag); node.textContent = value; if (className) node.className = className; return node; }
 async function refresh() {
-  const sessions = await api("sessions");
+  const {sessions, activeSessions, maxActiveSessions} = await api("sessions?withCapacity=true");
+  const capacity = document.getElementById("capacity");
+  const count = `${activeSessions} / ${maxActiveSessions} observations en cours`;
+  if (capacity.textContent !== count) capacity.textContent = count;
   document.getElementById("empty").hidden = sessions.length > 0;
   const container = document.getElementById("sessions"); container.replaceChildren();
   for (const session of sessions) {

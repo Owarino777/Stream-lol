@@ -15,6 +15,8 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
     private bool _testStream;
     private (Guid SessionId, MissionResult Result)? _pendingResult;
 
+    internal Guid? CurrentSession => _currentSession;
+
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         Console.WriteLine("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
@@ -25,6 +27,7 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                 if (_pendingResult is { } pending)
                     await ReportAsync(pending.SessionId, pending.Result, cancellationToken);
                 using var claim = await server.PostAsync("api/agent/claim", null, cancellationToken);
+                await AgentHttpClients.ThrowIfGuestExpiredAsync(claim, cancellationToken);
                 if (claim.StatusCode == HttpStatusCode.Unauthorized)
                     throw new AgentException("Accès agent refusé. Vérifie AGENT_TOKEN.");
                 claim.EnsureSuccessStatusCode();
@@ -38,9 +41,9 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                     && await league.GetPhaseAsync(cancellationToken) is "None" or "Lobby")
                 {
                     await obs.StopAsync(cancellationToken, _currentTarget);
-                    await ReportAsync(current, new MissionResult("ended", true, "Observation terminée."), cancellationToken);
                     _streaming = false;
                     _currentSession = null;
+                    await ReportAsync(current, new MissionResult("ended", true, "Observation terminée."), cancellationToken);
                 }
             }
             catch (HttpRequestException)
@@ -121,6 +124,7 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
             try
             {
                 using var response = await server.PostAsJsonAsync($"api/agent/sessions/{sessionId}/result", result, ct);
+                await AgentHttpClients.ThrowIfGuestExpiredAsync(response, ct);
                 response.EnsureSuccessStatusCode();
                 _pendingResult = null;
                 return;

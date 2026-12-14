@@ -30,7 +30,7 @@ builder.Services.AddSingleton(services =>
     ISessionBackend backend = string.IsNullOrWhiteSpace(configuration["DATABASE_URL"])
         ? new FileSessionBackend(configuration["SESSIONS_FILE"] ?? "data/sessions.json")
         : new PostgresSessionBackend(configuration["DATABASE_URL"]!);
-    return new SessionStore(backend);
+    return new SessionStore(backend, services.GetRequiredService<WebSettings>().MaxActiveSessions, services.GetService<TimeProvider>());
 });
 builder.Services.AddSingleton(_ => CreateRiotHttpClient());
 builder.Services.AddSingleton<IRiotApi>(services => new RiotApiClient(services.GetRequiredService<HttpClient>(), services.GetRequiredService<WebSettings>().RiotKey));
@@ -42,6 +42,7 @@ builder.Services.AddRateLimiter(options =>
         { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 var app = builder.Build();
+var clock = app.Services.GetService<TimeProvider>() ?? TimeProvider.System;
 WebSettings settings;
 IRelayDirectory directory;
 try
@@ -84,13 +85,24 @@ app.Use(async (context, next) =>
     {
         var authorization = context.Request.Headers.Authorization.ToString();
         var token = authorization.StartsWith("Bearer ", StringComparison.Ordinal) ? authorization[7..] : null;
-        if (!WebSettings.Matches(token, admin ? settings.AdminToken : settings.AgentToken))
+        DateTimeOffset? expiresAt = null;
+        if (admin ? !WebSettings.Matches(token, settings.AdminToken) : !settings.TryAuthenticateAgent(token, out expiresAt))
         {
             context.Response.StatusCode = 401;
             return;
         }
         if (agent)
         {
+            if (expiresAt is { } deadline)
+            {
+                var elapsed = clock.GetUtcNow() - deadline;
+                if (elapsed >= TimeSpan.Zero && (elapsed >= TimeSpan.FromMinutes(30)
+                    || context.GetEndpoint()?.Metadata.GetMetadata<AllowGuestStop>() is null))
+                {
+                    await GuestExpired().ExecuteAsync(context);
+                    return;
+                }
+            }
             var value = context.Request.Headers["X-LoLWatch-Agent"].ToString();
             if (value.Length != 36 || !Guid.TryParseExact(value, "D", out var id) || id == Guid.Empty
                 || !value.Equals(id.ToString("D"), StringComparison.OrdinalIgnoreCase))
@@ -98,10 +110,14 @@ app.Use(async (context, next) =>
                 await Results.BadRequest(new { title = "En-tête X-LoLWatch-Agent absent ou invalide." }).ExecuteAsync(context);
                 return;
             }
-            context.Features.Set(new AgentIdentity(id));
+            context.Features.Set(new AgentIdentity(id, expiresAt));
         }
     }
     try { await next(context); }
+    catch (GuestExpiredException)
+    {
+        await GuestExpired().ExecuteAsync(context);
+    }
     catch (SessionAccessException)
     {
         await Results.Problem(statusCode: 403, title: "Cette session n'est pas attribuée à cet agent.").ExecuteAsync(context);
@@ -154,7 +170,14 @@ app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store
 });
 var adminApi = app.MapGroup("/api/admin").RequireRateLimiting("api");
 var agentApi = app.MapGroup("/api/agent").RequireRateLimiting("api");
-adminApi.MapGet("/sessions", (SessionStore store) => store.List().Select(AdminSession));
+adminApi.MapGet("/sessions", (SessionStore store, bool? withCapacity) =>
+{
+    var sessions = store.List();
+    var items = sessions.Select(AdminSession);
+    // Keep the original array for existing clients. The admin view uses the same snapshot for its count.
+    if (withCapacity != true) return Results.Ok(items);
+    return Results.Ok(new { sessions = items, activeSessions = SessionStore.CountActive(sessions), store.MaxActiveSessions });
+});
 if (settings.TestStreamOnly)
 {
     // Test mode has no Riot key. Reject before binding IRiotApi.
@@ -167,7 +190,7 @@ if (settings.TestStreamOnly)
     {
         if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
         // On replay, let the store check the original request even if discovery is unavailable.
-        var relay = store.FindRequest(request.RequestId) is { } existing
+        var relay = store.CheckCreation(request.RequestId, null) is { } existing
             ? new Uri(existing.RelayBaseUrl) : await directory.ChooseAsync(store, ct);
         return Results.Ok(AdminSession(store.CreateTest(request.RequestId, relay)));
     });
@@ -179,14 +202,17 @@ else
 }
 adminApi.MapPost("/sessions/{id:guid}/stop", StopSession);
 agentApi.MapGet("/health", () => Results.NoContent());
-agentApi.MapPost("/sessions/{id:guid}/stop", StopSession);
+agentApi.MapPost("/sessions/{id:guid}/stop", StopSession).WithMetadata(new AllowGuestStop());
 agentApi.MapPost("/claim", (HttpContext context, SessionStore store) =>
-    store.Claim(context.Features.GetRequiredFeature<AgentIdentity>().Id) is { } mission ? Results.Ok(mission) : Results.NoContent());
+{
+    var agent = context.Features.GetRequiredFeature<AgentIdentity>();
+    return store.Claim(agent.Id, agent.ExpiresAt) is { } mission ? Results.Ok(mission) : Results.NoContent();
+}).WithMetadata(new AllowGuestStop());
 agentApi.MapPost("/sessions/{id:guid}/result", (HttpContext context, Guid id, MissionResult result, SessionStore store) =>
 {
     store.Report(id, result, context.Features.GetRequiredFeature<AgentIdentity>().Id);
     return Results.NoContent();
-});
+}).WithMetadata(new AllowGuestStop());
 app.MapPost("/api/media/auth", (MediaAuth request, SessionStore store) =>
 {
     var allowedPath = request.Path == "test" || store.CanReadPath(request.Path ?? "");
@@ -196,6 +222,12 @@ app.MapPost("/api/media/auth", (MediaAuth request, SessionStore store) =>
     return allowed ? Results.Ok() : Results.Unauthorized();
 }).RequireRateLimiting("api");
 app.Run();
+
+static IResult GuestExpired() => Results.Json(new
+{
+    code = GuestAccess.ExpiredCode,
+    title = GuestAccess.ExpiredMessage
+}, statusCode: StatusCodes.Status401Unauthorized);
 
 static object AdminSession(SessionRecord s) => new
 {
@@ -222,12 +254,13 @@ async Task<IResult> CreateSessionAsync(HttpContext context, CreateSession reques
     RiotId player;
     try { player = RiotId.Parse(request.Player ?? ""); }
     catch (AgentException error) { return Results.BadRequest(new { title = error.Message }); }
-    var agentId = context.Features.Get<AgentIdentity>()?.Id;
+    var agent = context.Features.Get<AgentIdentity>();
+    var agentId = agent?.Id;
     var session = store.CheckCreation(request.RequestId, agentId);
     if (session is null)
     {
         var game = await riot.FindGameAsync(player, ct);
-        session = store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct), agentId);
+        session = store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct), agentId, agent?.ExpiresAt);
     }
     else if (session.IsTest || session.Player != player.ToString())
         return Results.Conflict(new { title = "Cette demande correspond déjà à un autre joueur." });
@@ -262,5 +295,6 @@ public static class LoadTest { public const int Rounds = 100_000; }
 public sealed record CreateSession(Guid RequestId, string? Player);
 public sealed record CreateTestSession(Guid RequestId);
 public sealed record MediaAuth(string? Action, string? Path, string? Token);
-internal sealed record AgentIdentity(Guid Id);
+internal sealed record AgentIdentity(Guid Id, DateTimeOffset? ExpiresAt);
+internal sealed class AllowGuestStop;
 public partial class Program;

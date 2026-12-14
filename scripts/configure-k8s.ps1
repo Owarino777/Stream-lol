@@ -18,13 +18,15 @@ param(
     # Page 27: enables the bounded /api/public/load route used by k6 (disable it again after the test).
     [switch]$WithLoadTest,
     [switch]$WithVideoAutoscaling,
-    [switch]$TestStreamOnly
+    [switch]$TestStreamOnly,
+    [ValidateRange(1,50)][int]$MaxSessions = 6
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $root = Split-Path -Parent $scripts
-$kubectl = Join-Path $scripts 'kubectl.ps1'
+. "$scripts\seance-tools.ps1"
+$kubectl = Get-WatchTool kubectl
 
 $parsed = $null
 if (-not [System.Net.IPAddress]::TryParse($DatabaseHost, [ref]$parsed) -or $parsed.AddressFamily -ne 'InterNetwork') {
@@ -77,14 +79,10 @@ $mediaDomain = "video.$publicIp.sslip.io"
 Write-Host "Site : https://$appDomain ; workers : $($workers.Count)"
 
 # 2. Secrets, masked prompts.
-function Read-Secret([string]$Label, [string]$Pattern, [string]$Rule) {
-    $secure = Read-Host "$Label (saisie masquee)" -AsSecureString
-    try {
-        $value = [System.Net.NetworkCredential]::new('', $secure).Password
-        if ($value -notmatch $Pattern) { throw "$Label : $Rule" }
-        return $value
-    }
-    finally { $secure.Dispose() }
+function Read-Secret([string]$Label, [string]$Pattern, [string]$Rule, [string]$Name = $Label) {
+    $value = Read-WatchSecret $Name "$Label (saisie masquee)"
+    if ($value -notmatch $Pattern) { throw "$Label : $Rule" }
+    return $value
 }
 $token = '^[A-Za-z0-9_-]{16,256}$'
 $tokenRule = '16 a 256 lettres, chiffres, - ou _.'
@@ -95,8 +93,8 @@ $publish = Read-Secret 'MEDIAMTX_PUBLISH_TOKEN' $token $tokenRule
 if (@($admin, $agent, $publish | Select-Object -Unique).Count -ne 3) {
     throw 'ADMIN_TOKEN, AGENT_TOKEN et MEDIAMTX_PUBLISH_TOKEN doivent etre differents.'
 }
-$dbPassword = Read-Secret 'Mot de passe PostgreSQL' '^[A-Za-z0-9_-]{16,128}$' 'le meme que pour terraform-scaleway.ps1 -Module kapsule.'
-$scwSecret = Read-Secret 'Secret key Scaleway (lecture du registre)' '^[A-Za-z0-9-]{36}$' 'secret key Scaleway (36 caracteres).'
+$dbPassword = Read-Secret 'Mot de passe PostgreSQL' '^[A-Za-z0-9_-]{16,128}$' 'le meme que pour terraform-scaleway.ps1 -Module kapsule.' DB_PASSWORD
+$scwSecret = Read-Secret 'Secret key Scaleway (lecture du registre)' '^[A-Za-z0-9-]{36}$' 'secret key Scaleway (36 caracteres).' SCW_SECRET_KEY
 
 $auth = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("nologin:$scwSecret"))
 $dockerConfig = '{"auths":{"' + $registry + '":{"username":"nologin","password":"' + $scwSecret + '","auth":"' + $auth + '"}}}'
@@ -121,6 +119,7 @@ data:
   MEDIAMTX_PUBLIC_URL: 'https://$mediaDomain'
   RELAY_URL_TEMPLATE: 'https://video.{ip}.sslip.io'
   SESSIONS_FILE: /app/data/sessions.json
+  MAX_ACTIVE_SESSIONS: '$MaxSessions'
   LOAD_TEST_ROUTE: '$(if ($WithLoadTest) { 'true' } else { 'false' })'
   TEST_STREAM_ONLY: '$(if ($TestStreamOnly) { 'true' } else { 'false' })'
 ---
@@ -148,9 +147,10 @@ data:
 "@
 $riot = $admin = $agent = $publish = $dbPassword = $scwSecret = $auth = $dockerConfig = $databaseUrl = $null
 try {
-    $setup | & $kubectl apply --server-side --field-manager=lol-watch -f -
+    $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Creation du namespace, de la configuration ou des secrets refusee.' }
 }
+catch { throw 'Creation du namespace, de la configuration ou des secrets refusee.' }
 finally {
     $setup = $null
     [GC]::Collect()

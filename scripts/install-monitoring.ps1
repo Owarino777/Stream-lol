@@ -3,8 +3,9 @@ param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$kubectl = Join-Path $scripts 'kubectl.ps1'
-$helm = Join-Path $scripts 'helm.ps1'
+. "$scripts\seance-tools.ps1"
+$kubectl = Get-WatchTool kubectl
+$helm = Get-WatchTool helm
 $dashboard = Join-Path (Split-Path -Parent $scripts) 'k8s\monitoring\dashboard-lol-watch.json'
 
 function Invoke-MonitoringHelm {
@@ -52,7 +53,7 @@ if ($Uninstall) {
         }
         & $kubectl delete namespace obs --ignore-not-found --timeout=5m
         if ($LASTEXITCODE -ne 0) { throw 'Suppression du namespace obs inachevee.' }
-        & docker volume rm lol-watch-helm-cache lol-watch-helm-config
+        & (Get-WatchTool Docker) volume rm lol-watch-helm-cache lol-watch-helm-config
         if ($LASTEXITCODE -ne 0) { throw 'Supervision retiree du cluster, mais volumes Helm locaux encore presents.' }
     }
     Write-Host 'Supervision retiree du cluster.'
@@ -61,10 +62,10 @@ if ($Uninstall) {
 
 $json = [System.IO.File]::ReadAllText($dashboard)
 if (($json | ConvertFrom-Json).uid -ne 'lol-watch') { throw 'Tableau de bord lol-watch invalide.' }
-$secure = Read-Host 'Mot de passe administrateur de Grafana (16 caracteres minimum)' -AsSecureString
+$password = Read-WatchSecret GRAFANA_PASSWORD 'Mot de passe administrateur de Grafana (16 caracteres minimum)'
 $bytes = $null
 try {
-    if ($secure.Length -lt 16) { throw 'Le mot de passe Grafana doit contenir au moins 16 caracteres.' }
+    if ($password.Length -lt 16) { throw 'Le mot de passe Grafana doit contenir au moins 16 caracteres.' }
     if (-not $owner) {
         @'
 apiVersion: v1
@@ -78,7 +79,7 @@ metadata:
     }
 
     # Base64 permet les guillemets, accents et autres caracteres sans interpolation YAML.
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes([System.Net.NetworkCredential]::new('', $secure).Password)
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($password)
     $setup = @"
 apiVersion: v1
 kind: Secret
@@ -91,11 +92,12 @@ data:
   admin-password: "$([Convert]::ToBase64String($bytes))"
 "@
     # Ne recuperer que le numero de version Kubernetes, sans les donnees du Secret.
-    $revision = $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - -o 'jsonpath={.metadata.resourceVersion}'
+    try { $revision = $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - -o 'jsonpath={.metadata.resourceVersion}' 2>$null }
+    catch { throw 'Application du Secret grafana-admin impossible.' }
     if ($LASTEXITCODE -ne 0 -or -not $revision) { throw 'Application du Secret grafana-admin impossible.' }
 }
 finally {
-    $secure.Dispose()
+    $password = $null
     if ($bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }
     $setup = $bytes = $null
 }

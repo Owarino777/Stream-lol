@@ -2,7 +2,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Core.Domain;
 
@@ -17,8 +19,9 @@ internal sealed class WatchConsole(HttpClient server)
         if (Console.IsInputRedirected)
             throw new AgentException("Ouvre le lanceur dans un terminal interactif pour utiliser le mode observation.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var resume = worker.CurrentSession;
         var missions = worker.RunAsync(lifetime.Token);
-        var prompt = PromptAsync(lifetime.Token);
+        var prompt = PromptAsync(resume, lifetime.Token);
         await Task.WhenAny(missions, prompt);
         await lifetime.CancelAsync();
         try { await Task.WhenAll(missions, prompt); }
@@ -28,17 +31,48 @@ internal sealed class WatchConsole(HttpClient server)
     internal static RiotId? ParsePlayer(string? input) => string.IsNullOrWhiteSpace(input) ? null : RiotId.Parse(input);
     internal static bool IsStop(char key) => key is 's' or 'S';
 
-    private async Task PromptAsync(CancellationToken ct)
+    // A background Console.ReadLine would survive cancellation and could consume or echo the next masked code.
+    private static async Task<string> ReadPlayerLineAsync(CancellationToken ct)
+    {
+        var text = new StringBuilder();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!Console.KeyAvailable)
+            {
+                await Task.Delay(60, ct);
+                continue;
+            }
+            var key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                Console.WriteLine();
+                return text.ToString();
+            }
+            if (key.Key == ConsoleKey.Backspace && text.Length != 0)
+            {
+                text.Length--;
+                Console.Write("\b \b");
+            }
+            else if (!char.IsControl(key.KeyChar) && text.Length <= 200)
+            {
+                text.Append(key.KeyChar);
+                Console.Write(key.KeyChar);
+            }
+        }
+    }
+
+    private async Task PromptAsync(Guid? resume, CancellationToken ct)
     {
         using var viewer = AgentHttpClients.CreatePublic();
         viewer.BaseAddress = server.BaseAddress;
         string? pendingPlayer = null;
         Guid requestId = default;
-        Guid? failed = null;
+        Guid? failed = resume is { } id ? await FollowAsync(viewer, new Session(id, "Resuming"), ct) : null;
         while (!ct.IsCancellationRequested)
         {
             Console.Write("\nRiot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : ");
-            var input = await Task.Run(Console.ReadLine, ct).WaitAsync(ct);
+            var input = await ReadPlayerLineAsync(ct);
             try
             {
                 if (failed is { } previous && input is { Length: 1 } && IsStop(input[0]))
@@ -69,6 +103,7 @@ internal sealed class WatchConsole(HttpClient server)
     internal async Task<Session> CreateAsync(Guid requestId, RiotId player, CancellationToken ct)
     {
         using var response = await server.PostAsJsonAsync("api/agent/sessions", new { requestId, player = player.ToString() }, ct);
+        await AgentHttpClients.ThrowIfGuestExpiredAsync(response, ct);
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             var body = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
@@ -80,6 +115,8 @@ internal sealed class WatchConsole(HttpClient server)
             {
                 "Joueur introuvable. Vérifie le pseudo et le tag." or "Aucune partie active accessible pour ce joueur sur EUW." => title,
                 "Tu as déjà une observation en cours. Arrête-la (S) avant d'en lancer une autre." => title,
+                _ when title is not null && Regex.IsMatch(title,
+                    @"\ACapacité atteinte : (?:[1-9]|[1-4][0-9]|50) observations en cours\. Réessaie dans quelques minutes\.\z") => title,
                 _ when title?.StartsWith("Le poste est déjà réservé", StringComparison.Ordinal) == true => "Une autre session est en cours. Attends sa fin.",
                 _ when title?.StartsWith("Aucun relais", StringComparison.Ordinal) == true => "Aucun relais vidéo prêt. Réessaie dans quelques instants.",
                 _ => "Observation refusée. Vérifie la partie EUW et demande au responsable de vérifier le site et la clé Riot."
@@ -103,6 +140,7 @@ internal sealed class WatchConsole(HttpClient server)
                 Console.WriteLine(displayed switch
                 {
                     "Queued" => "Session en attente.",
+                    "Resuming" => "Reprise du suivi de l’observation.",
                     "Starting" => "Démarrage du spectateur et de la diffusion…",
                     "Streaming" => "Diffusion en cours. Scanne le QR avec ton téléphone.",
                     "Stopping" => "Arrêt demandé. Attends la confirmation.",
@@ -147,8 +185,11 @@ internal sealed class WatchConsole(HttpClient server)
     internal async Task StopAsync(Guid id, CancellationToken ct)
     {
         using var response = await server.PostAsync($"api/agent/sessions/{id}/stop", null, ct);
+        await AgentHttpClients.ThrowIfGuestExpiredAsync(response, ct);
         if (response.StatusCode == HttpStatusCode.Forbidden)
             throw new AgentException("Arrêt refusé. Cette session appartient à un autre agent.");
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new AgentException("Arrêt de l’ancienne observation refusé. Vérifie OBS et le jeu sur ce poste avant de réessayer.");
         response.EnsureSuccessStatusCode();
     }
 

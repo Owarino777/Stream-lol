@@ -8,3 +8,4 @@ data
 artifacts
 .env*
 infra
+infra-kapsule

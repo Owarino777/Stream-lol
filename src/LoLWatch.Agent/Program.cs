@@ -119,12 +119,12 @@ try
             var publishToken = code?.PublishToken ?? Environment.GetEnvironmentVariable("MEDIAMTX_PUBLISH_TOKEN")
                 ?? ConsoleAgent.ReadSecret("Clé de publication MediaMTX (saisie masquée) : ", ct: ct);
             // The agent uses these in memory. Neither OBS nor the browser should inherit them.
-            foreach (var name in new[] { "AGENT_TOKEN", "MEDIAMTX_PUBLISH_TOKEN", "ADMIN_TOKEN", "RIOT_API_KEY" })
+            foreach (var name in new[] { "AGENT_TOKEN", "GUEST_AGENT_TOKEN", "MEDIAMTX_PUBLISH_TOKEN", "ADMIN_TOKEN", "RIOT_API_KEY" })
                 Environment.SetEnvironmentVariable(name, null);
             using var server = AgentWorker.CreateServerClient(code?.Server ?? serverAddress!, token, agentId);
             var obs = await ObsController.PrepareAsync(publishToken, ct, professor || watch);
             var worker = new AgentWorker(server, league, obs);
-            if (watch || professor) await new WatchConsole(server).RunAsync(worker, ct);
+            if (watch || professor) await ProfessorSetup.RunWatchAsync(server, worker, agentId, publishToken, professor, ct);
             else await worker.RunAsync(ct);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }
@@ -142,7 +142,7 @@ try
     await new ConsoleAgent(riotHttp, league).RunAsync(CancellationToken.None);
     return 0;
 }
-catch (AgentException error)
+catch (Exception error) when (error is AgentException or GuestExpiredException)
 {
     Console.Error.WriteLine($"Erreur : {error.Message}");
     return 1;

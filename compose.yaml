@@ -11,6 +11,7 @@ services:
       # WebSettings requires the key only when running real games.
       RIOT_API_KEY: ${RIOT_API_KEY:-}
       TEST_STREAM_ONLY: ${TEST_STREAM_ONLY:-false}
+      MAX_ACTIVE_SESSIONS: ${MAX_ACTIVE_SESSIONS:-6}
       MEDIAMTX_PUBLIC_URL: ${MEDIAMTX_PUBLIC_URL:-http://127.0.0.1:8889}
       SESSIONS_FILE: /app/data/sessions.json
     ports:

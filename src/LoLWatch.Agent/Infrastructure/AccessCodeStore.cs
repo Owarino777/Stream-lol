@@ -37,6 +37,13 @@ internal sealed class AccessCodeStore(string directory)
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
+    public void Clear()
+    {
+        if (new DirectoryInfo(directory).LinkTarget is not null)
+            throw new AgentException("Le dossier d’accès ne peut pas être un lien symbolique.");
+        if (File.Exists(_file)) File.Delete(_file);
+    }
+
     public void Save(string code)
     {
         if (new DirectoryInfo(directory).LinkTarget is not null)

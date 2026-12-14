@@ -34,6 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\seance-tools.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $command = $TerraformArguments[0]
 $arguments = @()
@@ -82,7 +83,8 @@ else {
     $workdir = '/work'
     $mounts = @("type=bind,source=$moduleDirectory,target=$workdir")
 }
-if ($command -eq 'plan' -and -not (Test-Path -LiteralPath (Join-Path $moduleDirectory 'terraform.tfvars'))) {
+if ($command -eq 'plan' -and (Get-WatchTool Docker) -eq 'docker' -and
+    -not (Test-Path -LiteralPath (Join-Path $moduleDirectory 'terraform.tfvars'))) {
     throw "Copier terraform.tfvars.example en terraform.tfvars dans $moduleDirectory et le remplir (identifiants seulement, aucune cle)."
 }
 foreach ($argument in $arguments) {
@@ -90,36 +92,20 @@ foreach ($argument in $arguments) {
 }
 if ($command -in @('plan', 'apply')) { $arguments = @('-input=false') + $arguments }
 
-function Read-MaskedValue([string]$Label) {
-    $secure = Read-Host $Label -AsSecureString
-    try {
-        $value = [System.Net.NetworkCredential]::new('', $secure).Password
-        if ($value -match "[`r`n]") { throw 'Retour a la ligne interdit dans une cle.' }
-        return $value
-    }
-    finally { $secure.Dispose() }
-}
-
 $lines = @('', '', '')
 if ($command -in @('plan', 'apply')) {
-    $lines[0] = Read-MaskedValue 'Access key Scaleway'
-    $lines[1] = Read-MaskedValue 'Secret key Scaleway'
-    if ([string]::IsNullOrWhiteSpace($lines[0]) -or [string]::IsNullOrWhiteSpace($lines[1])) {
-        throw 'Les deux cles API Scaleway sont necessaires.'
-    }
+    $lines[0] = Read-WatchSecret SCW_ACCESS_KEY 'Access key Scaleway'
+    $lines[1] = Read-WatchSecret SCW_SECRET_KEY 'Secret key Scaleway'
 }
 if ($Module -eq 'kapsule' -and $command -in @('plan', 'apply')) {
     # Ephemeral variable: Terraform needs it again at apply time, even with a saved plan.
-    $lines[2] = Read-MaskedValue 'Mot de passe PostgreSQL (saisie masquee)'
-    if ($lines[2] -cnotmatch '^[A-Za-z0-9_-]{16,128}$' -or $lines[2] -cnotmatch '[A-Z]' -or $lines[2] -cnotmatch '[a-z]' -or
-        $lines[2] -notmatch '[0-9]' -or $lines[2] -notmatch '[-_]') {
-        throw 'Mot de passe PostgreSQL : 16 a 128 lettres, chiffres, - ou _ (avec majuscule, minuscule, chiffre et - ou _).'
-    }
+    $lines[2] = Read-WatchSecret DB_PASSWORD 'Mot de passe PostgreSQL (saisie masquee)'
+    Assert-WatchDatabasePassword $lines[2]
 }
 if ($WithAppSecrets -and $command -eq 'plan') {
     $secrets = [ordered]@{}
     foreach ($name in @('RIOT_API_KEY', 'ADMIN_TOKEN', 'AGENT_TOKEN', 'MEDIAMTX_PUBLISH_TOKEN')) {
-        $secrets[$name] = Read-MaskedValue "$name (saisie masquee)"
+        $secrets[$name] = Read-WatchSecret $name "$name (saisie masquee)"
     }
     $lines[2] = $secrets | ConvertTo-Json -Compress
     $secrets.Clear()
@@ -148,7 +134,7 @@ $dockerArguments += @('--entrypoint', '/bin/sh', 'hashicorp/terraform:1.17.1', '
 $payload = ($lines -join "`n") + "`n"
 $lines = $null
 try {
-    $payload | & docker @dockerArguments
+    $payload | & (Get-WatchTool Docker) @dockerArguments
     $code = $LASTEXITCODE
 }
 finally {
