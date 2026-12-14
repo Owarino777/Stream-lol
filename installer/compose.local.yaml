@@ -1,0 +1,17 @@
+services:
+  web:
+    restart: "no"
+    cpus: 2
+    ports:
+      # The agent accepts HTTP control requests only on loopback.
+      - "127.0.0.1:5080:8080"
+  mediamtx:
+    restart: "no"
+    cpus: 2
+    environment:
+      MTX_WEBRTCALLOWORIGINS: "${MEDIAMTX_PUBLIC_URL},http://${WEB_BIND}:5080"
+    # Replace the wildcard WebRTC ports of the shared deployment.
+    ports: !override
+      - "${MEDIA_BIND}:8889:8889/tcp"
+      - "${MEDIA_BIND}:8189:8189/udp"
+      - "${MEDIA_BIND}:8189:8189/tcp"

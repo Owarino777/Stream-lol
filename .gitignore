@@ -1,4 +1,5 @@
 .tools/
+installer/.build/
 **/bin/
 **/obj/
 artifacts/

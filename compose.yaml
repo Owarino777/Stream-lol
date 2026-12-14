@@ -8,7 +8,9 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Configure ADMIN_TOKEN}
       AGENT_TOKEN: ${AGENT_TOKEN:?Configure AGENT_TOKEN}
       MEDIAMTX_PUBLISH_TOKEN: ${MEDIAMTX_PUBLISH_TOKEN:?Configure MEDIAMTX_PUBLISH_TOKEN}
-      RIOT_API_KEY: ${RIOT_API_KEY:?Configure RIOT_API_KEY}
+      # WebSettings requires the key only when running real games.
+      RIOT_API_KEY: ${RIOT_API_KEY:-}
+      TEST_STREAM_ONLY: ${TEST_STREAM_ONLY:-false}
       MEDIAMTX_PUBLIC_URL: ${MEDIAMTX_PUBLIC_URL:-http://127.0.0.1:8889}
       SESSIONS_FILE: /app/data/sessions.json
     ports:

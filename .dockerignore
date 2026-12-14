@@ -1,5 +1,6 @@
 .git
 .tools
+installer/.build
 **/bin
 **/obj
 tests
