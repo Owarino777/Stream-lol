@@ -1,6 +1,21 @@
 # Incidents connus et diagnostic
 
-État au 6 novembre 2026. Ce guide conserve les constats utiles aux essais réels. Les causes non démontrées sont signalées comme hypothèses. Ne pas joindre de clé Riot, de clé spectateur, de mot de passe OBS ou de lockfile à un signalement.
+État au 14 décembre 2026. Ce guide conserve les constats utiles aux essais réels. Les causes non démontrées sont signalées comme hypothèses. Ne pas joindre de clé Riot, de clé spectateur, de PUUID, de mot de passe OBS ou de lockfile à un signalement.
+
+## Observation depuis le patch 16.24 : amis seulement
+
+Le 14 décembre, le jeu lancé avec les trois arguments habituels s'est arrêté au démarrage de `GridSpectator`. Le journal signale deux arguments manquants.
+
+```text
+ReplaySpectatorDataSource: grid spectating requires -SpectatorKey and -TargetPuuid (key missing, puuid missing).
+Replay grid connection failed
+```
+
+La clé `observers.encryptionKey` de Riot reste dans le premier argument. Réutilisée pour `-SpectatorKey`, elle a laissé le téléchargement bloqué à « Fetch MetaData Phase ».
+
+Depuis le menu local comme depuis le web, l'agent cherche le Riot ID dans `GET /lol-chat/v1/friends` du client LoL. Il ajoute au lancement la clé `lol.spectatorKey` de l'ami et son `puuid` local pour `-TargetPuuid`. Ces champs restent à confirmer sur une présence réelle.
+
+**Il faut un ami en partie observable.** Ajoute le joueur au compte connecté sur le poste de l'agent et attends qu'il soit en partie. Si l'ami est introuvable ou si les données nécessaires manquent, l'agent explique le problème sans lancer le jeu.
 
 ## Chargement spectateur intermittent
 
