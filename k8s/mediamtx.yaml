@@ -13,7 +13,9 @@ data:
     authMethod: http
     # Le Service api (port 80) remplace http://web:8080 du Compose.
     authHTTPAddress: http://api.lol.svc.cluster.local/api/media/auth
-    authHTTPExclude: []
+    # Métriques lues par Prometheus dans le cluster (port 9998 non publié sur le worker) : sans appel à l'API.
+    authHTTPExclude:
+      - action: metrics
     api: false
     metrics: true
     metricsAddress: :9998
@@ -46,6 +48,9 @@ spec:
   template:
     metadata:
       labels: {app: mediamtx}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9998"
     spec:
       affinity:
         podAntiAffinity:

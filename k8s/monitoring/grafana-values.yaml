@@ -1,0 +1,183 @@
+# Accès depuis le poste par scripts/grafana.ps1 uniquement.
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 3000
+ingress:
+  enabled: false
+persistence:
+  enabled: false
+deploymentStrategy:
+  type: Recreate
+admin:
+  existingSecret: grafana-admin
+  userKey: admin-user
+  passwordKey: admin-password
+
+# La configuration est montée directement par le chart, sans veille sur l'API Kubernetes.
+rbac:
+  create: false
+automountServiceAccountToken: false
+testFramework:
+  enabled: false
+initChownData:
+  enabled: false
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 400m, memory: 384Mi}
+# Le chart crée aussi ce conteneur d'initialisation pour un tableau de bord local.
+downloadDashboards:
+  resources:
+    requests: {cpu: 5m, memory: 8Mi}
+    limits: {cpu: 50m, memory: 32Mi}
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-server.monitoring.svc.cluster.local:80
+        isDefault: true
+        editable: false
+        jsonData:
+          timeInterval: 15s
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards/default
+
+dashboards:
+  default:
+    lol-watch:
+      json: |
+        {
+          "uid": "lol-watch",
+          "title": "LoL Watch — API et relais",
+          "schemaVersion": 39,
+          "timezone": "browser",
+          "time": {"from": "now-15m", "to": "now"},
+          "refresh": "15s",
+          "graphTooltip": 1,
+          "panels": [
+            {
+              "id": 1,
+              "title": "API · Pods du Deployment",
+              "description": "Nombre de réplicas observés, y compris les pods qui ne sont pas encore prêts.",
+              "type": "timeseries",
+              "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+              "datasource": {"type": "prometheus", "uid": "prometheus"},
+              "targets": [
+                {
+                  "refId": "A",
+                  "expr": "kube_deployment_status_replicas{namespace=\"lol\",deployment=\"api\"}",
+                  "legendFormat": "Pods observés"
+                }
+              ],
+              "fieldConfig": {
+                "defaults": {
+                  "min": 0, "decimals": 0,
+                  "custom": {"axisSoftMax": 6, "lineInterpolation": "stepAfter", "fillOpacity": 12}
+                },
+                "overrides": []
+              },
+              "options": {"legend": {"showLegend": true, "calcs": ["lastNotNull"]}}
+            },
+            {
+              "id": 2,
+              "title": "API · Réplicas demandés par le HPA",
+              "description": "Le HPA api vise 60 % de la demande CPU moyenne, entre 1 et 6 pods. Ce panneau reste vide avant son activation.",
+              "type": "timeseries",
+              "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+              "datasource": {"type": "prometheus", "uid": "prometheus"},
+              "targets": [
+                {
+                  "refId": "A",
+                  "expr": "kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"lol\",horizontalpodautoscaler=\"api\"}",
+                  "legendFormat": "Réplicas désirés"
+                }
+              ],
+              "fieldConfig": {
+                "defaults": {
+                  "min": 0, "decimals": 0,
+                  "color": {"mode": "fixed", "fixedColor": "blue"},
+                  "custom": {"axisSoftMax": 6, "lineInterpolation": "stepAfter", "fillOpacity": 12}
+                },
+                "overrides": []
+              },
+              "options": {"legend": {"showLegend": true, "calcs": ["lastNotNull"]}}
+            },
+            {
+              "id": 3,
+              "title": "API · CPU par pod sur une minute",
+              "description": "La cible du HPA correspond à 60 mCPU en moyenne par pod pour une demande de 100 mCPU. Le HPA utilise les mesures de Metrics Server.",
+              "type": "timeseries",
+              "gridPos": {"x": 0, "y": 8, "w": 24, "h": 9},
+              "datasource": {"type": "prometheus", "uid": "prometheus"},
+              "targets": [
+                {
+                  "refId": "A",
+                  "expr": "1000 * sum by (pod) (rate(container_cpu_usage_seconds_total{job=\"kubelet-resource\",namespace=\"lol\",pod=~\"api-.+\",container=\"api\"}[1m]))",
+                  "legendFormat": "{{pod}}"
+                }
+              ],
+              "fieldConfig": {
+                "defaults": {
+                  "min": 0, "unit": "suffix: mCPU", "decimals": 1,
+                  "custom": {"axisSoftMax": 100, "lineWidth": 2, "thresholdsStyle": {"mode": "dashed"}},
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [{"value": null, "color": "green"}, {"value": 60, "color": "orange"}]
+                  }
+                },
+                "overrides": []
+              },
+              "options": {
+                "tooltip": {"mode": "multi", "sort": "desc"},
+                "legend": {"showLegend": true, "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max"]}
+              }
+            },
+            {
+              "id": 4,
+              "title": "Collecte Prometheus · Dernier état par cible",
+              "description": "Une cible en échec reste visible. Une cible absente de la découverte ne produit aucune série up.",
+              "type": "stat",
+              "gridPos": {"x": 0, "y": 17, "w": 24, "h": 6},
+              "datasource": {"type": "prometheus", "uid": "prometheus"},
+              "targets": [
+                {
+                  "refId": "A",
+                  "expr": "up",
+                  "instant": true,
+                  "range": false,
+                  "legendFormat": "{{job}} · {{instance}}"
+                }
+              ],
+              "fieldConfig": {
+                "defaults": {
+                  "mappings": [
+                    {"type": "value", "options": {
+                      "0": {"text": "Échec (0)", "color": "red"},
+                      "1": {"text": "OK (1)", "color": "green"}
+                    }}
+                  ]
+                },
+                "overrides": []
+              },
+              "options": {
+                "reduceOptions": {"values": false, "calcs": ["lastNotNull"], "fields": ""},
+                "textMode": "value_and_name",
+                "colorMode": "value",
+                "graphMode": "none"
+              }
+            }
+          ]
+        }
