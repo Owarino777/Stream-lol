@@ -2,7 +2,6 @@
 let accessToken = "";
 let timer;
 const feedback = document.getElementById("feedback");
-const states = {Queued:"En attente de l’agent",Starting:"Démarrage de la diffusion",Streaming:"Diffusion en cours",Stopping:"Arrêt demandé",Completed:"Terminée",Failed:"Échec — vérifier le poste Windows"};
 function message(text, error = false) { feedback.textContent = text; feedback.className = error ? "error" : "success"; }
 function newRequestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -30,7 +29,7 @@ document.getElementById("login-form").addEventListener("submit", async event => 
     document.getElementById("page-title").textContent = config.testStreamOnly ? "Tester la diffusion sur mobile" : "Regarder une partie sur mobile";
     document.getElementById("intro").textContent = config.testStreamOnly
       ? "Vérifie la vidéo et le son avec une fenêtre de test, puis arrête la diffusion à distance."
-      : "Recherche un joueur sur EUW. Ton poste Windows lancera l’observation et diffusera la partie.";
+      : "Recherche un joueur sur EUW. Ton poste lancera l’observation et diffusera la partie.";
     document.getElementById("access").value = "";
     document.getElementById("login").hidden = true;
     document.getElementById("control").hidden = false;
@@ -39,7 +38,7 @@ document.getElementById("login-form").addEventListener("submit", async event => 
     document.getElementById("test-control").hidden = !config.testStreamOnly;
     document.getElementById("setup-help").textContent = config.testStreamOnly
       ? "Ouvre OBS et connecte l’agent au serveur. Aucune connexion à LoL ou à Riot n’est nécessaire pour ce test."
-      : "Avant de commencer, ouvre LoL et OBS sur le poste Windows, puis connecte l’agent au serveur.";
+      : "Avant de commencer, ouvre LoL et OBS sur le poste de diffusion, puis connecte l’agent au serveur.";
     document.getElementById(config.testStreamOnly ? "start-test" : "player").focus();
     message("Connexion établie.");
     clearInterval(timer);

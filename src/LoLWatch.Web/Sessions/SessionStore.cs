@@ -18,8 +18,21 @@ public sealed class SessionStore
 
     public SessionRecord? Get(Guid id) => _backend.Read(data => data.Sessions.Find(s => s.Id == id));
 
-    public SessionRecord? FindRequest(Guid requestId) =>
-        _backend.Read(data => data.Sessions.Find(s => s.RequestId == requestId));
+    public SessionRecord? FindRequest(Guid requestId, Guid? agentId = null) =>
+        _backend.Read(data => FindRequest(data, requestId, agentId));
+
+    private static SessionRecord? FindRequest(SessionData data, Guid requestId, Guid? agentId)
+    {
+        var existing = data.Sessions.Find(s => s.RequestId == requestId);
+        if (existing is not null) CheckAssignment(existing, agentId);
+        return existing;
+    }
+
+    // Only the administrator can operate without an agent ID.
+    private static void CheckAssignment(SessionRecord session, Guid? agentId)
+    {
+        if (agentId.HasValue && session.AgentId != agentId) throw new SessionAccessException();
+    }
 
     public IReadOnlyList<SessionRecord> List() =>
         _backend.Read(data => data.Sessions.OrderByDescending(s => s.CreatedAtUtc).Take(50).ToArray());
@@ -29,21 +42,22 @@ public sealed class SessionStore
             .CountBy(s => s.RelayBaseUrl, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(StringComparer.OrdinalIgnoreCase));
 
-    public SessionRecord Create(Guid requestId, RiotId player, ActiveGame game, Uri relay)
+    public SessionRecord Create(Guid requestId, RiotId player, ActiveGame game, Uri relay, Guid? agentId = null)
     {
         if (!game.CanSpectate) throw new AgentException("Aucune clé spectateur disponible pour cette partie.");
-        return CreateSession(requestId, player.ToString(), game, relay);
+        return CreateSession(requestId, player.ToString(), game, relay, agentId);
     }
 
     public SessionRecord CreateTest(Guid requestId, Uri relay) =>
-        CreateSession(requestId, "Test de diffusion", null, relay);
+        CreateSession(requestId, "Test de diffusion", null, relay, null);
 
-    private SessionRecord CreateSession(Guid requestId, string player, ActiveGame? game, Uri relay)
+    private SessionRecord CreateSession(Guid requestId, string player, ActiveGame? game, Uri relay, Guid? agentId)
     {
         if (requestId == Guid.Empty) throw new AgentException("Identifiant de demande requis.");
         return _backend.Write(data =>
         {
-            var existing = data.Sessions.Find(s => s.RequestId == requestId);
+            // Repeat the ownership check under the write lock in case two agents raced.
+            var existing = FindRequest(data, requestId, agentId);
             if (existing is not null)
             {
                 if (existing.Player != player || existing.IsTest != (game is null))
@@ -55,7 +69,7 @@ public sealed class SessionStore
             var now = DateTimeOffset.UtcNow;
             var session = new SessionRecord(Guid.NewGuid(), requestId, player, game?.GameId ?? 0,
                 relay.AbsoluteUri.TrimEnd('/'), SessionState.Queued, now, now, null)
-            { IsTest = game is null };
+            { IsTest = game is null, AgentId = agentId };
             data.Sessions.Add(session);
             if (game is not null) data.Games[session.Id] = game;
             // Bounded history; spectator keys are dropped as soon as the agent receives them.
@@ -65,9 +79,10 @@ public sealed class SessionStore
         });
     }
 
-    public void RequestStop(Guid id) => _backend.Write(data =>
+    public void RequestStop(Guid id, Guid? agentId = null) => _backend.Write(data =>
     {
         var session = data.Sessions.Find(s => s.Id == id) ?? throw new AgentException("Session introuvable.");
+        CheckAssignment(session, agentId);
         if (session.State is SessionState.Completed or SessionState.Stopping) return 0;
         if (session.State == SessionState.Failed && data.Sessions.Any(s => s.Id != id && IsActive(s.State)))
             throw new AgentException("Une autre session est active. Vérifie le poste avant d'arrêter cette ancienne observation.");
@@ -80,19 +95,21 @@ public sealed class SessionStore
         return 0;
     });
 
-    public AgentMission? Claim() => _backend.Write(data =>
+    public AgentMission? Claim(Guid agentId) => _backend.Write(data =>
     {
-        var stop = data.Sessions.Find(s => s.State == SessionState.Stopping && !data.StopDelivered.Contains(s.Id));
+        var stop = data.Sessions.Find(s => s.State == SessionState.Stopping
+            && s.AgentId == agentId && !data.StopDelivered.Contains(s.Id));
         if (stop is not null)
         {
             data.StopDelivered.Add(stop.Id);
             data.Changed = true;
             return new AgentMission { SessionId = stop.Id, Action = "stop" };
         }
-        var queued = data.Sessions.Find(s => s.State == SessionState.Queued);
+        var queued = data.Sessions.Find(s => s.State == SessionState.Queued
+            && (s.AgentId is null || s.AgentId == agentId));
         if (queued is null) return null;
         var game = queued.IsTest ? null : data.Games[queued.Id];
-        data.Update(queued with { State = SessionState.Starting, UpdatedAtUtc = DateTimeOffset.UtcNow });
+        data.Update(queued with { AgentId = agentId, State = SessionState.Starting, UpdatedAtUtc = DateTimeOffset.UtcNow });
         // The key is only needed for this delivery: forget it right away.
         data.Games.Remove(queued.Id);
         return new AgentMission
@@ -108,9 +125,10 @@ public sealed class SessionStore
         };
     });
 
-    public void Report(Guid id, MissionResult result) => _backend.Write(data =>
+    public void Report(Guid id, MissionResult result, Guid agentId) => _backend.Write(data =>
     {
         var session = data.Sessions.Find(s => s.Id == id) ?? throw new AgentException("Session introuvable.");
+        CheckAssignment(session, agentId);
         if (session.State is SessionState.Completed or SessionState.Failed) return 0;
         if (result.Action == "start" && result.Success && session.State == SessionState.Streaming) return 0;
         if (result.Action is not ("start" or "stop" or "ended"))
@@ -142,6 +160,8 @@ public sealed class SessionStore
     internal static bool IsActive(SessionState state) =>
         state is SessionState.Queued or SessionState.Starting or SessionState.Streaming or SessionState.Stopping;
 }
+
+public sealed class SessionAccessException : Exception;
 
 /// <summary>Sessions, pending spectator keys and delivered stop orders seen by one unit of work.</summary>
 public sealed class SessionData

@@ -4,7 +4,7 @@ namespace LoLWatch.Agent.Infrastructure;
 
 public static class AgentHttpClients
 {
-    public static HttpClient CreateRiot() => Configure(new HttpClientHandler
+    public static HttpClient CreatePublic() => Configure(new HttpClientHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false

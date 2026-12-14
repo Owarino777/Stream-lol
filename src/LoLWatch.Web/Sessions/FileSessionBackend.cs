@@ -32,7 +32,7 @@ public sealed class FileSessionBackend : ISessionBackend
                 {
                     State = SessionState.Failed,
                     UpdatedAtUtc = DateTimeOffset.UtcNow,
-                    Message = "Serveur redémarré. Vérifie le poste Windows avant de créer une autre session."
+                    Message = "Serveur redémarré. Vérifie le poste avant de créer une autre session."
                 };
         Save();
     }

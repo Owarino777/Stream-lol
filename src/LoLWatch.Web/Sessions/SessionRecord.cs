@@ -7,6 +7,7 @@ public sealed record SessionRecord(
     SessionState State, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, string? Message)
 {
     public bool IsTest { get; init; }
+    public Guid? AgentId { get; init; }
     public string StreamPath => $"session-{Id:N}";
     public string ReadUrl => $"{RelayBaseUrl}/{StreamPath}";
     public string WhepUrl => $"{ReadUrl}/whep";

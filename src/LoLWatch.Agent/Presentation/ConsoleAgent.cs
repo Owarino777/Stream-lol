@@ -82,19 +82,26 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
         return RiotId.Parse(Console.ReadLine() ?? "");
     }
 
-    public static string ReadSecret(string prompt = "Clé API Riot (saisie masquée, Échap pour annuler) : ")
+    public static string ReadSecret(string prompt = "Clé API Riot (saisie masquée, Échap pour annuler) : ",
+        int maxLength = 256, CancellationToken ct = default)
     {
         if (Console.IsInputRedirected)
-            throw new AgentException("La saisie masquée nécessite un terminal interactif. Utilise RIOT_API_KEY pour une exécution automatisée.");
+            throw new AgentException("La saisie masquée nécessite un terminal interactif.");
 
         Console.Write(prompt);
         var buffer = new StringBuilder();
         while (true)
         {
+            if (ct.CanBeCanceled && !Console.KeyAvailable)
+            {
+                if (ct.WaitHandle.WaitOne(60)) ct.ThrowIfCancellationRequested();
+                continue;
+            }
             var key = Console.ReadKey(intercept: true);
             if (key.Key == ConsoleKey.Enter)
             {
                 Console.WriteLine();
+                if (buffer.Length > maxLength) throw new AgentException("Saisie trop longue.");
                 return buffer.ToString().Trim();
             }
             if (key.Key == ConsoleKey.Escape)
@@ -104,7 +111,7 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
             }
             if (key.Key == ConsoleKey.Backspace && buffer.Length > 0)
                 buffer.Length--;
-            else if (!char.IsControl(key.KeyChar) && buffer.Length < 256)
+            else if (!char.IsControl(key.KeyChar) && buffer.Length <= maxLength)
                 buffer.Append(key.KeyChar);
         }
     }

@@ -1,0 +1,89 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Runtime.InteropServices;
+using LoLWatch.Agent.Infrastructure;
+using LoLWatch.Core.Domain;
+using Microsoft.Win32;
+
+namespace LoLWatch.Agent.Presentation;
+
+internal static class ProfessorSetup
+{
+    internal static void CheckWorkstation(LockfileReader reader)
+    {
+        Console.WriteLine("LoL Watch — observation d’un ami EUW");
+        Console.WriteLine("LoL ouvert et connecté à l'accueil.");
+        Console.WriteLine("Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min.");
+        if (OperatingSystem.IsWindows())
+        {
+            if (RuntimeInformation.OSArchitecture != Architecture.X64 || !Environment.Is64BitProcess)
+                throw new AgentException("Utilise Windows x64 et le SDK .NET x64.");
+            if (Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CI\Policy",
+                "VerifiedAndReputablePolicyState", null) is 1)
+                throw new AgentException("Smart App Control est actif et peut bloquer cette compilation. Utilise un poste autorisé. Aucun réglage modifié.");
+        }
+        if (OperatingSystem.IsMacOS() && !OperatingSystem.IsMacOSVersionAtLeast(13))
+            throw new AgentException("La capture de fenêtre nécessite macOS 13 ou une version plus récente.");
+        _ = reader.Read();
+    }
+
+    internal static async Task<AccessCode> GetAccessAsync(bool replace, Guid agentId, CancellationToken ct)
+    {
+        var store = AccessCodeStore.ForCurrentUser();
+        string? saved = null;
+        if (!replace)
+        {
+            try { saved = store.Read(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
+            {
+                Console.WriteLine("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.");
+            }
+        }
+
+        using var health = AgentHttpClients.CreatePublic();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var code = saved ?? ConsoleAgent.ReadSecret("Code d’accès de la séance (saisie masquée, Échap pour annuler) : ",
+                AccessCode.MaximumLength, ct);
+            try
+            {
+                var access = AccessCode.Parse(code);
+                using var server = AgentWorker.CreateServerClient(access.Server, access.AgentToken, agentId);
+                await CheckServerAsync(health, server, access.PublishToken, ct);
+                if (saved is null) store.Save(code);
+                return access;
+            }
+            catch (AgentException error) { Console.WriteLine(error.Message); }
+            catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                Console.WriteLine("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw new AgentException("Impossible de conserver le code. Vérifie les droits du dossier de configuration.");
+            }
+            saved = null;
+        }
+    }
+
+    internal static async Task CheckServerAsync(HttpClient health, HttpClient server, string publishToken, CancellationToken ct)
+    {
+        using var site = await health.GetAsync(new Uri(server.BaseAddress!, "/health"), ct);
+        if (site.StatusCode != HttpStatusCode.OK)
+            throw new AgentException("Le site ne répond pas correctement. Vérifie la séance et le code reçu.");
+        // A claim would consume a pending mission before OBS has been prepared.
+        using var agent = await server.GetAsync("api/agent/health", ct);
+        if (agent.StatusCode == HttpStatusCode.Unauthorized)
+            throw new AgentException("Code refusé. Colle le nouveau code de la séance.");
+        if (agent.StatusCode != HttpStatusCode.NoContent)
+            throw new AgentException("Impossible de vérifier l’accès. Vérifie la version et la disponibilité du site.");
+        // The existing MediaMTX authorization hook checks the token without starting a publication.
+        using var publish = await health.PostAsJsonAsync(new Uri(server.BaseAddress!, "/api/media/auth"),
+            new { action = "publish", path = "test", token = publishToken }, ct);
+        if (publish.StatusCode == HttpStatusCode.Unauthorized)
+            throw new AgentException("Code refusé pour la diffusion. Colle le nouveau code de la séance.");
+        if (publish.StatusCode != HttpStatusCode.OK)
+            throw new AgentException("Impossible de vérifier l’accès au relais. Vérifie la disponibilité du site.");
+    }
+}

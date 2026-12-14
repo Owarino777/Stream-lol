@@ -17,7 +17,22 @@ data:
 
     ORIGINE_RELAIS {
         import security
-        reverse_proxy mediamtx.lol.svc.cluster.local:8889
+        # QR and direct link. Keep /session-…/ (with trailing slash) as the MediaMTX fallback.
+        @watch {
+            method GET HEAD
+            path_regexp watch ^/session-[a-f0-9]{32}$
+        }
+        handle @watch {
+            rewrite * /player.html
+            reverse_proxy api.lol.svc.cluster.local:80
+        }
+        @assets path /player.js /style.css /icon-192.png /icon-512.png /manifest.webmanifest
+        handle @assets {
+            reverse_proxy api.lol.svc.cluster.local:80
+        }
+        handle {
+            reverse_proxy mediamtx.lol.svc.cluster.local:8889
+        }
     }
   site.caddy: |
     {$APP_DOMAIN} {

@@ -7,6 +7,7 @@ using LoLWatch.Core.Infrastructure;
 using LoLWatch.Web;
 using LoLWatch.Web.Relays;
 using LoLWatch.Web.Sessions;
+using Microsoft.AspNetCore.Http.Features;
 using QRCoder;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -67,13 +68,15 @@ app.Use(async (context, next) =>
         var html = context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true
             || (context.Response.StatusCode == StatusCodes.Status304NotModified
                 && context.Request.Path.Value?.EndsWith(".html", StringComparison.OrdinalIgnoreCase) == true);
-        if (html && settings.RelayTemplate is not null) context.Response.Headers.CacheControl = "no-cache";
+        if (html && settings.RelayTemplate is not null && !context.Request.Path.StartsWithSegments("/s"))
+            context.Response.Headers.CacheControl = "no-cache";
         var known = html ? await PublicRelaysAsync(context.RequestAborted) : directory.KnownRelays;
         var frames = string.Join(' ', known.Select(Origin).Prepend("'self'"));
+        var whep = context.Request.Path == "/player.html" ? $"connect-src {frames}; " : "";
         context.Response.Headers["Content-Security-Policy"] =
-            $"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src {frames}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+            $"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src {frames}; {whep}object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     });
-    if (context.Request.Path.StartsWithSegments("/api"))
+    if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/s"))
         context.Response.Headers.CacheControl = "no-store";
     var admin = context.Request.Path.StartsWithSegments("/api/admin");
     var agent = context.Request.Path.StartsWithSegments("/api/agent");
@@ -86,8 +89,23 @@ app.Use(async (context, next) =>
             context.Response.StatusCode = 401;
             return;
         }
+        if (agent)
+        {
+            var value = context.Request.Headers["X-LoLWatch-Agent"].ToString();
+            if (value.Length != 36 || !Guid.TryParseExact(value, "D", out var id) || id == Guid.Empty
+                || !value.Equals(id.ToString("D"), StringComparison.OrdinalIgnoreCase))
+            {
+                await Results.BadRequest(new { title = "En-tête X-LoLWatch-Agent absent ou invalide." }).ExecuteAsync(context);
+                return;
+            }
+            context.Features.Set(new AgentIdentity(id));
+        }
     }
     try { await next(context); }
+    catch (SessionAccessException)
+    {
+        await Results.Problem(statusCode: 403, title: "Cette session n'est pas attribuée à cet agent.").ExecuteAsync(context);
+    }
     catch (AgentException error)
     {
         await Results.Problem(statusCode: 409, title: error.Message).ExecuteAsync(context);
@@ -123,8 +141,10 @@ app.MapGet("/api/public/config", async (CancellationToken ct) =>
     var relays = (await PublicRelaysAsync(ct)).Select(Origin).ToArray();
     return new { relay = relays.FirstOrDefault(), relays, settings.TestStreamOnly };
 });
+app.MapGet("/s/{id:guid}", (Guid id, SessionStore store) =>
+    store.Get(id) is { } s ? Results.Content(SessionPage.Render(s), "text/html; charset=utf-8") : Results.NotFound());
 app.MapGet("/api/public/sessions/{id:guid}", (Guid id, SessionStore store) =>
-    store.Get(id) is { } s ? Results.Ok(new { s.Id, s.State, s.ReadUrl, s.WhepUrl, s.QrUrl }) : Results.NotFound());
+    store.Get(id) is { } s ? Results.Ok(new { s.Id, s.Player, s.State, s.ReadUrl, s.WhepUrl, s.QrUrl }) : Results.NotFound());
 app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store) =>
 {
     if (store.Get(id) is not { } session) return Results.NotFound();
@@ -133,43 +153,38 @@ app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store
     return Results.Content(svg.GetGraphic(6), "image/svg+xml");
 });
 var adminApi = app.MapGroup("/api/admin").RequireRateLimiting("api");
-adminApi.MapGet("/sessions", (SessionStore store) => store.List());
+var agentApi = app.MapGroup("/api/agent").RequireRateLimiting("api");
+adminApi.MapGet("/sessions", (SessionStore store) => store.List().Select(AdminSession));
 if (settings.TestStreamOnly)
 {
+    // Test mode has no Riot key. Reject before binding IRiotApi.
+    agentApi.MapPost("/sessions", () => Results.Conflict(new
+    {
+        code = "TEST_STREAM_ONLY",
+        title = "Le serveur est en mode test. L’observation d’une partie est désactivée."
+    }));
     adminApi.MapPost("/test-sessions", async (CreateTestSession request, SessionStore store, CancellationToken ct) =>
     {
         if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
         // On replay, let the store check the original request even if discovery is unavailable.
         var relay = store.FindRequest(request.RequestId) is { } existing
             ? new Uri(existing.RelayBaseUrl) : await directory.ChooseAsync(store, ct);
-        return Results.Ok(store.CreateTest(request.RequestId, relay));
+        return Results.Ok(AdminSession(store.CreateTest(request.RequestId, relay)));
     });
 }
 else
 {
-    adminApi.MapPost("/sessions", async (CreateSession request, IRiotApi riot, SessionStore store, CancellationToken ct) =>
-    {
-        if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
-        RiotId player;
-        try { player = RiotId.Parse(request.Player ?? ""); }
-        catch (AgentException error) { return Results.BadRequest(new { title = error.Message }); }
-        if (store.FindRequest(request.RequestId) is { } existing)
-            return !existing.IsTest && existing.Player == player.ToString() ? Results.Ok(existing)
-                : Results.Conflict(new { title = "Cette demande correspond déjà à un autre joueur." });
-        var game = await riot.FindGameAsync(player, ct);
-        return Results.Ok(store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct)));
-    });
+    adminApi.MapPost("/sessions", CreateSessionAsync);
+    agentApi.MapPost("/sessions", CreateSessionAsync);
 }
-adminApi.MapPost("/sessions/{id:guid}/stop", (Guid id, SessionStore store) =>
+adminApi.MapPost("/sessions/{id:guid}/stop", StopSession);
+agentApi.MapGet("/health", () => Results.NoContent());
+agentApi.MapPost("/sessions/{id:guid}/stop", StopSession);
+agentApi.MapPost("/claim", (HttpContext context, SessionStore store) =>
+    store.Claim(context.Features.GetRequiredFeature<AgentIdentity>().Id) is { } mission ? Results.Ok(mission) : Results.NoContent());
+agentApi.MapPost("/sessions/{id:guid}/result", (HttpContext context, Guid id, MissionResult result, SessionStore store) =>
 {
-    store.RequestStop(id);
-    return Results.NoContent();
-});
-var agentApi = app.MapGroup("/api/agent").RequireRateLimiting("api");
-agentApi.MapPost("/claim", (SessionStore store) => store.Claim() is { } mission ? Results.Ok(mission) : Results.NoContent());
-agentApi.MapPost("/sessions/{id:guid}/result", (Guid id, MissionResult result, SessionStore store) =>
-{
-    store.Report(id, result);
+    store.Report(id, result, context.Features.GetRequiredFeature<AgentIdentity>().Id);
     return Results.NoContent();
 });
 app.MapPost("/api/media/auth", (MediaAuth request, SessionStore store) =>
@@ -181,6 +196,51 @@ app.MapPost("/api/media/auth", (MediaAuth request, SessionStore store) =>
     return allowed ? Results.Ok() : Results.Unauthorized();
 }).RequireRateLimiting("api");
 app.Run();
+
+static object AdminSession(SessionRecord s) => new
+{
+    s.Id,
+    s.RequestId,
+    s.Player,
+    s.GameId,
+    s.RelayBaseUrl,
+    s.State,
+    s.CreatedAtUtc,
+    s.UpdatedAtUtc,
+    s.Message,
+    s.IsTest,
+    s.StreamPath,
+    s.ReadUrl,
+    s.WhepUrl,
+    s.QrUrl
+};
+
+async Task<IResult> CreateSessionAsync(HttpContext context, CreateSession request, IRiotApi riot,
+    SessionStore store, CancellationToken ct)
+{
+    if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
+    RiotId player;
+    try { player = RiotId.Parse(request.Player ?? ""); }
+    catch (AgentException error) { return Results.BadRequest(new { title = error.Message }); }
+    var agentId = context.Features.Get<AgentIdentity>()?.Id;
+    var session = store.FindRequest(request.RequestId, agentId);
+    if (session is null)
+    {
+        var game = await riot.FindGameAsync(player, ct);
+        session = store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct), agentId);
+    }
+    else if (session.IsTest || session.Player != player.ToString())
+        return Results.Conflict(new { title = "Cette demande correspond déjà à un autre joueur." });
+    return agentId.HasValue
+        ? Results.Ok(new { session.Id, session.State, session.ReadUrl, pageUrl = $"/s/{session.Id}" })
+        : Results.Ok(AdminSession(session));
+}
+
+static IResult StopSession(HttpContext context, Guid id, SessionStore store)
+{
+    store.RequestStop(id, context.Features.Get<AgentIdentity>()?.Id);
+    return Results.NoContent();
+}
 
 static string Origin(Uri relay) => relay.GetLeftPart(UriPartial.Authority);
 
@@ -202,4 +262,5 @@ public static class LoadTest { public const int Rounds = 100_000; }
 public sealed record CreateSession(Guid RequestId, string? Player);
 public sealed record CreateTestSession(Guid RequestId);
 public sealed record MediaAuth(string? Action, string? Path, string? Token);
+internal sealed record AgentIdentity(Guid Id);
 public partial class Program;

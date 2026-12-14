@@ -62,17 +62,17 @@ try {
     try { Invoke-LocalCompose Start $variables }
     finally { $variables.Clear(); $riotKey = $null }
     Wait-LocalStack $address $testMode
-    Write-Host "[OK] Site et relais accessibles. Ouvrez OBS, profil et scène LoL Watch."
+    Write-Host "[OK] Site et relais accessibles. Vérifiez le serveur WebSocket dans OBS."
     try { Start-Process -FilePath $site }
     catch { Write-Host "Ouvrez manuellement $site dans votre navigateur." }
-    Write-Host 'Dans la nouvelle fenêtre, saisissez le mot de passe OBS > Outils > Paramètres du serveur WebSocket.'
+    Write-Host "L'agent lit le mot de passe dans la configuration locale d'OBS."
     Start-AgentConsole $lockfile
     Write-Host 'Laissez la fenêtre de l''agent ouverte et revenez ici pour vous connecter au site.'
     if ($testMode) {
         Write-Host 'Après connexion, choisissez Ouvrir la fenêtre de test. Capturez cette fenêtre dans OBS, puis cliquez sur Tester la diffusion.'
     }
     else {
-        Write-Host 'Activez la Capture de jeu dans OBS. Attendez environ 3 minutes de partie, saisissez le Riot ID de votre ami (Pseudo#TAG), puis cliquez sur Observer.'
+        Write-Host 'Attendez environ 3 minutes de partie, saisissez le Riot ID de votre ami (Pseudo#TAG), puis cliquez sur Observer. La capture du jeu est automatique.'
     }
     Write-Host 'En diffusion, scannez le QR sur le même Wi-Fi. Vérifiez image et son. Cliquez sur Arrêter, attendez Terminée puis lancez 3-Arreter.cmd.'
     $mutex.ReleaseMutex()

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using LoLWatch.Core.Domain;
 
@@ -38,10 +39,17 @@ public sealed class LcuCredentials
 
 public sealed class LockfileReader(string path)
 {
-    public const string DefaultPath = @"C:\Riot Games\League of Legends\lockfile";
+    public static string DefaultPath => PathFor(OperatingSystem.IsWindows() ? OSPlatform.Windows :
+        OperatingSystem.IsMacOS() ? OSPlatform.OSX : OSPlatform.Linux);
+
+    internal static string PathFor(OSPlatform system) =>
+        system == OSPlatform.Windows ? @"C:\Riot Games\League of Legends\lockfile" :
+        system == OSPlatform.OSX ? "/Applications/League of Legends.app/Contents/LoL/lockfile" : "";
 
     public LcuCredentials Read()
     {
+        if (string.IsNullOrEmpty(path))
+            throw new AgentException("Riot ne propose pas League of Legends pour Linux. Utilise macOS ou Windows pour observer une partie.");
         try
         {
             // The client recreates this file: read it for every operation, never cache credentials.
@@ -61,7 +69,7 @@ public sealed class LockfileReader(string path)
         }
         catch (UnauthorizedAccessException)
         {
-            throw new AgentException("Accès au lockfile refusé. Lance l'agent avec le même compte Windows que le client LoL.");
+            throw new AgentException("Accès au lockfile refusé. Lance l'agent avec le même compte utilisateur que le client LoL.");
         }
         catch (IOException)
         {

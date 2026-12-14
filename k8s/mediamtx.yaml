@@ -30,7 +30,7 @@ data:
     webrtcLocalUDPAddress: :8189
     webrtcLocalTCPAddress: :8189
     webrtcAdditionalHosts: ["IP_PUBLIQUE"]
-    webrtcAllowOrigins: ["ORIGINE_RELAIS"]
+    webrtcAllowOrigins: ["ORIGINE_RELAIS", "https://ORIGINE_SITE"]
     paths:
       "~^(test|session-[a-f0-9]{32})$":
         source: publisher
@@ -76,8 +76,10 @@ spec:
                 exit 1
               }
               origin=$(printf '%s' "$RELAY_URL_TEMPLATE" | sed "s/{ip}/$ip/g")
-              sed -e "s/IP_PUBLIQUE/$ip/g" -e "s|ORIGINE_RELAIS|$origin|g" /templates/mediamtx.yml > /config/mediamtx.yml
+              sed -e "s/IP_PUBLIQUE/$ip/g" -e "s|ORIGINE_RELAIS|$origin|g" -e "s|ORIGINE_SITE|$APP_DOMAIN|g" /templates/mediamtx.yml > /config/mediamtx.yml
           env:
+            - name: APP_DOMAIN
+              valueFrom: {configMapKeyRef: {name: lol-config, key: APP_DOMAIN}}
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
             - name: RELAY_URL_TEMPLATE

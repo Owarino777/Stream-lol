@@ -45,6 +45,7 @@ if ($Check -in 'All', 'MediaMTX') {
     $config = [regex]::Match($source, '(?ms)^  mediamtx\.yml: \|\r?\n(.+?)^---').Groups[1].Value
     if (-not $config) { throw 'Configuration MediaMTX absente.' }
     $config = ($config -replace '(?m)^    ', '').Replace('IP_PUBLIQUE', '127.0.0.1').Replace('ORIGINE_RELAIS', 'https://127.0.0.1')
+    $config = $config.Replace('ORIGINE_SITE', 'app.example.com')
     $file = New-TemporaryFile
     $id = $null
     try {

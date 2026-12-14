@@ -6,22 +6,43 @@ using LoLWatch.Core.Domain;
 
 namespace LoLWatch.Agent.Infrastructure;
 
-public sealed class ObsConnection : IAsyncDisposable
+internal interface IObsRpc
 {
-    private readonly ClientWebSocket _socket = new();
+    Task<JsonElement> RequestAsync(string type, object? data, CancellationToken cancellationToken);
+}
 
-    public async Task ConnectAsync(string password, CancellationToken cancellationToken)
+public sealed class ObsConnection : IObsRpc, IAsyncDisposable
+{
+    private ClientWebSocket _socket = new();
+
+    public async Task ConnectAsync(string password, CancellationToken cancellationToken, int port = 4455,
+        bool waitForStartup = false)
     {
         try
         {
-            await _socket.ConnectAsync(new Uri("ws://127.0.0.1:4455"), cancellationToken);
+            while (true)
+            {
+                _socket.Options.Proxy = null;
+                try
+                {
+                    await _socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}"), cancellationToken);
+                    break;
+                }
+                catch (WebSocketException) when (waitForStartup)
+                {
+                    _socket.Dispose();
+                    _socket = new ClientWebSocket();
+                    await Task.Delay(500, cancellationToken);
+                }
+            }
             using var hello = await ReceiveAsync(cancellationToken);
             if (hello.RootElement.GetProperty("op").GetInt32() != 0)
                 throw new AgentException("Le serveur local ne parle pas le protocole OBS WebSocket 5.");
             var identify = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0 };
-            if (hello.RootElement.GetProperty("d").TryGetProperty("authentication", out var auth))
-                identify["authentication"] = CreateAuthentication(password,
-                    auth.GetProperty("salt").GetString()!, auth.GetProperty("challenge").GetString()!);
+            if (!hello.RootElement.GetProperty("d").TryGetProperty("authentication", out var auth))
+                throw new AgentException("Active l’authentification dans OBS › Outils › Paramètres du serveur WebSocket.");
+            identify["authentication"] = CreateAuthentication(password,
+                auth.GetProperty("salt").GetString()!, auth.GetProperty("challenge").GetString()!);
             await SendAsync(new { op = 1, d = identify }, cancellationToken);
             using var identified = await ReceiveAsync(cancellationToken);
             if (identified.RootElement.GetProperty("op").GetInt32() != 2)
@@ -29,7 +50,7 @@ public sealed class ObsConnection : IAsyncDisposable
         }
         catch (WebSocketException)
         {
-            throw new AgentException("Connexion OBS impossible. Active le serveur WebSocket sur le port 4455 dans Outils, puis vérifie son mot de passe.");
+            throw new AgentException($"Connexion OBS impossible. Vérifie le port {port} et l’authentification dans OBS › Outils › Paramètres du serveur WebSocket.");
         }
     }
 

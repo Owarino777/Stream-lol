@@ -6,8 +6,36 @@ using LoLWatch.Core.Domain;
 
 namespace LoLWatch.Agent.Infrastructure;
 
-public sealed class ObsController(string password, string? publishToken = null) : IObsController
+public sealed class ObsController(string password, string? publishToken = null, int port = 4455) : IObsController
 {
+    private static string Scene => Environment.GetEnvironmentVariable("OBS_SCENE") ?? ObsProfile.Name;
+
+    public static async Task<ObsController> PrepareAsync(string? publishToken, CancellationToken cancellationToken,
+        bool watch = false)
+    {
+        var overridePassword = Environment.GetEnvironmentVariable("OBS_PASSWORD");
+        Environment.SetEnvironmentVariable("OBS_PASSWORD", null);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            await ObsStartup.StartIfNeededAsync(timeout.Token);
+            var config = ObsConfiguration.Load(overridePassword);
+            var controller = new ObsController(config.Password, publishToken, config.Port);
+            await controller.ExecuteAsync(async (rpc, ct) =>
+            {
+                await ObsProfile.PrepareAsync(rpc, ct);
+                if (watch) await new ObsCapture(rpc, Scene, ObsConfiguration.CurrentSystem).PrepareAsync(ct);
+                return true;
+            }, timeout.Token, 30, waitForStartup: true);
+            return controller;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new AgentException("OBS indisponible après 30 secondes. Vérifie OBS › Outils › Paramètres du serveur WebSocket.");
+        }
+    }
+
     public Task<string> DiagnoseAsync(CancellationToken cancellationToken) => ExecuteAsync(async (rpc, ct) =>
     {
         var result = await rpc.RequestAsync("GetVersion", null, ct);
@@ -20,27 +48,24 @@ public sealed class ObsController(string password, string? publishToken = null) 
         return true;
     }, cancellationToken);
 
-    public Task StartAsync(Uri whip, CancellationToken cancellationToken)
+    public Task StartAsync(Uri whip, CancellationToken cancellationToken) => StartAsync(whip, true, cancellationToken);
+
+    public Task StartAsync(Uri whip, bool isTest, CancellationToken cancellationToken)
     {
         ValidateWhip(whip);
         return ExecuteAsync(async (rpc, ct) =>
         {
             await CheckReadyAsync(rpc, ct);
-            var scene = Environment.GetEnvironmentVariable("OBS_SCENE") ?? "LoL Watch";
-            await rpc.RequestAsync("SetCurrentProgramScene", new { sceneName = scene }, ct);
-            await rpc.RequestAsync("SetVideoSettings", new
+            if (isTest)
             {
-                baseWidth = 1280,
-                baseHeight = 720,
-                outputWidth = 1280,
-                outputHeight = 720,
-                fpsNumerator = 30,
-                fpsDenominator = 1
-            }, ct);
-            await rpc.RequestAsync("SetProfileParameter", new
-            { parameterCategory = "Output", parameterName = "Mode", parameterValue = "Simple" }, ct);
-            await rpc.RequestAsync("SetProfileParameter", new
-            { parameterCategory = "SimpleOutput", parameterName = "VBitrate", parameterValue = "4000" }, ct);
+                var sceneName = Scene;
+                var items = await rpc.RequestAsync("GetSceneItemList", new { sceneName }, ct);
+                await EnsureManualCaptureAsync(rpc, items.GetProperty("sceneItems"), ct);
+                await ObsProfile.PrepareAsync(rpc, ct);
+                await rpc.RequestAsync("SetCurrentProgramScene", new { sceneName }, ct);
+            }
+            else await new ObsCapture(rpc, Scene, ObsConfiguration.CurrentSystem).ActivateAsync(ct);
+            await CheckReadyAsync(rpc, ct);
             await rpc.RequestAsync("SetStreamServiceSettings", new
             {
                 streamServiceType = "whip_custom",
@@ -50,7 +75,13 @@ public sealed class ObsController(string password, string? publishToken = null) 
                     bearer_token = publishToken ?? Environment.GetEnvironmentVariable("MEDIAMTX_PUBLISH_TOKEN") ?? ""
                 }
             }, ct);
-            await rpc.RequestAsync("StartStream", null, ct);
+            try { await rpc.RequestAsync("StartStream", null, ct); }
+            catch (AgentException)
+            {
+                if (!(await rpc.RequestAsync("GetStreamStatus", null, ct)).GetProperty("outputActive").GetBoolean())
+                    await ClearPublishTokenAsync(rpc, whip, ct);
+                throw;
+            }
             for (var attempt = 0; attempt < 20; attempt++)
             {
                 var state = await rpc.RequestAsync("GetStreamStatus", null, ct);
@@ -62,7 +93,7 @@ public sealed class ObsController(string password, string? publishToken = null) 
             if (!(await rpc.RequestAsync("GetStreamStatus", null, ct)).GetProperty("outputActive").GetBoolean())
                 await ClearPublishTokenAsync(rpc, whip, ct);
             throw new AgentException("OBS n'a pas confirmé l'envoi de vidéo. Vérifie la destination WHIP et la clé de publication.");
-        }, cancellationToken);
+        }, cancellationToken, 50);
     }
 
     public Task StopAsync(CancellationToken cancellationToken, Uri? expectedTarget = null) => ExecuteAsync(async (rpc, ct) =>
@@ -97,7 +128,7 @@ public sealed class ObsController(string password, string? publishToken = null) 
     private static async Task ClearPublishTokenAsync(ObsConnection rpc, Uri? expectedTarget, CancellationToken ct)
     {
         var profile = await rpc.RequestAsync("GetProfileList", null, ct);
-        if (profile.GetProperty("currentProfileName").GetString() != "LoL Watch") return;
+        if (profile.GetProperty("currentProfileName").GetString() != ObsProfile.Name) return;
         var service = await rpc.RequestAsync("GetStreamServiceSettings", null, ct);
         var server = PublishTokenToClear(service, expectedTarget);
         if (server is null) return;
@@ -132,44 +163,59 @@ public sealed class ObsController(string password, string? publishToken = null) 
 
     private static async Task CheckReadyAsync(ObsConnection rpc, CancellationToken ct)
     {
-        var state = await rpc.RequestAsync("GetStreamStatus", null, ct);
-        if (state.GetProperty("outputActive").GetBoolean())
-            throw new AgentException("OBS diffuse déjà. Arrête le flux actuel avant de démarrer une autre session.");
+        await ObsProfile.EnsureIdleAsync(rpc, ct);
         var profile = await rpc.RequestAsync("GetProfileList", null, ct);
-        if (profile.GetProperty("currentProfileName").GetString() != "LoL Watch")
+        if (profile.GetProperty("currentProfileName").GetString() != ObsProfile.Name)
             throw new AgentException("Crée et sélectionne le profil LoL Watch dans OBS avant d'automatiser la diffusion.");
-        var scene = Environment.GetEnvironmentVariable("OBS_SCENE") ?? "LoL Watch";
-        var items = await rpc.RequestAsync("GetSceneItemList", new { sceneName = scene }, ct);
-        EnsureCaptureScene(items.GetProperty("sceneItems"));
     }
 
-    internal static void EnsureCaptureScene(JsonElement items)
+    internal static async Task EnsureManualCaptureAsync(IObsRpc rpc, JsonElement items, CancellationToken ct)
+    {
+        // ScreenCaptureKit shares an input kind between window, app and full-display capture.
+        foreach (var item in items.EnumerateArray())
+        {
+            if (!item.GetProperty("sceneItemEnabled").GetBoolean() || item.GetProperty("inputKind").GetString() != "screen_capture")
+                continue;
+            var input = await rpc.RequestAsync("GetInputSettings", new { inputName = item.GetProperty("sourceName").GetString() }, ct);
+            var settings = input.GetProperty("inputSettings");
+            if (!settings.TryGetProperty("type", out var type) || !type.TryGetInt32(out var mode) || mode != 1
+                || !settings.TryGetProperty("window", out var window) || !window.TryGetUInt32(out var id) || id == 0)
+                throw new AgentException("Sélectionne la capture d’une fenêtre dans OBS pour éviter de diffuser le bureau.");
+        }
+        EnsureCaptureScene(items, verifiedMacWindows: true);
+    }
+
+    internal static void EnsureCaptureScene(JsonElement items, bool verifiedMacWindows = false)
     {
         var enabled = items.EnumerateArray().Where(item => item.GetProperty("sceneItemEnabled").GetBoolean()).ToArray();
         if (enabled.Any(item => item.TryGetProperty("inputKind", out var kind)
-                && kind.GetString()?.StartsWith("monitor_capture", StringComparison.Ordinal) == true))
+                && (kind.GetString()?.StartsWith("monitor_capture", StringComparison.Ordinal) == true
+                    || kind.GetString() == "screen_capture" && !verifiedMacWindows
+                    || kind.GetString() is "display_capture" or "xshm_input"
+                        or "pipewire-desktop-capture-source" or "pipewire-screen-capture-source")))
             throw new AgentException("Désactive la capture d'écran dans la scène LoL Watch pour éviter de diffuser le bureau.");
         if (!enabled.Any(item => item.TryGetProperty("inputKind", out var kind)
-            && kind.GetString() is "game_capture" or "window_capture"))
+            && (kind.GetString() is "game_capture" or "window_capture" or "xcomposite_input" or "pipewire-window-capture-source"
+                || kind.GetString() == "screen_capture" && verifiedMacWindows)))
             throw new AgentException("La scène LoL Watch doit contenir directement une source active Capture de jeu ou Capture de fenêtre, réglée sur la fenêtre à diffuser.");
     }
 
     private async Task<T> ExecuteAsync<T>(Func<ObsConnection, CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int timeoutSeconds = 15, bool waitForStartup = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         await using var rpc = new ObsConnection();
         try
         {
-            await rpc.ConnectAsync(password, timeout.Token);
+            await rpc.ConnectAsync(password, timeout.Token, port, waitForStartup);
             return await action(rpc, timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new AgentException("OBS n'a pas répondu dans les 15 secondes. Vérifie son état avant de réessayer.");
+            throw new AgentException($"OBS n’a pas répondu dans les {timeoutSeconds} secondes. Vérifie son état avant de réessayer.");
         }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             throw new AgentException("Réponse OBS incompatible avec le protocole WebSocket 5.");
         }

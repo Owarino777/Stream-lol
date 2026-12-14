@@ -1,0 +1,40 @@
+using System.Text.Encodings.Web;
+
+namespace LoLWatch.Web.Sessions;
+
+internal static class SessionPage
+{
+    public static string Render(SessionRecord session) => $"""
+        <!doctype html>
+        <html lang="fr">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta name="robots" content="noindex,nofollow">
+          <title>Observation de {HtmlEncoder.Default.Encode(session.Player)} — LoL Watch</title>
+          <link rel="icon" href="/icon-192.png">
+          <link rel="stylesheet" href="/style.css">
+          <link rel="stylesheet" href="/session.css">
+          <script src="/session-states.js" defer></script>
+          <script src="/session.js" defer></script>
+        </head>
+        <body>
+          <header><a class="brand" href="/">LoL Watch</a></header>
+          <main>
+            <h1>{HtmlEncoder.Default.Encode(session.Player)}</h1>
+            <p id="session-state" class="state" role="status" data-id="{session.Id}" data-state="{session.State}">Lecture de l’état…</p>
+            <noscript>Activez JavaScript pour suivre l’état de la diffusion.</noscript>
+            <section aria-labelledby="scan">
+              <h2 id="scan">Scannez avec le téléphone (4G ou Wi-Fi)</h2>
+              <img src="{session.QrUrl}" width="280" height="280" alt="QR code vers la vidéo de cette partie">
+              <div class="session-actions">
+                <a href="{HtmlEncoder.Default.Encode(session.ReadUrl)}">Ouvrir la vidéo</a>
+                <a href="/player.html?session={session.Id}">Lecteur mobile</a>
+              </div>
+            </section>
+            <p class="help">Toute personne disposant du lien peut regarder la partie pendant la diffusion.</p>
+          </main>
+        </body>
+        </html>
+        """;
+}

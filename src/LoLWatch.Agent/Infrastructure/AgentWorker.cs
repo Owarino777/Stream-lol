@@ -90,13 +90,13 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                     if (!ready)
                         throw new AgentException("Le mode spectateur n'est pas prêt après 90 secondes. Vérifie le client et arrête manuellement si nécessaire.");
                 }
-                await obs.StartAsync(target, ct);
+                await obs.StartAsync(target, mission.IsTest, ct);
                 _streaming = true;
             }
             else
             {
                 if (_currentSession != mission.SessionId)
-                    throw new AgentException("Cette observation n'appartient pas à la session courante de l'agent. Vérifie le poste Windows.");
+                    throw new AgentException("Cette observation n'appartient pas à la session courante de l'agent. Vérifie le poste.");
                 await obs.StopAsync(ct, _currentTarget);
                 if (!_testStream) await league.StopAsync(ct);
                 _streaming = false;
@@ -132,13 +132,12 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
         }
     }
 
-    public static HttpClient CreateServerClient(Uri address, string token)
+    public static HttpClient CreateServerClient(Uri address, string token, Guid? agentId = null)
     {
         if (address.Scheme != "https" && !(address.Scheme == "http" && address.IsLoopback)
             || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0)
             throw new AgentException("Le serveur doit utiliser HTTPS, ou HTTP sur localhost pour le développement.");
-        if (string.IsNullOrWhiteSpace(token) || token.Length is < 16 or > 256
-            || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-')))
+        if (!IsValidToken(token))
             throw new AgentException("La clé agent doit contenir 16 à 256 lettres, chiffres, tirets ou underscores.");
         var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         {
@@ -147,6 +146,10 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
             MaxResponseContentBufferSize = 1024 * 1024
         };
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        http.DefaultRequestHeaders.Add("X-LoLWatch-Agent", (agentId ?? Guid.NewGuid()).ToString("D"));
         return http;
     }
+
+    internal static bool IsValidToken(string? token) => token is { Length: >= 16 and <= 256 }
+        && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
 }

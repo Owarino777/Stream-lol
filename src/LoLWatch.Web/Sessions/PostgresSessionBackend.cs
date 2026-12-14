@@ -39,6 +39,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
                 stop_delivered boolean NOT NULL DEFAULT false
             )
             """);
+        Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS agent_id uuid");
         transaction.Commit();
     }
 
@@ -65,7 +66,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
         var data = new SessionData();
         using var command = new NpgsqlCommand("""
             SELECT id, request_id, player, game_id, relay_base_url, state, created_at, updated_at, message,
-                   is_test, platform_id, spectator_key, game_length, stop_delivered
+                   is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id
             FROM lol_sessions
             """, connection, transaction);
         using var reader = command.ExecuteReader();
@@ -76,7 +77,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
                 reader.GetString(4), Enum.Parse<SessionState>(reader.GetString(5)),
                 reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8))
-            { IsTest = reader.GetBoolean(9) });
+            { IsTest = reader.GetBoolean(9), AgentId = reader.IsDBNull(14) ? null : reader.GetGuid(14) });
             if (!reader.IsDBNull(11))
                 data.Games[id] = new ActiveGame(reader.GetInt64(3), reader.GetString(10), reader.GetString(11),
                     reader.IsDBNull(12) ? 0 : reader.GetInt64(12));
@@ -97,13 +98,13 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             data.Games.TryGetValue(session.Id, out var game);
             using var upsert = new NpgsqlCommand("""
                 INSERT INTO lol_sessions (id, request_id, player, game_id, relay_base_url, state, created_at,
-                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered)
+                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id)
                 VALUES (@id, @request, @player, @game, @relay, @state, @created, @updated, @message, @test,
-                    @platform, @key, @length, @stop)
+                    @platform, @key, @length, @stop, @agent)
                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at,
                     message = EXCLUDED.message, platform_id = EXCLUDED.platform_id,
                     spectator_key = EXCLUDED.spectator_key, game_length = EXCLUDED.game_length,
-                    stop_delivered = EXCLUDED.stop_delivered
+                    stop_delivered = EXCLUDED.stop_delivered, agent_id = EXCLUDED.agent_id
                 """, connection, transaction);
             upsert.Parameters.AddWithValue("id", session.Id);
             upsert.Parameters.AddWithValue("request", session.RequestId);
@@ -119,6 +120,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             upsert.Parameters.AddWithValue("key", (object?)game?.GetSpectatorKeyForAgent() ?? DBNull.Value);
             upsert.Parameters.AddWithValue("length", game is null ? DBNull.Value : (object)game.LengthSeconds);
             upsert.Parameters.AddWithValue("stop", data.StopDelivered.Contains(session.Id));
+            upsert.Parameters.AddWithValue("agent", (object?)session.AgentId ?? DBNull.Value);
             upsert.ExecuteNonQuery();
         }
     }

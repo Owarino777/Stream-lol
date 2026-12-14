@@ -5,8 +5,7 @@
 
 try {
     $Host.UI.RawUI.WindowTitle = 'LoL Watch - agent Windows'
-    Write-Host 'Dans OBS > Outils > Paramètres du serveur WebSocket, retrouvez le mot de passe du serveur (port 4455).'
-    Write-Host 'Saisissez uniquement ce mot de passe ici. Aucun caractère ne sera affiché.'
+    Write-Host 'Connexion automatique à OBS. Activez le serveur avec authentification dans Outils > Paramètres du serveur WebSocket.'
     $sdk = Get-DotnetSdk
     $info = New-AgentProcessInfo $sdk.Path $Lockfile (Read-WatchTokens)
     # No redirection: the child inherits this new interactive console for Console.ReadKey.
