@@ -1,18 +1,19 @@
 # Kubernetes Kapsule (PDF « infra 3 - K8S », pages 18 à 27)
 
-Le cluster du 4 décembre 2026 a été **déployé, testé puis supprimé**. Au 14 décembre, la supervision, le HPA et le test k6 restent à essayer sur Kapsule.
+Le cluster du 4 décembre 2026 a été **déployé, testé puis supprimé**. Au 14 décembre, la sélection du relais par l'API, la supervision, le HPA et le test k6 restent à essayer sur Kapsule.
 
-**Ordre de la séance** — Déploiement → supervision → HPA et k6 avec Grafana ouvert → second plan Terraform → suppression.
+**Ordre de la séance** — Déploiement → lecture par QR et contrôle du relais → supervision → HPA et k6 avec Grafana ouvert → second plan Terraform → suppression.
 
 | Élément | Page | Contenu |
 | --- | --- | --- |
 | `infra-kapsule/` | 19, 20, 22 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (Kubernetes 1.37.2, cilium), pool `workers-EQUIPE` (1 × DEV1-M, sans autoscaling, disque local, IP publique), **PostgreSQL** `lol-db-EQUIPE` (DB-DEV-S, réseau privé uniquement), registre privé `lol-EQUIPE`. |
 | `k8s/api.yaml` | 21-22 | Deployment `api` (port 8080, sonde `/health`, requests 100m/128Mi), Service NodePort 30080. |
-| `k8s/mediamtx.yaml` | 23 | Relais MediaMTX (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998) et Service interne. |
-| `k8s/caddy.yaml` | — | **HTTPS** : Caddy en hostPort 80/443, certificats pour `app.IP.sslip.io` et `video.IP.sslip.io`. |
+| `k8s/mediamtx.yaml` | 23–24 | Relais MediaMTX (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998) et Service interne. |
+| `k8s/caddy.yaml` | 24 | DaemonSet Caddy en hostPort 80/443, signalisation HTTPS vers le relais du même worker. |
+| `k8s/rbac.yaml` | 24 | Comptes de service `relay` et `api`, rôles et liaisons pour la découverte. |
 | `k8s/hpa-api.yaml` | 26 | HPA 1 à 6 pods, cible CPU 60 %. |
 | `scripts/kubectl.ps1` | 20 | kubectl 1.37 dans Docker (Smart App Control), kubeconfig monté en lecture seule. |
-| `scripts/configure-k8s.ps1` | 20-26 | IP du worker, ConfigMap, Secrets (saisie masquée, entrée standard uniquement), manifestes. |
+| `scripts/configure-k8s.ps1` | 20-26 | IP du site, nombre de relais, ConfigMap, Secrets (saisie masquée, entrée standard uniquement), manifestes. |
 | [install-monitoring.ps1](../scripts/install-monitoring.ps1) et [k8s/monitoring](../k8s/monitoring/) | 3, 20 | Installation des deux charts avec [Helm dans Docker](../scripts/helm.ps1) et [accès local à Grafana](../scripts/grafana.ps1). |
 
 ## Séance du 4 décembre 2026
@@ -44,6 +45,33 @@ Non fait faute de temps : second plan **No changes**, HPA et test de charge (pag
 - Un pod qui redémarre garde les sessions actives (les autres pods les servent toujours).
 - Le mot de passe PostgreSQL est une **variable éphémère** (`password_wo`) : saisi masqué, jamais écrit dans le state ni dans le plan. Il faut donc le retaper à l'`apply`.
 
+## Un relais par worker (page 24)
+
+**Implémentée, à valider en séance.** Le QR déjà testé le 4 décembre utilisait un seul relais fixe. La VM et Compose gardent ce fonctionnement par défaut avec `MEDIAMTX_PUBLIC_URL`.
+
+### Du worker au téléphone
+
+1. [configure-k8s.ps1](../scripts/configure-k8s.ps1) compte les workers non cordonnés, hors plan de contrôle. Il fixe le nombre de réplicas du Deployment MediaMTX et retient l'IPv4 publique du plus ancien pour `APP_DOMAIN`. L'anti-affinité interdit deux relais sur le même worker. Le DaemonSet place un Caddy sur chaque worker.
+2. Dans les deux pods, la Downward API fournit `spec.nodeName` à un conteneur d'initialisation. Celui-ci lit le nœud avec `kubectl get node`, prend sa première `ExternalIP` IPv4 et écrit la configuration dans un `emptyDir`. Sans cette adresse, l'initialisation échoue. MediaMTX annonce cette IP dans `webrtcAdditionalHosts` et accepte l'origine HTTPS du nœud dans `webrtcAllowOrigins`.
+3. Le modèle commun `RELAY_URL_TEMPLATE=https://video.{ip}.sslip.io` donne à Caddy, MediaMTX et l'API la même origine. Chaque Caddy transmet la signalisation vidéo au Service `mediamtx`, en `internalTrafficPolicy: Local` : il atteint uniquement le relais de son propre worker. Le média WebRTC passe directement par 8189 UDP ou TCP. Seul le Caddy du worker du site demande également le certificat de `APP_DOMAIN` et relaie le web au Service `api`.
+4. Avec `RELAY_DISCOVERY=kubernetes`, [l'annuaire](../src/LoLWatch.Web/Relays/) interroge `https://kubernetes.default.svc` avec le namespace, le jeton et l'autorité du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`, puis retrouve chaque origine via `spec.nodeName` et l'IPv4 externe. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement dispose de 3 s et relit le jeton. L'attente d'un rafraîchissement concurrent est également limitée à 3 s.
+5. Pour chaque création normale ou de test, l'API compte les sessions `Queued`, `Starting`, `Streaming` et `Stopping` par relais dans le stockage partagé. Elle choisit le minimum, puis la première adresse par ordre alphabétique en cas d'égalité. **Un seul poste reste réservable à la fois.** Quand il est libre, les charges sont donc normalement nulles et le même relais peut être choisi à chaque fois.
+
+La colonne existante `relay_base_url` fixe le relais pour toute la session. Si `R` est cette origine et `P` le chemin `session-<32 chiffres hexadécimaux>`, la mission OBS contient `R/P/whip`. La réponse de `GET /api/public/sessions/{id}` fournit la page `readUrl` (`R/P`), le point de lecture `whepUrl` (`R/P/whep`) et `qrUrl` (`/api/public/sessions/{id}/qr.svg`). **Le QR encode la page de lecture MediaMTX**. Le lecteur mobile intégré vérifie l'origine dans `relays` de `/api/public/config` et la CSP limite les cadres à ces mêmes origines et au site. Le champ historique `relay` contient la première origine ou `null` si la liste est vide.
+
+### Accès et limites
+
+| Compte dans `lol` | Portée et droits de [rbac.yaml](../k8s/rbac.yaml) |
+| --- | --- |
+| `relay` | Le ClusterRole `lol-node-reader` autorise `get` sur un nœud nommé du cluster. Le jeton et le certificat sont montés uniquement dans les conteneurs d'initialisation de MediaMTX et Caddy. |
+| `api` | Même droit sur les nœuds, plus `get` et `list` sur les pods dans `lol` via le Role `pod-reader`. |
+
+Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Aucun des deux comptes applicatifs ne peut lister les nœuds ou lire les Secrets via ces rôles. Vérifier en séance que le certificat de l'API couvre [le nom DNS interne utilisé](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/#directly-accessing-the-rest-api).
+
+- Le pool du TP comporte initialement un seul worker. Après un changement de taille, relancer la configuration hors diffusion pour ajuster les réplicas. Un simple ajout peut aussi être suivi de `.\scripts\kubectl.ps1 scale deployment/mediamtx --replicas=2 -n lol` pour deux workers. Le HPA pilote uniquement l'API. Si le worker du site disparaît, recalculer `APP_DOMAIN` et mettre à jour l'adresse utilisée par l'agent.
+- Sur un cluster qui héberge encore l'ancien **Deployment** Caddy, le retirer hors diffusion avant d'appliquer le DaemonSet pour libérer 80 et 443. La reconfiguration redémarre les pods. Le mode `Recreate` interrompt les flux et les certificats Caddy en `emptyDir` doivent être réémis après remplacement du pod.
+- La sonde TCP 8889 indique que MediaMTX écoute. L'obtention du certificat, le routage local par Cilium et le passage du média en 8189 restent à contrôler. Si aucun relais n'est prêt, la création renvoie HTTP 409 avec « Aucun relais vidéo prêt » sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Les missions enregistrées et la commande d'arrêt restent accessibles. Une session en cours ne migre pas automatiquement.
+
 ## Procédure
 
 Prérequis : droits Kubernetes, VPC, Relational Database et Container Registry ; Docker Desktop ; un mot de passe PostgreSQL généré dans KeePassXC (16 caractères minimum, majuscule, minuscule, chiffre, `-` ou `_`).
@@ -58,17 +86,25 @@ Prérequis : droits Kubernetes, VPC, Relational Database et Container Registry ;
 #    enregistrer sous .tools\kubeconfig-lol.yaml (ignoré par Git)
 .\scripts\kubectl.ps1 get nodes -o wide
 
-# 3. Image du web (page 20), tag fixe
+# 3. Image du web avec découverte des relais, tag distinct du TP du 4 décembre
 [System.Net.NetworkCredential]::new('', (Read-Host 'Secret key Scaleway' -AsSecureString)).Password | docker login rg.fr-par.scw.cloud -u nologin --password-stdin
-docker build -t rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp1 .
-docker push rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp1
+$image = 'rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp24'
+docker build -t $image .
+docker push $image
 
-# 4. Configuration, secrets et manifestes (pages 21 à 23)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST
+# 4. Configuration, secrets et manifestes (pages 21 à 24)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image
 .\scripts\kubectl.ps1 get pods -n lol -o wide
+.\scripts\kubectl.ps1 rollout status deployment/mediamtx -n lol --timeout=3m
+.\scripts\kubectl.ps1 rollout status daemonset/caddy -n lol --timeout=3m
 ```
 
-Vérifier `https://app.IP.sslip.io`, lancer l'agent avec `--server https://app.IP.sslip.io` et lire le QR en 4G.
+### Validation OBS et téléphone (page 24)
+
+1. Comparer les sorties de `get nodes -o wide` et `get pods -n lol -o wide`. Attendre un MediaMTX prêt par worker et un Caddy sur chacun. Vérifier les origines de `https://app.IP.sslip.io/api/public/config` et le certificat de chaque domaine vidéo.
+2. Lancer l'agent avec `--server https://app.IP.sslip.io`, ouvrir une session et attendre « Diffusion en cours ». Comparer l'hôte et le chemin de publication OBS à `readUrl` et `whepUrl` de la session, sans recopier la clé de publication.
+3. Scanner le QR en 4G. Vérifier que le navigateur ouvre `readUrl` et lit la vidéo et le son de cette session. Essayer aussi le lien **Lecteur mobile**, puis arrêter depuis le site.
+4. Avec deux workers, vérifier aussi le second relais. Sur le cluster de TP, hors diffusion, on peut temporairement limiter le Deployment MediaMTX à un réplica sur le second worker avec un `nodeSelector` sur `kubernetes.io/hostname`. Attendre l'expiration du cache et vérifier que seule son origine est proposée. Refaire le parcours, arrêter, puis retirer le sélecteur temporaire et rétablir les deux réplicas. Consigner le worker, l'origine, l'heure et le résultat.
 
 ## Supervision : Prometheus et Grafana
 
@@ -118,7 +154,7 @@ Garder Grafana ouvert dans le navigateur et la redirection active dans le termin
 #    .\scripts\kubectl.ps1 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml
 
 # 2. HPA + route de charge (page 27) : la route /api/public/load n'existe qu'avec -WithLoadTest
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -WithAutoscaling -WithLoadTest
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling -WithLoadTest
 .\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
 # Attendre une valeur CPU à la place de <unknown> avant de lancer la charge.
 .\scripts\kubectl.ps1 get hpa -n lol          # attendu : TARGETS cpu: x%/60%, MINPODS 1, MAXPODS 6
@@ -130,7 +166,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watch-hpa.ps1 -Minut
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app.IP.sslip.io/api/public/load
 
 # 5. Après observation du retour à 1 pod, désactiver la route de charge (le HPA reste)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -WithAutoscaling
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling
 ```
 
 Attendu (page 27, « deux observations datées ») : pendant la charge, CPU au-dessus de 60 % et réplicas qui montent jusqu'à 6 au plus ; après l'arrêt, retour à 1 pod. Le retour est lent : le HPA attend par défaut **5 minutes** de stabilisation avant de réduire. Noter l'heure de fin de k6 et celle du retour à 1 pod (délai demandé page 27).

@@ -165,7 +165,7 @@ Avec un SDK installé globalement, remplacer `.\.tools\dotnet\dotnet.exe` par `d
 
 Les tests vérifient notamment les entrées invalides, l'encodage des identifiants, les erreurs Riot sans fuite de clé, l'absence de clé spectateur, les états occupés de LoL et l'arrêt exclusivement spectateur. Les contrôles d'appartenance couvrent mauvais jeu, mauvaise clé, processus ancien ou ambigu et redémarrage du client.
 
-La suite compte **130 tests .NET**. Sans `LOLWATCH_TEST_POSTGRES`, 124 réussissent et les 6 [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Les 130 ont réussi avec cette variable renseignée. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`.
+La suite compte **154 tests .NET**. Sans `LOLWATCH_TEST_POSTGRES`, 148 réussissent et les 6 [tests PostgreSQL](tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Le 14 décembre 2026, les 154 ont réussi avec cette variable renseignée. Utiliser uniquement une base de test jetable, car ces tests suppriment la table `lol_sessions`.
 
 ### Vérifications du parcours réel
 

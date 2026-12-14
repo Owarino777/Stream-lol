@@ -6,7 +6,7 @@ Dernière mise à jour : 14 décembre 2026. Ce suivi ne constitue pas une décla
 
 Le 4 décembre, l'enseignant a validé la lecture vidéo sur téléphone après scan du QR code lors des deux TP, d'abord sur la **VM Scaleway** puis sur **Kubernetes Kapsule**. Le bouton **Arrêter** a été confirmé sur la VM. Sur Kapsule, la session a été retrouvée après le remplacement du pod de l'API en pleine diffusion.
 
-Les ressources des trois déploiements ont été supprimées et les états Terraform étaient vides. Le second plan a donné `No changes` pour la VM et la variante Serverless. Sur Kapsule, le second plan et l'essai de mise à l'échelle sous charge des pages 26 et 27 restent à faire.
+Les ressources des trois déploiements ont été supprimées et les états Terraform étaient vides. Le second plan a donné `No changes` pour la VM et la variante Serverless. Sur Kapsule, la sélection d'un relais parmi plusieurs workers, le second plan et l'essai de mise à l'échelle sous charge restent à valider.
 
 ## Premier support — infra.pdf
 
@@ -60,7 +60,7 @@ Les **pages 19 à 23 ont été réalisées le 4 décembre 2026**. Le [compte ren
 | 21 | Déploiement de l'API | Le [pod de l'API](../k8s/api.yaml) a démarré avec les paramètres et secrets fournis par [configure-k8s.ps1](../scripts/configure-k8s.ps1). |
 | 22 | NodePort et persistance des sessions | Réponse HTTP 200 sur le port 30080. Après suppression du pod de l'API pendant la diffusion, l'agent a signalé « Serveur indisponible », puis `stop acceptée` pour **la même session**, retrouvée dans PostgreSQL 16 managé sur le réseau privé. |
 | 23 | Premier relais vidéo | [MediaMTX](../k8s/mediamtx.yaml) et [Caddy](../k8s/caddy.yaml) déployés. HTTPS pour le web et la signalisation. L'enseignant a validé la lecture vidéo sur téléphone par QR code. |
-| 24 | Un relais par worker, choisi par l'API | **Non implémenté.** Un seul relais suffit sur le worker testé. `scripts/configure-k8s.ps1` lui fournit l'IP publique du worker. L'API ne répartit pas les sessions entre plusieurs relais. |
+| 24 | Un relais par worker, choisi par l'API | **Implémentée, à valider en séance.** [Découverte des relais prêts](DEPLOIEMENT-KUBERNETES.md#un-relais-par-worker-page-24), choix par charge et adresse conservée pour WHIP, WHEP et le QR. À valider sur le worker unique du pool validé par l'enseignant ; un second worker seulement s'il le demande. |
 | 26 | Mise à l'échelle des pods de l'API selon le CPU | **Préparée, jamais exécutée sur Kapsule.** Le [HPA](../k8s/hpa-api.yaml) (Horizontal Pod Autoscaler) prévoit de 1 à 6 pods avec une cible de 60 % de la demande CPU. |
 | 27 | Test de charge k6 et observations datées | **Préparé, jamais exécuté sur Kapsule.** [Scénario k6](../k6/charge.js), [lanceur](../scripts/k6.ps1) et [suivi du HPA](../scripts/watch-hpa.ps1) disponibles. Seul un essai k6 de 10 secondes a été effectué en local. |
 
@@ -77,7 +77,7 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 | Sessions sur VM | Sans `DATABASE_URL`, un [fichier JSON](../src/LoLWatch.Web/Sessions/FileSessionBackend.cs) suffit pour une seule instance web. La clé spectateur reste en mémoire. |
 | PostgreSQL managé | Avec `DATABASE_URL`, plusieurs pods partagent les sessions dans [PostgreSQL](../src/LoLWatch.Web/Sessions/PostgresSessionBackend.cs). Une transaction et un verrou consultatif empêchent la double remise d'une mission. Le [gestionnaire de sessions](../src/LoLWatch.Web/Sessions/SessionStore.cs) efface la clé spectateur dès la remise à l'agent. |
 | Kubernetes et pods | Cluster Kapsule testé puis supprimé. Les pods de l'API, de MediaMTX et de Caddy ont fonctionné sur un worker. |
-| Plusieurs relais et répartition | Non implémentés. Un seul relais configuré pour toutes les sessions. |
+| Plusieurs relais et répartition | L'API choisit le relais prêt le moins occupé. Avec un seul poste disponible, les relais sont normalement à égalité lors d'une nouvelle réservation. La première adresse par ordre alphabétique l'emporte. |
 | Mise à l'échelle | HPA CPU de l'API préparé. La mise à l'échelle selon le trafic réseau et l'ajout de workers ne sont pas implémentés. |
 | Supervision | **Préparée, jamais exécutée.** [Prometheus et Grafana](DEPLOIEMENT-KUBERNETES.md#supervision--prometheus-et-grafana) avec Helm, sans PVC. Tableau de bord de l'API et du HPA, accès local uniquement. Les métriques de MediaMTX (port 9998, interne au cluster) sont collectées sans authentification. Aucun adaptateur de métriques déployé. |
 | Favoris et commandes caméra | Non implémentés. La caméra se règle dans le jeu. |
@@ -87,18 +87,18 @@ Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/publ
 
 | Contrôle | Résultat et limites |
 | --- | --- |
-| Tests .NET | **130 tests**. Sans `LOLWATCH_TEST_POSTGRES`, 124 réussissent et les 6 [tests PostgreSQL](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Les 130 ont réussi avec une base de test dédiée. |
+| Tests .NET | **154 tests** réussis le 14 décembre avec une base PostgreSQL de test jetable, dont 6 [tests PostgreSQL](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) et 24 [tests de découverte des relais](../tests/LoLWatch.Agent.Tests/RelayTests.cs) et de [parcours web](../tests/LoLWatch.Agent.Tests/WebTests.cs) sur une API Kubernetes simulée. Les nouveaux tests échouaient sur le code précédent. Formatage vérifié. |
 | Sessions partagées | Les tests vérifient qu'une seule mission est remise quand plusieurs pods la demandent en même temps. Ils couvrent aussi l'effacement de la clé spectateur, la remise unique de l'ordre d'arrêt et le maintien de la session au redémarrage. |
 | Terraform avec fournisseur simulé | 6 tests pour la [VM](../infra/scaleway/tests/security.tftest.hcl), 8 pour [Serverless](../infra/scaleway-serverless/tests/serverless.tftest.hcl) et 6 pour [Kapsule](../infra-kapsule/tests/kapsule.tftest.hcl). Le contrôle de dérive du cluster reste à faire. |
-| Manifestes Kubernetes | kubeconform a validé 8 ressources. Le comportement du HPA sous charge reste à mesurer. |
+| Manifestes Kubernetes | kubeconform : 14 ressources valides le 14 décembre ; `helm template` de la supervision : 19 ressources valides, aucun PVC. Les nouveaux droits, les configurations générées par worker et le HPA sous charge restent à vérifier sur Kapsule. |
 | Arrêt et secrets sur le poste | Arrêt local et arrêt web dans le cloud confirmés. Le [correctif d'effacement du jeton OBS](../src/LoLWatch.Agent/Infrastructure/ObsController.cs) est dans le dépôt. Smart App Control bloque les nouvelles compilations sur le poste, qui utilise encore celle du 1er décembre. |
 | Secrets de la VM | Les secrets applicatifs sont saisis dans des invites masquées et envoyés par SSH. Ils ne passent pas par Terraform. Les journaux du client Riot peuvent contenir des arguments sensibles et ne doivent pas être partagés bruts. |
 | Lecteur et interface | Vidéo et son confirmés en local sur téléphone, vidéo validée sur VM et Kapsule. Installation de la PWA via HTTPS à tester. L'audit complet au clavier, au lecteur d'écran et au zoom reste à faire. |
 
 ## Prochaines actions
 
-1. **Page 24.** Demander à l'enseignant si la répartition des sessions entre plusieurs relais est exigée pour le rendu.
-2. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster, installer la supervision et ouvrir Grafana.
+1. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster avec l'image web mise à jour et les rôles nécessaires.
+2. **Page 24.** Vérifier [la publication OBS et la lecture sur téléphone](DEPLOIEMENT-KUBERNETES.md#validation-obs-et-téléphone-page-24) sur le même worker. Après l'arrêt de la diffusion, installer la supervision et ouvrir Grafana.
 3. **Pages 26 et 27.** Vérifier les métriques CPU, activer le HPA et la route de charge avec `-WithAutoscaling -WithLoadTest`, puis démarrer le suivi du HPA avant de lancer k6 avec Grafana ouvert. Consigner deux observations datées, pendant et après la charge, et mesurer le délai de retour à un seul pod. Désactiver ensuite la route de charge.
 4. **Fin de séance.** Relancer le plan Terraform et conserver le résultat attendu (`No changes`). Retirer la supervision, relire le plan de suppression, supprimer les ressources de l'équipe et vérifier que `state list` est vide.
 5. **Après chaque diffusion sur le poste du TP**, effacer manuellement le jeton de publication du profil OBS « LoL Watch » tant que la compilation du 1er décembre est utilisée.

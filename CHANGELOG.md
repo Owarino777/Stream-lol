@@ -2,6 +2,13 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Choix du relais vidéo par l'API sur Kapsule
+
+- Page 24 du support « infra 3 - K8S » implémentée, à valider en séance. Les [comptes de service](k8s/rbac.yaml) permettent la lecture des nœuds et la découverte des pods MediaMTX par l'API. Chaque worker configure son relais et son Caddy avec sa propre IPv4 publique.
+- Le [nouvel annuaire](src/LoLWatch.Web/Relays/) choisit un relais prêt par charge puis par adresse. La session conserve cette adresse pour OBS, la lecture et le QR. Le lecteur mobile et la CSP acceptent les origines découvertes. La VM et Compose gardent leur relais statique.
+- Ajout de [tests sur une API Kubernetes simulée](tests/LoLWatch.Agent.Tests/RelayTests.cs), de [parcours web](tests/LoLWatch.Agent.Tests/WebTests.cs) et d'une [procédure de validation sur téléphone](docs/DEPLOIEMENT-KUBERNETES.md#validation-obs-et-téléphone-page-24).
+- Vérifications : 154 tests .NET réussis avec une base PostgreSQL de test (les nouveaux tests échouaient sur le code précédent), formatage vérifié, 14 ressources Kubernetes valides (kubeconform). Caddy joint le relais de son propre worker par le Service `mediamtx` en `internalTrafficPolicy: Local`.
+
 ## 2026-12-14 — Préparation de la supervision sur Kapsule
 
 ### Prometheus et Grafana
