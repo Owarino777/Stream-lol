@@ -2,21 +2,51 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
-## 2026-12-04 — retour à la VM du PDF et protection des clés
+## 2026-12-04 — TP Kubernetes sur Kapsule et préparation du test de charge
 
 ### Déploiement
 
-- La VM DEV1-M (`infra/scaleway`) redevient la procédure principale : seule variante qui transporte la vidéo (port 8189) exigée page 11. Serverless reste documenté comme variante secondaire.
+- Pages 19 à 23 du support « infra 3 - K8S » réalisées. Le module [infra-kapsule](infra-kapsule/main.tf) crée le réseau privé, le cluster Kapsule 1.37.2, le pool d'un seul worker DEV1-M, PostgreSQL 16 managé sur le réseau privé et le registre privé. L'image publiée porte le tag `tp1`.
+- [kubectl.ps1](scripts/kubectl.ps1) lance kubectl dans Docker. [configure-k8s.ps1](scripts/configure-k8s.ps1) relève l'IP publique du worker, crée la configuration et les secrets, puis applique les manifestes de l'API, de MediaMTX et de Caddy.
+- Terraform ouvre le pare-feu du worker sur les ports TCP 80, 443, 8189 et 30080, ainsi que sur le port UDP 8189. Caddy assure le HTTPS pour le web et la signalisation vidéo.
+- Un seul relais MediaMTX a servi la vidéo. La sélection par l'API d'un relais parmi plusieurs workers (page 24) reste à implémenter si l'enseignant la demande.
+
+### Sessions
+
+- Avec `DATABASE_URL`, les pods de l'API partagent les sessions dans PostgreSQL. Une transaction avec verrou consultatif assure la remise unique de chaque mission à l'agent. Le serveur efface la clé spectateur dès cette remise. La VM conserve le stockage JSON à une seule instance.
+
+### Vérifications en séance
+
+- L'enseignant a validé la lecture vidéo sur téléphone par QR code. Pendant la diffusion, le pod de l'API a été supprimé. Après son remplacement, l'agent a accepté l'ordre d'arrêt pour la même session, retrouvée dans PostgreSQL (page 22).
+- Les 6 ressources Terraform ont été détruites et `state list` était vide. Le second plan de contrôle `No changes` du cluster n'a pas été effectué. Voir le [compte rendu Kubernetes](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-4-décembre-2026).
+
+### Préparation des pages 26 et 27
+
+- [HPA de l'API](k8s/hpa-api.yaml) prévu pour 1 à 6 pods avec une cible de 60 % de la demande CPU. La route `/api/public/load` effectue un calcul borné sans appel à Riot et n'existe qu'avec `LOAD_TEST_ROUTE=true`.
+- Ajout du [scénario k6](k6/charge.js), de [son lanceur](scripts/k6.ps1) et du [suivi horodaté du HPA](scripts/watch-hpa.ps1). Un essai k6 de 10 secondes a eu lieu en local. Le HPA et le scénario de charge n'ont jamais été exécutés sur Kapsule.
+
+### Vérifications hors cluster
+
+- Les 6 tests PostgreSQL et le test de la route de charge portent la suite à 130 tests .NET. Les 130 ont réussi avec `LOLWATCH_TEST_POSTGRES`. Sans cette variable, 124 réussissent et les 6 tests PostgreSQL sont ignorés.
+- Le module Kapsule compte 6 tests Terraform simulés, dont un sur les ports du worker. kubeconform a validé les 8 ressources des manifestes Kubernetes.
+
+## 2026-12-04 — TP VM réalisé et protection des clés
+
+### Déploiement
+
+- TP « Infra 2 - Scaleway » réalisé (pages 11 à 18). L'enseignant a relu et validé le plan de 3 ressources (IP publique, groupe de sécurité, VM DEV1-M). Après `apply` et la fin de cloud-init, `configure-cloud.ps1` a transmis les secrets par SSH.
+- Deux adaptations liées aux droits du compte ont permis le déploiement. Faute de droit Block Storage, un disque local `l_ssd` de 40 Go remplace le SBS de 20 Go (validé par l'enseignant). Faute de droit IAM, cloud-init installe la clé SSH publique à la place de `scaleway_iam_ssh_key`.
 - `scripts/terraform-scaleway.ps1` (modules `vm` et `serverless`) : Terraform dans Docker ; clés Scaleway saisies masquées et transmises sur l'entrée standard du conteneur (absentes des arguments, de `docker inspect`, des fichiers et de l'historique) ; seules les commandes du cours sont acceptées et `apply` exige un plan relu.
 - `scripts/configure-cloud.ps1` corrigé : le script distant (here-string avec guillemets doubles et fins de ligne CRLF) aurait été altéré par Windows PowerShell 5.1. Script d'une ligne sans guillemet double, `ssh` sans question possible pendant l'envoi des secrets, fichier distant supprimé s'il ne contient pas exactement les quatre valeurs attendues.
 
 ### Agent
 
-- Le jeton de publication MediaMTX est effacé du profil OBS « LoL Watch » après l'arrêt du flux (OBS l'enregistrait en clair dans `service.json`).
+- Le [correctif de l'agent](src/LoLWatch.Agent/Infrastructure/ObsController.cs) efface le jeton de publication MediaMTX du profil OBS « LoL Watch » après l'arrêt du flux. Smart App Control bloque les nouvelles compilations sur le poste du TP. Avec celle du 1er décembre, il faut encore effacer ce jeton manuellement.
 
 ### Vérifications
 
-- 123 tests .NET ; 6 tests Terraform VM et 8 Serverless via le nouveau script ; transport des clés vérifié avec de fausses valeurs ; script distant testé sur Ubuntu 24.04 (cas valide, valeur invalide, ligne en trop).
+- Certificat HTTPS valide, lecture vidéo par QR code sur téléphone en réseau mobile validée par l'enseignant et bouton **Arrêter** confirmé. Second plan `No changes`, puis 3 ressources détruites et `state list` vide. Voir le [compte rendu VM](docs/DEPLOIEMENT-SCALEWAY.md#séance-du-4-décembre-2026--tp-réalisé).
+- À ce stade, la suite comptait 123 tests .NET. Le nouveau script a permis de lancer 6 tests Terraform VM et 8 Serverless. Le transport des clés a été vérifié avec de fausses valeurs et le script distant testé sur Ubuntu 24.04 (cas valide, valeur invalide, ligne en trop).
 
 ## 2026-12-04 — variante Serverless et contournement de Smart App Control
 
@@ -24,7 +54,8 @@ Historique créé le 6 novembre 2026. La première partie a été reconstituée 
 
 - Module `infra/scaleway-serverless` : registre privé, namespace Serverless et conteneur web dans un même state, en deux phases (`deploy_web`). Une seule instance, HTTPS uniquement, secrets en variables secrètes, 8 tests à provider simulé.
 - Lanceur Terraform dans Docker, remplacé le même jour par `scripts/terraform-scaleway.ps1` (voir ci-dessus).
-- Traçabilité de la séance du 1er décembre : image poussée, plan réel du conteneur (1 to add) non appliqué, destruction des deux namespaces créés dans la console. Aucun conteneur web n'a été déployé.
+- Le 1er décembre, l'image a été poussée et le plan du conteneur établi sans `apply`. Les deux namespaces créés dans la console ont été détruits.
+- Le 4 décembre, le [déploiement Serverless](docs/DEPLOIEMENT-SERVERLESS.md) a permis de tester le site et l'agent, sans vidéo faute de port 8189. Après correction de l'arrondi de la mémoire, le second plan a donné `No changes`. Les 3 ressources ont été détruites et l'état Terraform était vide. Cette variante reste secondaire.
 
 ### Poste Windows
 

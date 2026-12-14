@@ -1,116 +1,115 @@
 # État du projet et critères de validation
 
-Dernière mise à jour : 4 décembre 2026. Ce suivi distingue un comportement confirmé sur le poste ou le téléphone, une implémentation testée avec dépendances simulées et une étape encore à réaliser. Il ne constitue pas une déclaration de conformité RGAA ou Opquast.
+Dernière mise à jour : 14 décembre 2026. Ce suivi ne constitue pas une déclaration de conformité RGAA ou Opquast.
 
 ## Résultat actuel
 
-Le service fonctionne en réseau local : recherche d'un joueur EUW depuis le web, lancement de LoL par l'agent Windows, capture OBS, publication WHIP, relais MediaMTX et lecture d'une vraie partie sur téléphone via QR code. L'arrêt du spectateur depuis le menu local a été corrigé puis confirmé par l'utilisateur. Le chargement des données Riot reste parfois intermittent ; son [diagnostic documenté](DEPANNAGE.md#chargement-spectateur-intermittent) ne conclut pas à une cause certaine.
+Le 4 décembre, l'enseignant a validé la lecture vidéo sur téléphone après scan du QR code lors des deux TP, d'abord sur la **VM Scaleway** puis sur **Kubernetes Kapsule**. Le bouton **Arrêter** a été confirmé sur la VM. Sur Kapsule, la session a été retrouvée après le remplacement du pod de l'API en pleine diffusion.
 
-## Premier support : infra.pdf
+Les ressources des trois déploiements ont été supprimées et les états Terraform étaient vides. Le second plan a donné `No changes` pour la VM et la variante Serverless. Sur Kapsule, le second plan et l'essai de mise à l'échelle sous charge des pages 26 et 27 restent à faire.
+
+## Premier support — infra.pdf
 
 | Pages | Exigence | État | Preuve ou limite |
 | --- | --- | --- | --- |
 | 4 | OBS → conteneur MediaMTX, WHIP et lecteur WebRTC sur mobile | Validé en local | L'utilisateur a confirmé vidéo et son sur son téléphone. |
 | 5–6 | Recherche Riot ID → PUUID → partie active EUW | Validé | Recherche réelle puis ouverture de la partie. Les clés restent masquées. |
-| 6 | Lancer l'observation depuis l'agent | Validé avec réserve de fiabilité | Partie réellement affichée ; certains premiers chargements échouent avant une nouvelle tentative explicite. |
-| 6 | Quitter l'observation sur demande | Validé depuis le menu local | Option 3 confirmée par l'utilisateur le 6 novembre ; fermeture ciblée Windows et retour LCU vérifiés. |
+| 6 | Lancer l'observation depuis l'agent | Validé avec réserve | Une vraie partie a été affichée. Le [chargement spectateur](DEPANNAGE.md#chargement-spectateur-intermittent) échoue parfois à la première tentative. |
+| 6 | Quitter l'observation sur demande | Validé depuis le menu local | Option 3 confirmée le 6 novembre. Le spectateur se ferme et le client LoL reste ouvert. |
 | 7 | Recherche déportée au web et missions transmises à l'agent | Validé | Session réelle lancée depuis le web, état Watch reconnu et flux lu. |
-| 7 | Capture du jeu, résolution, fréquence et débit fixes | Validé sur le poste testé | Capture de jeu et son observés ; profil OBS réglé sur 1280 × 720, 30 images/s, 4000 kbit/s. |
-| 8 | Identifiant unique, relais conservé, liens dynamiques et QR | Validé en local | Une vraie partie a été lue sur téléphone après scan. |
-| 7–8 | Arrêt web de bout en bout après le nouveau correctif Watch | À revérifier | Mode sans Riot déjà validé ; refaire le bouton Arrêter avec une vraie partie et le nouvel agent. |
-| 9–10 | Présentation Terraform et exemple Nginx | Explication consultée | Exemple pédagogique non exécuté ensemble. Ne pas le présenter comme réalisé. |
-| 11 | VM cloud, réseau, démarrage Compose et vidéo depuis le téléphone | Fait le 4 décembre 2026 : QR lu sur téléphone, second plan No changes, VM supprimée | Le 1er décembre : registre et namespace créés, image poussée, plan réel du conteneur (1 to add) puis destruction. Conteneur web jamais déployé, vidéo cloud non testée. Le module VM, seul à transporter la vidéo, est la procédure retenue : voir [VM](DEPLOIEMENT-SCALEWAY.md). |
+| 7 | Capture du jeu, résolution, fréquence et débit fixes | Validé sur le poste testé | Capture du jeu et du son avec OBS en 1280 × 720, à 30 images/s et 4 000 kbit/s. |
+| 8 | Identifiant unique, relais conservé, liens dynamiques et QR | Validé en local et dans le cloud | Lecture sur téléphone via le QR de la session. |
+| 7–8 | Arrêt web de bout en bout | Validé dans le cloud | Le 4 décembre sur la VM, l'agent a confirmé la commande du bouton **Arrêter** (`stop acceptée`). |
+| 9–10 | Présentation Terraform et exemple Nginx | Explication consultée | L'exécution de l'exemple Nginx n'est pas documentée. |
+| 11 | VM cloud, réseau, démarrage Compose et vidéo sur téléphone | Réalisé le 4 décembre | Lecture en réseau mobile validée par l'enseignant. Le tableau suivant détaille le TP. |
 
-Le premier PDF n'est donc pas entièrement terminé : il manque un déploiement cloud effectif et la lecture vidéo depuis le cloud. Le cycle d'arrêt web reste un dernier contrôle local après la correction du menu.
+## Deuxième support — Infra 2 - Scaleway.pdf
 
-## Audit du schéma d'architecture et des diapositives
+Les pages 1 à 10 reprennent le parcours précédent. Le [compte rendu du TP VM du 4 décembre 2026](DEPLOIEMENT-SCALEWAY.md#séance-du-4-décembre-2026--tp-réalisé) consigne les résultats des pages 11 à 18. Les numéros suivent les pages physiques du PDF.
 
-Comparaison effectuée le 6 novembre 2026 avec les captures fournies et les 18 pages du deuxième PDF. Les pages indiquées dans ce suivi sont les pages physiques du PDF : après la page 11, certains numéros inscrits en bas des diapositives sont décalés d'une unité.
-
-Les exercices locaux des pages 4–8 sont couverts par les trois applications actuelles, avec les limites explicites ci-dessus. Le lecteur est une application web mobile avec fichiers de PWA, conformément au format retenu avec l'utilisateur ; aucune application native Android/iOS n'a été créée. Il intègre la page MediaMTX, dont le lecteur effectue les échanges WHEP ; le JavaScript de notre application ne négocie pas lui-même WHEP. Le QR ouvre bien la page de lecture du relais, et non l'URL technique `/whep`.
-
-Le grand schéma représente une cible plus large que ce MVP. Il n'est pas entièrement réalisé :
-
-| Élément du schéma | Situation réelle |
-| --- | --- |
-| API/backoffice : recherche et sessions | Présents dans LoLWatch.Web. |
-| Utilitaire Windows : missions, lancement et capture OBS | Présents dans LoLWatch.Agent ; un seul poste simultané. |
-| Disponibilité des postes et affectation à un parc de PC | Pas de registre de postes ni de heartbeat dédié ; l'agent interroge le serveur pour ses missions. |
-| Favoris du joueur | Non implémentés. |
-| Commandes caméra depuis le mobile | Non implémentées ; caméra réglée dans le jeu. |
-| Cluster Kubernetes et pods | Non implémentés ; préparation d'une VM Linux avec Compose. |
-| HPA CPU et réseau, ajout de workers et de relais | Non implémentés ; aucun autoscaling réel. |
-| Prometheus, Grafana et adaptateur de métriques | Non implémentés ; les métriques MediaMTX sont désactivées dans la configuration actuelle. |
-| PostgreSQL managé | Non implémenté ; sessions JSON pour une seule instance web. |
-| Plusieurs relais et répartition des observations | Non implémentés ; une base URL MediaMTX configurée. |
-
-La mention « service autoscalable » n'est donc pas un résultat atteint. Les pages 11–18 du support détaillent d'abord une étape à une VM. Cette étape peut être réalisée sans ajouter maintenant tous les composants du schéma ; ils restent à développer si une séance ou un livrable ultérieur les exige.
-
-Contrôles refaits pendant cet audit : 118 tests .NET réussis en Debug, vérification du formatage, configuration Terraform valide et initialement 4 tests de plan simulé réussis. La préparation complémentaire ci-dessous porte ce dernier total à 6 et valide aussi le rendu YAML de cloud-init. Aucun appel de création Scaleway n'a été exécuté. L'archive cloud a été régénérée avec exclusion des dossiers data et des fichiers .env locaux ; la présence d'un fichier de sessions dans le dossier source ne doit pas l'embarquer dans le déploiement.
-
-## Variante Serverless essayée le 1er décembre 2026 (secondaire)
-
-L'enseignant a accepté Container Registry + Serverless Containers pour le web, à condition de produire un plan Terraform et de détruire les ressources en fin de séance. Ce qui a été réalisé, d'après le journal de séance :
-
-| Étape | Résultat |
-| --- | --- |
-| Namespace Serverless et registre `lol-watch-roman-malik` (fr-par) | Créés dans la console. |
-| Image `lol-watch-web:tp-serverless` | Poussée (digest `sha256:936e6f37cc0b…30dad5`). |
-| Plan Terraform réel du conteneur | `1 to add, 0 to change, 0 to destroy`, non appliqué. |
-| Conteneur web | Jamais déployé. |
-| Destruction | Namespaces importés puis `Destroy complete! Resources: 2 destroyed.` à 16 h 36 ; state vide. |
-
-Le module versionné [infra/scaleway-serverless](../infra/scaleway-serverless) remplace les scripts temporaires de cette séance : un seul state, deux phases (registre + namespace, puis conteneur après le push). **Question ouverte auprès de l'enseignant : où héberger MediaMTX** (port 8189 UDP/TCP, authentification vers le web) pour valider la lecture en 4G/5G ? Autre point à confirmer : endpoint `public` protégé par les jetons de l'application, l'option `private` exigeant un jeton IAM que l'agent n'envoie pas. Procédure : [DEPLOIEMENT-SERVERLESS.md](DEPLOIEMENT-SERVERLESS.md).
-
-**Décision du 4 décembre 2026 : retour à la VM DEV1-M du PDF.** Serverless ne peut pas exposer le port média 8189, alors que la page 11 exige le QR vidéo lu sur téléphone. Le module VM ne fait transiter aucun secret applicatif par Terraform : les clés Scaleway passent par l'entrée standard du conteneur Terraform, les secrets de l'application par SSH vers la VM uniquement.
-
-## Deuxième support : Infra 2 - Scaleway.pdf
-
-Les pages 1–11 reprennent le premier parcours. Les pages 12–18 précisent le déploiement final et la remise en état du compte cloud. L'utilisateur a indiqué avoir reçu une invitation à une organisation ou un projet de l'école ; l'accès effectif, les permissions et les identifiants d'équipe restent à vérifier.
-
-| Pages | Travail demandé | État du dépôt ou action restante |
+| Pages | Travail demandé | Résultat du 4 décembre |
 | --- | --- | --- |
-| 12 | Outils, équipe, accès API, IDs de projet/organisation et clé SSH | Terraform présent localement ; préparer les accès dans l'organisation fournie, sans partager les secrets. Vérifier la zone de l'équipe. |
-| 13 | Clé IAM SSH, IP publique, groupe de sécurité et VM DEV1-M | Les quatre ressources sont décrites, DEV1-M verrouillé ; projet et zone explicites, noms et tags d'équipe. Valeurs réelles et permissions à confirmer avant création. |
-| 13 | Disque SBS de 20 Go, 5 000 IOPS, suppression avec la VM | Remplacé par un disque local `l_ssd` 40 Go (droit Block Storage absent, validé par l'enseignant le 4 décembre) ; suppression avec la VM. |
-| 13 | cloud-init.yaml pour Docker et Compose v2 | Fichier séparé présent et rendu YAML vérifié. Provider dans providers.tf, contraintes de version dans versions.tf. Exécution du démarrage à tester sur la VM. |
-| 14 | Outputs public_ip, web_url, mediamtx_base_url, plan relu et apply | Les trois outputs sont présents, avec les anciens noms conservés. Le vrai plan et sa relecture restent à faire. Aucun apply réel effectué. |
-| 15–16 | Déployer le web et MediaMTX, annoncer l'IP publique, relier l'agent et le QR | Dockerfile, Compose et configuration existent. Déploiement et connexions externes à tester. |
-| 17 | Lecture en réseau mobile, preuves et second plan No changes | À réaliser après le déploiement ; un test local et un plan simulé ne suffisent pas. |
-| 18 | Suppression des ressources de l'équipe et state vide | À réaliser après démonstration et relecture du plan de suppression. Aucun ordre de destruction n'a été exécuté à partir de ce document. |
+| 11 | Démonstration du site et de la vidéo | Site HTTPS accessible et vidéo lue sur téléphone en réseau mobile. |
+| 12 | Accès au projet de l'équipe, zone et SSH | Accès API et SSH utilisés pour le déploiement. L'enseignant a validé le disque local ; la clé SSH installée par cloud-init figurait dans le plan qu'il a validé. |
+| 13 | VM DEV1-M, IP publique et groupe de sécurité | Le [module VM](../infra/scaleway/main.tf) définit ces trois ressources. Faute de droit Block Storage, le disque local `l_ssd` de 40 Go remplace le SBS de 20 Go. |
+| 13 | Clé SSH et démarrage | Faute de droit IAM, [cloud-init](../infra/scaleway/cloud-init.yaml) installe la clé publique à la place de `scaleway_iam_ssh_key`. Il installe aussi Docker et Compose v2. |
+| 14 | Plan, application et sorties Terraform | L'enseignant a relu et validé le plan (`3 to add`). Terraform a créé les 3 ressources lors de l'exécution de `apply`. Les [sorties](../infra/scaleway/outputs.tf) comprennent `public_ip`, `web_url` et `mediamtx_base_url`. |
+| 15–16 | Démarrage du web et de MediaMTX, connexion de l'agent | cloud-init terminé (`status: done`), secrets transmis par SSH avec [configure-cloud.ps1](../scripts/configure-cloud.ps1), certificat HTTPS valide et réponse HTTP 200 sur `/health`. |
+| 17 | Lecture mobile, arrêt et second plan | QR lu sur téléphone en réseau mobile et vidéo validée par l'enseignant. Bouton **Arrêter** confirmé. Second plan Terraform `No changes`. |
+| 18 | Suppression | Plan de suppression relu, 3 ressources détruites et `state list` vide. |
 
-L'organisation, la zone et l'identifiant d'équipe sont des entrées obligatoires, sans choix partagé par défaut ; la clé est fournie par son chemin .pub. Le message de l'enseignant confirme le compte partagé, DEV1-M uniquement et la suppression en fin de séance. Le projet de l'équipe n'est pas encore identifié dans la liste de l'organisation ; aucune ressource ne sera créée sur la seule base des captures.
+Sur la VM, les sources sont déployées dans `/opt/lol-watch`. L'agent refuse d'envoyer le flux et sa clé vers une adresse publique en HTTP. Caddy sert donc le web et la signalisation vidéo en HTTPS. Le média WebRTC passe directement par le port 8189 en UDP ou TCP.
 
-Différences de la variante retenue : destination `/opt/lol-watch` au lieu de `/opt/lol` dans l'exemple ; Caddy/HTTPS sur 80/443 et du média TCP en complément de l'UDP, alors que le cours illustre du HTTP public sur 80/8889. Le web et MediaMTX restent accessibles par le proxy HTTPS. L'agent refuse volontairement les destinations HTTP publiques : ne pas recopier ces URLs dans cette configuration. Ces choix et leurs limites sont décrits dans [le guide Scaleway](DEPLOIEMENT-SCALEWAY.md).
+### Variante Serverless (secondaire)
+
+| Séance | Déploiement et essais | Suppression |
+| --- | --- | --- |
+| 1er décembre 2026 | Registre et namespace créés dans la console, image poussée. Le plan du conteneur web (`1 to add`) n'a pas été appliqué ce jour-là. | Deux namespaces importés puis détruits, état Terraform vide. |
+| 4 décembre 2026 | Déploiement en deux phases. Site et agent testés jusqu'au lancement du spectateur et à la réception de l'arrêt. Aucune vidéo, car Serverless Containers n'expose pas le port média 8189. | Second plan `No changes` après correction de l'arrondi de la mémoire, 3 ressources détruites et état Terraform vide. |
+
+Le [guide Serverless](DEPLOIEMENT-SERVERLESS.md) détaille les deux séances. La VM reste la procédure principale pour le TP « Infra 2 - Scaleway ».
+
+## Troisième support — infra 3 - K8S (pages 18 à 27)
+
+Les **pages 19 à 23 ont été réalisées le 4 décembre 2026**. Le [compte rendu Kubernetes](DEPLOIEMENT-KUBERNETES.md#séance-du-4-décembre-2026) ne détaille pas d'étape distincte pour les pages 18 et 25.
+
+| Page | Travail demandé | État et preuve |
+| --- | --- | --- |
+| 19 | Réseau privé, cluster et pool de workers | [Kapsule 1.37.2](../infra-kapsule/main.tf) déployé avec un seul worker DEV1-M, passé à l'état `Ready`. |
+| 20 | Accès au cluster et registre privé | Accès par [kubectl.ps1](../scripts/kubectl.ps1) et image `lol-watch-web:tp1` poussée dans le registre privé. |
+| 21 | Déploiement de l'API | Le [pod de l'API](../k8s/api.yaml) a démarré avec les paramètres et secrets fournis par [configure-k8s.ps1](../scripts/configure-k8s.ps1). |
+| 22 | NodePort et persistance des sessions | Réponse HTTP 200 sur le port 30080. Après suppression du pod de l'API pendant la diffusion, l'agent a signalé « Serveur indisponible », puis `stop acceptée` pour **la même session**, retrouvée dans PostgreSQL 16 managé sur le réseau privé. |
+| 23 | Premier relais vidéo | [MediaMTX](../k8s/mediamtx.yaml) et [Caddy](../k8s/caddy.yaml) déployés. HTTPS pour le web et la signalisation. L'enseignant a validé la lecture vidéo sur téléphone par QR code. |
+| 24 | Un relais par worker, choisi par l'API | **Non implémenté.** Un seul relais suffit sur le worker testé. `scripts/configure-k8s.ps1` lui fournit l'IP publique du worker. L'API ne répartit pas les sessions entre plusieurs relais. |
+| 26 | Mise à l'échelle des pods de l'API selon le CPU | **Préparée, jamais exécutée sur Kapsule.** Le [HPA](../k8s/hpa-api.yaml) (Horizontal Pod Autoscaler) prévoit de 1 à 6 pods avec une cible de 60 % de la demande CPU. |
+| 27 | Test de charge k6 et observations datées | **Préparé, jamais exécuté sur Kapsule.** [Scénario k6](../k6/charge.js), [lanceur](../scripts/k6.ps1) et [suivi du HPA](../scripts/watch-hpa.ps1) disponibles. Seul un essai k6 de 10 secondes a été effectué en local. |
+
+L'enseignant a validé le plan initial de 5 ressources. Terraform a ensuite ajouté les règles du pare-feu du worker (TCP 80, 443, 8189 et 30080, UDP 8189). Le second plan de contrôle `No changes` **n'a pas été effectué** sur ce cluster. Le plan de suppression a été relu, les 6 ressources ont été détruites et `state list` était vide.
+
+Pour la page 27, la [route de charge](../src/LoLWatch.Web/Program.cs) `/api/public/load` n'existe qu'avec `LOAD_TEST_ROUTE=true` (option `-WithLoadTest`). Elle effectue un calcul local borné, sans appel à Riot ni stockage.
+
+## Schéma d'architecture (page 3)
+
+| Élément du schéma | Situation au 14 décembre |
+| --- | --- |
+| API et interface de commande | LoLWatch.Web assure la recherche Riot, la gestion des sessions et la transmission des missions. |
+| Agent Windows et parc de postes | LoLWatch.Agent lance l'observation et pilote OBS sur un seul poste. Aucun registre de disponibilité ni mécanisme d'affectation à plusieurs PC. |
+| Sessions sur VM | Sans `DATABASE_URL`, un [fichier JSON](../src/LoLWatch.Web/Sessions/FileSessionBackend.cs) suffit pour une seule instance web. La clé spectateur reste en mémoire. |
+| PostgreSQL managé | Avec `DATABASE_URL`, plusieurs pods partagent les sessions dans [PostgreSQL](../src/LoLWatch.Web/Sessions/PostgresSessionBackend.cs). Une transaction et un verrou consultatif empêchent la double remise d'une mission. Le [gestionnaire de sessions](../src/LoLWatch.Web/Sessions/SessionStore.cs) efface la clé spectateur dès la remise à l'agent. |
+| Kubernetes et pods | Cluster Kapsule testé puis supprimé. Les pods de l'API, de MediaMTX et de Caddy ont fonctionné sur un worker. |
+| Plusieurs relais et répartition | Non implémentés. Un seul relais configuré pour toutes les sessions. |
+| Mise à l'échelle | HPA CPU de l'API préparé. La mise à l'échelle selon le trafic réseau et l'ajout de workers ne sont pas implémentés. |
+| Supervision | Prometheus, Grafana et adaptateur de métriques non déployés. Les métriques MediaMTX sont activées sur le port 9998 dans le manifeste Kubernetes et désactivées sous [Compose](../deploy/mediamtx.yml). |
+| Favoris et commandes caméra | Non implémentés. La caméra se règle dans le jeu. |
+| Lecteur mobile | Application web progressive (PWA), sans application native Android ou iOS. Le QR ouvre la page de lecture MediaMTX. Le lecteur du relais assure les échanges WHEP. |
 
 ## Vérifications transverses
 
-| Contrôle | Résultat connu | Limite |
-| --- | --- | --- |
-| Tests .NET | 118 tests réussis le 4 décembre 2026 dans le SDK .NET 10 Linux (Docker) ; formatage vérifié | Tests métier/clients/API principalement simulés ; ne prouvent pas la disponibilité des services Riot. |
-| Formatage et erreurs d'espacement | Contrôles exécutés après le correctif | À relancer pour une future modification de code. |
-| Arrêt Windows réel | Spectateur fermé, état Watch None, client LoL conservé ; option 3 confirmée | Rejouer l'arrêt depuis le web avec la nouvelle version. |
-| Lecteur mobile | Test physique avec QR, vidéo et son | Installation de la PWA en HTTPS non testée. |
-| Interface | Vérifications Chrome au format mobile et interactions effectuées | Audit complet clavier, lecteur d'écran, zoom et autres navigateurs non effectué. |
-| Secrets | Saisie masquée, réponses sensibles non journalisées, exclusions Git | Les journaux créés par Riot peuvent contenir les arguments ; ne pas les partager bruts. |
-| Terraform | Module VM : 6 tests simulés réussis le 4 décembre (le formatage d'un fichier de test, annoncé vérifié le 6 novembre, a été corrigé). Module Serverless : validation avec le schéma du provider et 8 tests simulés réussis | Aucun apply réel ; vérifier projet, zone, droits, disponibilité, coût et dérive réelle. |
-| Smart App Control (Windows) | Activé sur le poste : bloque le provider Terraform, la DLL de tests et l'exécutable hôte .NET. Contournements : `UseAppHost=false` pour l'agent et le web, Terraform (`scripts/terraform-scaleway.ps1`) et tests dans Docker | Le désactiver est irréversible sans réinstaller Windows. |
-| Git | Snapshot initial du 3 novembre en 12 commits ; mise à jour du 6 novembre en trois premiers groupes puis deux groupes pour l'alignement technique du TP et sa documentation | Au maximum 10 fichiers par commit. `git status -sb` permet de vérifier la synchronisation avec origin/main ; aucun déploiement cloud n'est déclenché par ce versionnement. |
+| Contrôle | Résultat et limites |
+| --- | --- |
+| Tests .NET | **130 tests**. Sans `LOLWATCH_TEST_POSTGRES`, 124 réussissent et les 6 [tests PostgreSQL](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) sont ignorés. Les 130 ont réussi avec une base de test dédiée. |
+| Sessions partagées | Les tests vérifient qu'une seule mission est remise quand plusieurs pods la demandent en même temps. Ils couvrent aussi l'effacement de la clé spectateur, la remise unique de l'ordre d'arrêt et le maintien de la session au redémarrage. |
+| Terraform avec fournisseur simulé | 6 tests pour la [VM](../infra/scaleway/tests/security.tftest.hcl), 8 pour [Serverless](../infra/scaleway-serverless/tests/serverless.tftest.hcl) et 6 pour [Kapsule](../infra-kapsule/tests/kapsule.tftest.hcl). Le contrôle de dérive du cluster reste à faire. |
+| Manifestes Kubernetes | kubeconform a validé 8 ressources. Le comportement du HPA sous charge reste à mesurer. |
+| Arrêt et secrets sur le poste | Arrêt local et arrêt web dans le cloud confirmés. Le [correctif d'effacement du jeton OBS](../src/LoLWatch.Agent/Infrastructure/ObsController.cs) est dans le dépôt. Smart App Control bloque les nouvelles compilations sur le poste, qui utilise encore celle du 1er décembre. |
+| Secrets de la VM | Les secrets applicatifs sont saisis dans des invites masquées et envoyés par SSH. Ils ne passent pas par Terraform. Les journaux du client Riot peuvent contenir des arguments sensibles et ne doivent pas être partagés bruts. |
+| Lecteur et interface | Vidéo et son confirmés en local sur téléphone, vidéo validée sur VM et Kapsule. Installation de la PWA via HTTPS à tester. L'audit complet au clavier, au lecteur d'écran et au zoom reste à faire. |
 
 ## Prochaines actions
 
-1. Rejouer en local une session web réelle jusqu'au bouton Arrêter (OBS arrêté, jeton de publication effacé du profil OBS, spectateur fermé, session Terminée).
-2. Vérifier la clé API Scaleway (validité, expiration) et préparer `infra/scaleway/terraform.tfvars` (identifiants seulement).
-3. En séance, suivre [la procédure VM](DEPLOIEMENT-SCALEWAY.md) : plan relu (4 to add) et capture, apply, secrets par `configure-cloud.ps1`, test QR en 4G/5G, second plan **No changes**.
-4. Détruire avant de quitter la séance : plan de suppression relu (4 to destroy), `state list` vide, console vérifiée.
-
-Kubernetes, autoscaling, base managée et supervision distribuée appartiennent à l'architecture cible ; ils ne sont pas implémentés dans ce MVP à une VM et ne sont pas à présenter comme achevés.
+1. **Page 24.** Demander à l'enseignant si la répartition des sessions entre plusieurs relais est exigée pour le rendu.
+2. **Prochaine séance Kapsule.** Suivre le [guide Kubernetes](DEPLOIEMENT-KUBERNETES.md) pour redéployer le cluster. Relancer le plan Terraform et conserver le résultat pour vérifier l'absence de changement (`No changes`).
+3. **Pages 26 et 27.** Vérifier les métriques CPU, activer le HPA et la route de charge avec `-WithAutoscaling -WithLoadTest`, puis démarrer le suivi du HPA avant de lancer k6. Consigner deux observations datées, pendant et après la charge, et mesurer le délai de retour à un seul pod. Désactiver ensuite la route de charge.
+4. **Fin de séance.** Relire le plan de suppression, supprimer les ressources de l'équipe et vérifier que `state list` est vide.
+5. **Après chaque diffusion sur le poste du TP**, effacer manuellement le jeton de publication du profil OBS « LoL Watch » tant que la compilation du 1er décembre est utilisée.
+6. **Fin du module.** Révoquer la clé API Scaleway.
 
 ## Documents et historique
 
 - [README et commandes principales](../README.md).
 - [Changelog rétrospectif et jalons Git](../CHANGELOG.md).
 - [Déploiement VM (principal)](DEPLOIEMENT-SCALEWAY.md).
+- [Déploiement Kubernetes sur Kapsule](DEPLOIEMENT-KUBERNETES.md).
 - [Déploiement Serverless (secondaire)](DEPLOIEMENT-SERVERLESS.md).
 - [Commande web et OBS](WEB-ET-OBS.md).
 - [Test sans Riot](TEST-DIFFUSION.md).
