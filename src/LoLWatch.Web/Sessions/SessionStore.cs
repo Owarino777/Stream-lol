@@ -100,6 +100,7 @@ public sealed class SessionStore
             SessionId = queued.Id,
             Action = "start",
             IsTest = queued.IsTest,
+            Player = queued.IsTest ? null : queued.Player,
             GameId = game?.GameId ?? 0,
             PlatformId = game?.PlatformId ?? "EUW1",
             SpectatorKey = game?.GetSpectatorKeyForAgent(),

@@ -114,8 +114,8 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
         var minutes = (game.LengthSeconds / 60).ToString(CultureInfo.InvariantCulture);
         Console.WriteLine($"Partie {game.GameId} — {game.PlatformId} — durée indiquée : {minutes} min.");
         Console.WriteLine(game.CanSpectate
-            ? "Clé spectateur disponible (masquée)."
-            : "Aucune clé spectateur utilisable : le lancement n'est pas possible.");
+            ? "Clé de chiffrement Riot disponible (masquée). L'observation nécessite aussi un ami en partie."
+            : "Aucune clé de chiffrement Riot utilisable. Le lancement est impossible.");
     }
 
     public static string SafePhase(string phase) => phase switch

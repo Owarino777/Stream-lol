@@ -69,9 +69,9 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                 if (!Uri.TryCreate(mission.WhipUrl, UriKind.Absolute, out var target))
                     throw new AgentException("Destination vidéo absente.");
                 ObsController.ValidateWhip(target);
-                if (game is not null) _ = game.BuildLaunchArguments();
+                game?.EnsureEncryptionKey();
                 await obs.CheckReadyAsync(ct);
-                if (game is not null) await league.LaunchAsync(game, ct);
+                if (game is not null) await league.LaunchAsync(game, RiotId.Parse(mission.Player ?? ""), ct);
                 _currentSession = mission.SessionId;
                 _currentTarget = target;
                 _testStream = mission.IsTest;

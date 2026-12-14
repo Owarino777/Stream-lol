@@ -4,6 +4,7 @@ public sealed class AgentMission
 {
     public Guid SessionId { get; init; }
     public string Action { get; init; } = "";
+    public string? Player { get; init; }
     public long GameId { get; init; }
     public string PlatformId { get; init; } = "EUW1";
     public string? SpectatorKey { get; init; }

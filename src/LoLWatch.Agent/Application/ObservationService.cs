@@ -11,7 +11,7 @@ public sealed class ObservationService(IRiotApi riot, ILeagueClient league)
     public async Task<ActiveGame> ObserveAsync(RiotId player, CancellationToken cancellationToken)
     {
         var game = await riot.FindGameAsync(player, cancellationToken);
-        await league.LaunchAsync(game, cancellationToken);
+        await league.LaunchAsync(game, player, cancellationToken);
         return game;
     }
 }

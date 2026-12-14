@@ -26,20 +26,49 @@ public sealed class LcuClient(HttpClient http, Func<LcuCredentials> readCredenti
         };
     }
 
-    public async Task LaunchAsync(ActiveGame game, CancellationToken cancellationToken)
+    public async Task LaunchAsync(ActiveGame game, RiotId player, CancellationToken cancellationToken)
     {
-        var arguments = game.BuildLaunchArguments();
+        game.EnsureEncryptionKey();
         var phase = await GetPhaseAsync(cancellationToken);
         // Unknown phases are refused too: never interrupt a game, lobby search or champion selection.
         if (phase is not ("None" or "Lobby"))
             throw new AgentException("Le client LoL est occupé. Reviens à l'accueil ou au salon avant de lancer une observation.");
 
-        var launchedAt = DateTimeOffset.UtcNow;
         var credentials = readCredentials();
+        var arguments = await GetFriendLaunchArgumentsAsync(game, player, credentials, cancellationToken);
+        var launchedAt = DateTimeOffset.UtcNow;
         using var response = await SendWithCredentialsAsync(credentials, HttpMethod.Post,
             "/lol-gameflow/v1/watch/launch", arguments, false, cancellationToken);
         _ownedWatch = (game, launchedAt, credentials);
     }
+
+    private async Task<string[]> GetFriendLaunchArgumentsAsync(ActiveGame game, RiotId player,
+        LcuCredentials credentials, CancellationToken ct)
+    {
+        using var friends = await SendWithCredentialsAsync(credentials, HttpMethod.Get,
+            "/lol-chat/v1/friends", null, true, ct);
+        if (friends?.RootElement.ValueKind != JsonValueKind.Array)
+            throw new AgentException("Impossible de lire la liste d'amis du client LoL. Réponse LCU incompatible.");
+
+        foreach (var friend in friends.RootElement.EnumerateArray())
+        {
+            if (!string.Equals(ReadString(friend, "gameName")?.Trim(), player.GameName, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(ReadString(friend, "gameTag")?.Trim(), player.TagLine, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var key = friend.TryGetProperty("lol", out var lol) ? ReadString(lol, "spectatorKey") : null;
+            if (string.IsNullOrWhiteSpace(key))
+                throw new AgentException($"{player} est dans ta liste d'amis mais sa présence ne donne pas de clé spectateur (pas en partie, ou partie non observable).");
+
+            return game.BuildLaunchArguments(key, ReadString(friend, "puuid"));
+        }
+
+        throw new AgentException($"Depuis le patch 16.24, LoL ne permet d'observer qu'un joueur de ta liste d'amis. Ajoute {player} en ami puis relance.");
+    }
+
+    private static string? ReadString(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
+            && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     public async Task<bool> StopAsync(CancellationToken cancellationToken)
     {
