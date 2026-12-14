@@ -24,8 +24,37 @@ Le site accepte **6 observations simultanées par défaut**, à raison d’une p
 
 **Essai à deux postes.** Lancez une observation sur le premier poste, puis une autre sur le second sans fermer la première. Scannez chaque QR et vérifiez les deux vidéos. Arrêtez la première avec **S** et vérifiez que la seconde continue avant de l’arrêter à son tour.
 
+## Lire le panneau du lanceur
+
+Sur Mac, vous pouvez garder le profil « Basique » de Terminal. Le bandeau et le panneau d’observation ont leur propre fond sombre dans les terminaux compatibles ANSI. En dehors des cadres, les messages restent lisibles sur fond clair et sombre.
+
+À la première ouverture, la préparation du lanceur peut prendre environ une minute. Pendant l’attente et le démarrage, un symbole tourne à côté de la pastille. Attendez le message **Diffusion en cours** avant de scanner le QR. Le rappel **[S]** reste visible tant que vous pouvez demander l’arrêt.
+
+Exemple avec un code déjà enregistré et l’adresse du QR masquée.
+
+```text
+╔══════════════════════════════════════════════════════════╗
+║  ◆  L O L   W A T C H                                    ║
+║  LoL Watch — observation d’un ami EUW                    ║
+╚══════════════════════════════════════════════════════════╝
+  LoL ouvert et connecté à l'accueil.
+  Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min.
+  Code valable jusqu'à 18:30
+✔ Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.
+
+  Riot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : MidOrFeed#EUW
+  Recherche de la partie…
+  Page du QR (ouverture dans le navigateur) : …
+┌─ MidOrFeed#EUW ──────────────────────────────────────────────┐
+│  ● Diffusion en cours. Scanne le QR avec ton téléphone.      │
+│  [S] Appuie sur S pour arrêter l'observation.                │
+└──────────────────────────────────────────────────────────────┘
+```
+
 ## Dépannage
 
+- **Cadres illisibles ou symboles remplacés par des carrés** — Ouvrez un terminal dans le dossier extrait. Sur Mac ou Linux, lancez `LOLWATCH_ASCII=1 bash lol-watch.sh`. Dans PowerShell sous Windows, définissez `$env:LOLWATCH_ASCII = '1'` puis lancez `.\lol-watch.cmd`. Les cadres utilisent alors `+`, `-` et `|`.
+- **Couleurs peu lisibles ou animation gênante** — Sur Mac ou Linux, lancez `NO_COLOR=1 bash lol-watch.sh`. Sous Windows, définissez `$env:NO_COLOR = '1'` dans PowerShell puis lancez `.\lol-watch.cmd`. Les états s’affichent ligne par ligne, sans couleur ni animation. Ouvrez un nouveau terminal pour retrouver l’affichage habituel.
 - **« Code d'accès expiré. Demande un nouveau code à l'organisateur. »** Le serveur vérifie l’heure d’expiration. Le lanceur efface le code expiré enregistré et vous invite à coller le nouveau. Si le lanceur signale une autre séance, vérifiez OBS et le jeu avant de le rouvrir.
 - **« Capacité atteinte : 6 observations en cours. Réessaie dans quelques minutes. »** Le nombre affiché dépend de la séance. Attendez qu’une place se libère, puis saisissez à nouveau le Riot ID. Vous pouvez garder le même code tant qu’il est valide.
 - **Mac et ZIP** — Si Gatekeeper bloque le lanceur, vérifiez sa provenance, puis clic droit → Ouvrir. Si nécessaire, dans Terminal depuis le dossier extrait, lancez `bash lol-watch.command`.

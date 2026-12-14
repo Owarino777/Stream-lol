@@ -2,6 +2,13 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Panneau d’observation dans le terminal
+
+- En mode `--prof` ou `--watch`, le lanceur affiche le Riot ID, l’état de l’observation et la touche d’arrêt. L’animation accompagne l’attente et le démarrage. Les messages des missions restent lisibles pendant le suivi.
+- Dans les terminaux compatibles ANSI, le bandeau et le panneau d’observation gardent un fond sombre. Les couleurs hors cadre restent lisibles sur fond clair et sombre. Le panneau affiche la bordure droite des messages qui tiennent dans le cadre. La recherche de partie et l’adresse du QR s’alignent sur les autres lignes.
+- Le menu de l’agent local reprend le bandeau et aligne ses choix. Les [options de dépannage](docs/INSTALLATION-PROF.md#dépannage) permettent de simplifier les cadres avec `LOLWATCH_ASCII=1` et de désactiver couleurs et animation avec `NO_COLOR`. Les journaux conservent le texte brut.
+- Les lanceurs Mac, Linux et Windows annoncent la préparation quand une compilation est nécessaire et affichent les erreurs de compilation.
+
 ## 2026-12-14 — Refonte visuelle bleu nuit et or
 
 - La connexion, l’administration, la page du QR, le lecteur mobile et la fenêtre de test adoptent le thème bleu nuit et or. Le lecteur met en cache les [polices Cinzel et Inter](THIRD-PARTY-NOTICES.md) et les nouvelles icônes.
