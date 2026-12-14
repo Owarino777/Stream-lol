@@ -16,7 +16,8 @@ Historique créé le 6 novembre 2026. La première partie a été reconstituée 
 ### Agent et spectateur
 
 - Le poste du TP utilise la compilation du 14 décembre. Elle inclut l'effacement du jeton OBS après l'arrêt et la recherche de la clé spectateur d'un ami. L'utilisateur a désactivé Smart App Control pour l'exécuter. Il peut le réactiver depuis Sécurité Windows.
-- À 16 h 01, hors cloud, la présence du joueur en ARAM (file 450) contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Ces champs étaient absents hors partie. L'observation est réservée aux amis. La lecture depuis la présence d'un ami et l'affichage de la carte restent à vérifier.
+- À 16 h 01, hors cloud, la présence du joueur en ARAM (file 450) contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Ces champs étaient absents hors partie. L'observation est réservée aux amis. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »).
+- À 16 h 42, en local (site et relais dans Docker, téléphone sur le même Wi-Fi), la chaîne complète a fonctionné : session web, agent, observation de l'ami, publication OBS, lecture sur le téléphone. Installeur testé sur ce poste : prérequis, construction, jetons chiffrés, démarrage en diffusion de test et désinstallation complète.
 
 ## 2026-12-14 — Opérateur Prometheus et mise à l'échelle vidéo sur Kapsule
 

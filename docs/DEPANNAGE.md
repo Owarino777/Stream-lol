@@ -13,7 +13,7 @@ Replay grid connection failed
 
 La clé `observers.encryptionKey` de Riot reste dans le premier argument. Réutilisée pour `-SpectatorKey`, elle a laissé le téléchargement bloqué à « Fetch MetaData Phase ».
 
-Depuis le menu local comme depuis le web, l'agent cherche le Riot ID dans `GET /lol-chat/v1/friends` du client LoL. Il ajoute au lancement la clé `lol.spectatorKey` de l'ami et son `puuid` local pour `-TargetPuuid`. Ces champs restent à confirmer sur une présence réelle.
+Depuis le menu local comme depuis le web, l'agent cherche le Riot ID dans `GET /lol-chat/v1/friends` du client LoL. Il ajoute au lancement la clé `lol.spectatorKey` de l'ami et son `puuid` local pour `-TargetPuuid`. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »).
 
 **Il faut un ami en partie observable.** Ajoute le joueur au compte connecté sur le poste de l'agent et attends qu'il soit en partie. Si l'ami est introuvable ou si les données nécessaires manquent, l'agent explique le problème sans lancer le jeu.
 

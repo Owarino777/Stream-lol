@@ -70,7 +70,9 @@ Le retour au minimum a pris environ 13 min après la fin de k6. La réduction s'
 
 ### Spectateur à 16 h 01, hors cloud
 
-En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Les deux champs étaient absents hors partie. Le champ `lol.spectatorKey` recherché par l'agent existe donc bien. Il reste à vérifier la lecture de la clé dans la présence d'un ami et l'affichage de la carte.
+En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Les deux champs étaient absents hors partie. Le champ `lol.spectatorKey` recherché par l'agent existe donc bien. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »).
+
+À 16 h 42, en local (site et relais dans Docker, téléphone sur le même Wi-Fi), la chaîne complète a fonctionné : session web, agent, observation de l'ami, publication OBS, lecture sur le téléphone. La lecture sur téléphone par le relais d'un worker Kapsule reste à refaire en séance.
 
 ## Deux écarts au PDF, voulus
 

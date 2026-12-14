@@ -93,7 +93,7 @@ La variable d'environnement `RIOT_API_KEY` est aussi acceptée, pour un usage au
 
 Saisir le **Riot ID complet**, par exemple `Pseudo#EUW`. Choisir un ami en partie sur **EUW**. Le tag n'est pas nécessairement le nom de la région.
 
-Depuis le [patch 16.24](docs/DEPANNAGE.md), l'observation est réservée aux amis. Le 14 décembre, les champs `lol.spectatorKey` et `lol.gameId` ont été observés dans la présence du joueur en partie. La lecture de la clé dans la présence d'un ami et l'affichage de la carte restent à vérifier.
+Depuis le [patch 16.24](docs/DEPANNAGE.md), l'observation est réservée aux amis. Le 14 décembre, les champs `lol.spectatorKey` et `lol.gameId` ont été observés dans la présence du joueur en partie. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »). À 16 h 42, en local (site et relais dans Docker, téléphone sur le même Wi-Fi), la chaîne complète a fonctionné : session web, agent, observation de l'ami, publication OBS, lecture sur le téléphone.
 
 Une recherche réalise deux appels :
 
