@@ -2,6 +2,12 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-14 — Refonte visuelle bleu nuit et or
+
+- La connexion, l’administration, la page du QR, le lecteur mobile et la fenêtre de test adoptent le thème bleu nuit et or. Le lecteur met en cache les [polices Cinzel et Inter](THIRD-PARTY-NOTICES.md) et les nouvelles icônes.
+- L’administration affiche une jauge de capacité et une carte par observation. Une pastille accompagne le libellé de l’état sur la carte et sur la page du QR. Le QR reste noir sur fond blanc.
+- Le lanceur colore les titres, la validité du code, les étapes de diffusion et les erreurs. Les couleurs sont désactivées si la sortie est redirigée ou si la variable `NO_COLOR` existe.
+
 ## 2026-12-14 — Plafond du site, code invité et séance Kapsule
 
 - L’administration affiche le nombre d’observations en cours sur le plafond commun aux agents, à l’administration et aux tests. La limite vaut six par défaut et se règle entre 1 et 50. Une demande supplémentaire reçoit HTTP 409. Un rejeu conserve sa session.

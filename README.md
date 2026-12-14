@@ -2,7 +2,7 @@
 
 LoL Watch recherche la partie active d’un ami EUW, l’ouvre en spectateur sur macOS ou Windows et diffuse l’image et le son vers un téléphone.
 
-**Une observation par poste, six en parallèle par défaut sur le site.** Chaque lanceur réserve sa session. L’administration affiche le nombre de places occupées. Les demandes en attente et les arrêts non confirmés comptent dans le plafond. `MAX_ACTIVE_SESSIONS` accepte un entier de 1 à 50 dans Compose ou via `configure-k8s.ps1 -MaxSessions 6` sur Kapsule.
+**Une observation par poste, six en parallèle par défaut sur le site.** Chaque lanceur réserve sa session. L’administration affiche le nombre de places occupées avec une jauge et présente chaque observation sur une carte avec son état et son QR. Les demandes en attente et les arrêts non confirmés comptent dans le plafond. `MAX_ACTIVE_SESSIONS` accepte un entier de 1 à 50 dans Compose ou via `configure-k8s.ps1 -MaxSessions 6` sur Kapsule.
 
 **État au 14 décembre 2026.** Le 4 décembre, l'enseignant a validé la lecture sur téléphone via la VM Scaleway puis via Kubernetes Kapsule. Lors de la [séance Kapsule du 14 décembre](docs/DEPLOIEMENT-KUBERNETES.md#séance-du-14-décembre-2026), trois publications OBS ont atteint le relais. Le parcours avec un ami a fonctionné ensuite en local sous Windows. **Le nouveau lanceur et la lecture sur iPhone via Kapsule restent à valider en séance.**
 
@@ -160,6 +160,8 @@ k6/                          scénario de charge de l'API
 ### Choix techniques
 
 L'agent et le serveur web partagent les modèles et le client Riot en C#/.NET 10. Le web utilise QRCoder pour générer localement les QR codes en SVG. Les interfaces permettent de tester sans compte Riot, LoL ou OBS.
+
+Le thème bleu nuit et or utilise les [polices Cinzel et Inter](THIRD-PARTY-NOTICES.md) servies par le site. Sur la page du QR, une pastille colorée accompagne le libellé de l’état de la diffusion.
 
 Le [serveur web](src/LoLWatch.Web/Program.cs) choisit le stockage des sessions au démarrage.
 
