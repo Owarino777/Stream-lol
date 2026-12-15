@@ -1,6 +1,6 @@
 # Diagnostiquer un incident
 
-[Retour au README](../README.md) · [État des validations](AVANCEMENT.md) · [Journal des séances](JOURNAL-DES-SEANCES.md)
+[Retour au README](../README.md) · [État du projet](AVANCEMENT.md) · [Déploiement sur Scaleway](DEPLOYER-SUR-SCALEWAY.md)
 
 Repérez la dernière étape réussie. Une recherche peut aboutir sans que le client ouvre le jeu. Une diffusion peut aussi démarrer avant que la carte apparaisse. Vérifiez le poste avant de redemander une observation.
 
@@ -21,12 +21,12 @@ Sur Windows, ouvrez PowerShell à la racine du projet. Utilisez la première com
 | Quota Riot atteint | Après une réponse 429, le client affiche le délai si l’en-tête `Retry-After` indique un nombre de secondes. Respectez ce délai et évitez les recherches répétées. |
 | Aucune partie active accessible | Vérifiez le Riot ID complet, la région Europe de l’Ouest (EUW) et la partie en cours. Une réponse 404 ne distingue pas toutes les causes possibles. |
 | Clé spectateur absente | Vérifiez l’amitié acceptée sur le poste de diffusion et la disponibilité de la partie. Les [deux clés de la partie](#observation-depuis-le-patch-1624) doivent être présentes. |
-| Code invité ou lanceur bloqué | Suivez le [dépannage du lanceur](INSTALLATION-PROF.md#dépannage). Un code invité ne permet pas de se connecter à l’administration. |
+| Code invité ou lanceur bloqué | Suivez le [dépannage du lanceur](OBSERVER-UNE-PARTIE.md#dépannage). Un code invité ne permet pas de se connecter à l’administration. |
 | Serveur indisponible dans l’agent | Gardez le site et l’agent actifs en même temps. Vérifiez la bonne adresse. Sur `/api/agent/claim`, une réponse 204 indique une attente normale. |
 | Poste absent ou réservé | Consultez les [règles d’attribution](WEB-ET-OBS.md#postes-connectés). Si le lanceur a redémarré, annulez la réservation en attente et choisissez le nouveau poste. |
 | Mot de passe OBS refusé | Vérifiez **Outils → Paramètres du serveur WebSocket**. Activez le serveur et son authentification. Ce mot de passe est distinct des trois jetons du site. |
 | OBS utilise déjà une sortie | Arrêtez la diffusion précédente, l’enregistrement, le tampon de relecture ou la caméra virtuelle. Relancez ensuite la préparation du poste. |
-| Caméra absente | Vérifiez qu’une partie réelle est en diffusion. Attendez la prochaine détection et consultez les [réglages du jeu](INSTALLATION-PROF.md#réglages-modifiés-sur-le-poste). Certaines commandes peuvent manquer en direct. |
+| Caméra absente | Vérifiez qu’une partie réelle est en diffusion. Attendez la prochaine détection et consultez les [réglages du jeu](OBSERVER-UNE-PARTIE.md#réglages-modifiés-sur-le-poste). Certaines commandes peuvent manquer en direct. |
 
 ## Image ou son absent
 
@@ -40,20 +40,20 @@ Sur Windows, ouvrez PowerShell à la racine du projet. Utilisez la première com
 | Vidéo sans son | Vérifiez d’abord le niveau audio de la capture dans OBS. Sous Windows, la capture du son par application nécessite une source compatible. Dans le lecteur, utilisez **Activer le son** ou les commandes de la vidéo. |
 | Vidéo inaccessible après l’arrêt | Créez une nouvelle session. Le service ne conserve aucun enregistrement. |
 
-Sur un réseau de campus, une requête de diagnostic a été redirigée vers une page Meraki « Website blocked », catégorie Games. Ce constat est limité à ce réseau. Si un filtrage est annoncé, consultez le responsable du réseau.
+Si le diagnostic ouvre une page « Website blocked » au lieu de joindre le jeu, vérifiez avec le responsable du réseau si les services de jeu sont autorisés.
 
 ## Observation depuis le patch 16.24
 
 Pour une observation, le compte LoL du poste de diffusion doit avoir le joueur dans sa liste d’amis. Attendez environ trois minutes de partie avant la demande. Ce délai ne garantit pas la disponibilité.
 
-Le 14 décembre 2026, un lancement avec les trois arguments historiques a produit ces messages.
+Quand les deux arguments de lancement requis par le jeu manquent, le journal peut afficher les messages suivants.
 
 ```text
 ReplaySpectatorDataSource: grid spectating requires -SpectatorKey and -TargetPuuid (key missing, puuid missing).
 Replay grid connection failed
 ```
 
-Le téléchargement est resté bloqué à « Fetch MetaData Phase » lorsque la clé de chiffrement Riot a été réutilisée pour `-SpectatorKey`. Les deux sources ont des rôles distincts.
+Réutiliser la clé de chiffrement Riot pour `-SpectatorKey` peut bloquer le téléchargement à « Fetch MetaData Phase ». Les deux sources ont des rôles distincts.
 
 - L’API Riot fournit `observers.encryptionKey` pour le premier argument du lancement.
 - La liste d’amis du client, obtenue par `GET /lol-chat/v1/friends`, fournit `lol.spectatorKey` pour `-SpectatorKey` et `puuid` pour `-TargetPuuid`.
@@ -69,15 +69,13 @@ L’agent cherche la correspondance du pseudo et du tag. Si l’ami est introuva
 3. Si l’ami est toujours en partie, refaites une recherche explicite avec le même Riot ID. L’agent ne relance pas le jeu automatiquement.
 4. Si l’échec se répète, arrêtez les tentatives. Relevez l’heure, le message exact et les étapes atteintes. Si possible, comparez avec une observation lancée depuis le client LoL.
 
-**Origine de ce diagnostic.** Le 6 novembre 2026, les journaux de 15 h 16 min 18 s et 15 h 18 min 26 s portaient sur deux joueurs de la même partie. La partie, le serveur et la clé spectateur étaient identiques. Les informations initiales étaient reçues dans les deux cas. La première tentative a échoué pendant le téléchargement des blocs vers 110 secondes. La deuxième a affiché la partie vers 55 secondes. La clé a été comparée uniquement en mémoire.
-
-Le problème observé précédait la capture OBS et le transport vidéo. Les journaux ne départagent pas une préparation différée des données, un délai du système spectateur ou une erreur transitoire. Les [notes historiques du patch 14.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-14-1-notes/) évoquent un délai sans expliquer cet incident. Changer de pseudo n’est pas une solution établie.
+Ce problème peut apparaître pendant le téléchargement des données du jeu, avant la capture OBS et le transport vidéo. Deux tentatives sur la même partie avec la même clé peuvent donner des résultats différents. Les journaux ne départagent pas une préparation différée des données, un délai du système spectateur ou une erreur transitoire. Les [notes historiques du patch 14.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-14-1-notes/) évoquent un délai sans expliquer cet incident. Changer de pseudo n’est pas une solution établie.
 
 ## Arrêt refusé ou non confirmé
 
 Conservez le même agent entre le démarrage et l’arrêt. Fermer le lecteur ou déconnecter l’agent ne termine pas le flux. Si l’arrêt échoue, vérifiez la destination active dans OBS. Arrêtez manuellement votre diffusion si nécessaire, puis quittez le spectateur dans le jeu.
 
-Lors d’un essai Windows, le client signalait une lecture `WatchInProgress` tandis que `/spectate` restait à `false`. La commande d’arrêt du spectateur natif renvoyait 404. Windows masquait aussi le chemin et la ligne de commande du processus dans les informations système. L’agent peut donc refuser l’arrêt s’il ne retrouve pas un unique processus correspondant.
+Sous Windows, le client peut signaler une lecture `WatchInProgress` tandis que `/spectate` reste à `false` et que la commande d’arrêt du spectateur natif renvoie 404. Windows peut masquer le chemin et la ligne de commande du processus. L’agent peut donc refuser l’arrêt s’il ne retrouve pas un unique processus correspondant.
 
 Un redémarrage du client ou de l’agent, un changement d’activité ou des métadonnées insuffisantes empêchent la [fermeture ciblée](WEB-ET-OBS.md#arrêt-du-spectateur). Ne désactivez pas les protections du poste. Ne fermez pas tous les processus portant le nom du jeu.
 

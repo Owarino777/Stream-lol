@@ -1,21 +1,21 @@
 # Commande web, OBS et interface de programmation
 
-[Retour au README](../README.md) · [Architecture et lexique](ARCHITECTURE.md) · [État des validations](AVANCEMENT.md)
+[Retour au README](../README.md) · [Architecture et lexique](ARCHITECTURE.md) · [État du projet](AVANCEMENT.md)
 
-Pour une première partie, suivez le [guide du spectateur](INSTALLATION-PROF.md). Pour héberger le site et le relais sur un PC Windows, utilisez le [guide local](TEST-LOCAL.md). Cette référence détaille les modes de l’agent et les échanges entre les composants.
+Pour une première partie, suivez le [guide du spectateur](OBSERVER-UNE-PARTIE.md). Pour héberger le site et le relais sur un PC Windows, utilisez le [guide local](TEST-LOCAL.md). Cette référence détaille les modes de l’agent et les échanges entre les composants.
 
 ## Choisir le mode de l’agent
 
 | Mode | Utilisation | Démarrage et arrêt |
 | --- | --- | --- |
 | Menu local, sans option | Diagnostiquer LoL, chercher une partie, tester le spectateur sans site ni diffusion | Choix **2** puis **3** dans le même terminal |
-| `--prof` | Diffuser avec le code de la séance via le lanceur Windows ou Mac | Riot ID dans le lanceur ou demande du site, puis **S** ou **Arrêter** |
+| `--invite` | Diffuser avec un code invité via le lanceur Windows ou Mac | Riot ID dans le lanceur ou demande du site, puis **S** ou **Arrêter** |
 | `--server URL --watch` | Afficher la même invite avec les jetons d’agent et de publication | Riot ID ou demande du site, puis **S** ou **Arrêter** |
 | `--server URL` | Recevoir les missions du site sans invite de joueur, y compris les tests sans LoL | **Observer** ou **Tester la diffusion**, puis **Arrêter** sur le site |
 
 Les trois modes connectés partagent un verrou par compte utilisateur sur le poste. Une seule instance peut recevoir des missions. **Ctrl+C** déconnecte l’agent et peut laisser ouverts le jeu et la diffusion. Terminez toujours la session avant de fermer le terminal.
 
-Les exemples utilisent PowerShell à la racine du dépôt. Les fichiers `.cmd` sont propres à Windows. Les lanceurs de développement `dev\agent.cmd` et `dev\web.cmd` cherchent d’abord `.tools\dotnet\dotnet.exe`, puis la commande `dotnet`. Sur Mac, utilisez le [lanceur invité](INSTALLATION-PROF.md) ou le SDK .NET indiqué dans [global.json](../global.json) pour appeler directement le projet de l’agent.
+Les exemples utilisent PowerShell à la racine du dépôt. Les fichiers `.cmd` sont propres à Windows. Les lanceurs de développement `dev\agent.cmd` et `dev\web.cmd` cherchent d’abord `.tools\dotnet\dotnet.exe`, puis la commande `dotnet`. Sur Mac, utilisez le [lanceur invité](OBSERVER-UNE-PARTIE.md) ou le SDK .NET indiqué dans [global.json](../global.json) pour appeler directement le projet de l’agent.
 
 ```bash
 dotnet run --project src/LoLWatch.Agent -c Release -- --help
@@ -73,7 +73,7 @@ GET https://euw1.api.riotgames.com/lol/spectator/v5/active-games/by-summoner/{pu
 
 Le premier appel fournit le PUUID, l’identifiant unique du joueur. Le second fournit les données de partie sur la plateforme `EUW1`. La recherche peut aboutir sans clé de chiffrement utilisable. L’observation exige cette clé et les données de l’ami connecté au jeu.
 
-L’agent vérifie les états `/lol-gameflow/v1/gameflow-phase` et `/lol-gameflow/v1/watch`. Il accepte uniquement l’accueil (`None`) ou le salon (`Lobby`) sans lecture en cours. Une phase occupée ou inconnue empêche le lancement. Il cherche ensuite le pseudo et le tag dans `/lol-chat/v1/friends`. Depuis le patch 16.24, il complète les trois arguments du cours avec la clé et le PUUID de l’ami lus dans le client local.
+L’agent vérifie les états `/lol-gameflow/v1/gameflow-phase` et `/lol-gameflow/v1/watch`. Il accepte uniquement l’accueil (`None`) ou le salon (`Lobby`) sans lecture en cours. Une phase occupée ou inconnue empêche le lancement. Il cherche ensuite le pseudo et le tag dans `/lol-chat/v1/friends`. Depuis le patch 16.24, l’agent ajoute deux arguments de lancement aux trois paramètres de base. Il lit la clé spectateur de l’ami (`-SpectatorKey`) et son identifiant (`-TargetPuuid`) dans le client local.
 
 ```http
 POST /lol-gameflow/v1/watch/launch
@@ -100,7 +100,7 @@ OBS Studio capture et diffuse la vidéo. Activez le serveur de commande WebSocke
 
 En mode connecté, l’agent démarre OBS au besoin. Il lit le port et le mot de passe dans la configuration locale du module WebSocket. La variable `OBS_PASSWORD` peut remplacer le mot de passe pour un lancement direct. L’agent vérifie la version d’OBS et prépare le profil `LoL Watch` en 1280 × 720, à 30 images/s et 4 000 kbit/s, avec les encodeurs x264 et Opus.
 
-Même en mode serveur sans invite, l’agent tente de préparer la caméra dès qu’il accède au fichier `lockfile` de LoL. Vérifiez les [réglages modifiés et leur restauration](INSTALLATION-PROF.md#réglages-modifiés-sur-le-poste). Le menu local ne modifie pas ces fichiers.
+Même en mode serveur sans invite, l’agent tente de préparer la caméra dès qu’il accède au fichier `lockfile` de LoL. Vérifiez les [réglages modifiés et leur restauration](OBSERVER-UNE-PARTIE.md#réglages-modifiés-sur-le-poste). Le menu local ne modifie pas ces fichiers.
 
 - **Partie réelle** — L’agent crée ou sélectionne la collection et la scène `LoL Watch`. Les modes interactifs préparent cette collection dès la connexion. Il coupe les entrées audio globales de cette collection et cherche une seule fenêtre du jeu. Désactivez toute source étrangère à l’observation. Vérifiez l’aperçu et le son avant de partager le QR.
 - **Test sans jeu** — Utilisez la collection courante avec une scène `LoL Watch`. [Ajoutez et contrôlez la capture de fenêtre](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée). Le test utilise cette source manuelle.
@@ -159,7 +159,7 @@ L’agent accepte HTTPS pour le site ou HTTP sur la boucle locale uniquement. La
 
 ## Accès enregistrés
 
-Le mode `--prof` vérifie le poste et son `lockfile`. Il vérifie ensuite le site, les droits de l’agent et la publication sur le chemin `test` avant de préparer OBS. Il enregistre le code accepté pour le compte courant. Pour le retirer après la séance, fermez le lanceur et supprimez uniquement le fichier `acces` correspondant.
+Le mode `--invite` vérifie le poste et son `lockfile`. Il vérifie ensuite le site, les droits de l’agent et la publication sur le chemin `test` avant de préparer OBS. Il enregistre le code accepté pour le compte courant. Pour effacer ce code après la dernière diffusion, fermez le lanceur et supprimez uniquement le fichier `acces` correspondant.
 
 | Système | Stockage du code |
 | --- | --- |
@@ -167,7 +167,7 @@ Le mode `--prof` vérifie le poste et son `lockfile`. Il vérifie ensuite le sit
 | macOS | `~/Library/Application Support/LoLWatch/acces`, en clair avec accès réservé au compte |
 | Linux | `$XDG_CONFIG_HOME/lolwatch/acces` ou `~/.config/lolwatch/acces` par défaut, mêmes restrictions que sur Mac. LoL reste indisponible sur Linux. |
 
-Sur les systèmes Unix, le fichier utilise les droits `0600` et le dossier `0700`. Le code regroupe l’adresse HTTPS du site, un jeton d’agent et un jeton de publication. Le format invité comprend aussi une échéance. Le serveur décide de l’expiration et conserve un [délai pour demander l’arrêt](INSTALLATION-PROF.md#démarrer-et-arrêter-une-observation). Le renouvellement du code invité change le jeton d’agent invité. Le jeton de publication possède un cycle de vie distinct.
+Sur les systèmes Unix, le fichier utilise les droits `0600` et le dossier `0700`. Le code regroupe l’adresse HTTPS du site, un jeton d’agent et un jeton de publication. Le format invité comprend aussi une échéance. Le serveur décide de l’expiration et conserve un [délai pour demander l’arrêt](OBSERVER-UNE-PARTIE.md#démarrer-et-arrêter-une-observation). Le renouvellement du code invité change le jeton d’agent invité. Le jeton de publication possède un cycle de vie distinct.
 
 OBS peut enregistrer le jeton de publication en clair dans `service.json` pendant le direct. L’agent tente de l’effacer à l’arrêt sur le profil dédié. Après une interruption, vérifiez le profil et effacez le jeton s’il y figure encore.
 
@@ -220,7 +220,7 @@ Sur Mac, l’agent recoupe les informations fournies par `ps` avec l’heure de 
 
 ## Lecteur et application web
 
-Le [lecteur](../src/LoLWatch.Web/wwwroot/player.js) reçoit la vidéo en temps réel avec WebRTC. Sous HTTPS, il utilise le protocole WHEP pour demander le flux au relais. Sous HTTP ou sans prise en charge suffisante du navigateur, il affiche le lecteur MediaMTX intégré. Les [instructions de lecture](INSTALLATION-PROF.md#lire-la-vidéo) expliquent les commandes audio.
+Le [lecteur](../src/LoLWatch.Web/wwwroot/player.js) reçoit la vidéo en temps réel avec WebRTC. Sous HTTPS, il utilise le protocole WHEP pour demander le flux au relais. Sous HTTP ou sans prise en charge suffisante du navigateur, il affiche le lecteur MediaMTX intégré. Les [instructions de lecture](OBSERVER-UNE-PARTIE.md#lire-la-vidéo) expliquent les commandes audio.
 
 Vous pouvez installer le lecteur comme application web progressive (PWA). Sur téléphone, cliquez sur **Ouvrir le lecteur** depuis le site HTTPS. Sur Kapsule, le lecteur ouvert directement sur le domaine vidéo ne propose pas cette installation.
 
@@ -298,7 +298,7 @@ Pendant les 30 minutes suivant l’expiration du code, les routes d’arrêt, de
 
 ### Caméra partagée
 
-L’administration, la page du QR et le lecteur utilisent [camera.js](../src/LoLWatch.Web/wwwroot/camera.js). Chaque carte garde son panneau ouvert ou fermé pendant les actualisations. Le lecteur propose aussi les [raccourcis caméra](INSTALLATION-PROF.md#piloter-la-caméra). Toute personne disposant du lien peut envoyer une commande sans jeton administrateur.
+L’administration, la page du QR et le lecteur utilisent [camera.js](../src/LoLWatch.Web/wwwroot/camera.js). Chaque carte garde son panneau ouvert ou fermé pendant les actualisations. Le lecteur propose aussi les [raccourcis caméra](OBSERVER-UNE-PARTIE.md#piloter-la-caméra). Toute personne disposant du lien peut envoyer une commande sans jeton administrateur.
 
 Sur le domaine vidéo de Kapsule, Caddy sert le lecteur LoL Watch pour `/session-<32 chiffres hexadécimaux>`. Le lecteur restitue les tirets de l’identifiant. Sous `/api`, Caddy ne transmet que la lecture publique d’une session et l’envoi public d’une commande caméra. Le chemin de session terminé par une barre oblique ouvre le lecteur de secours MediaMTX.
 

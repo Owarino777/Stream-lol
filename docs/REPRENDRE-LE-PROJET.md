@@ -1,12 +1,12 @@
 # Reprendre le projet à partir du dépôt
 
-[Accueil](../README.md) · [Architecture et lexique](ARCHITECTURE.md) · [État des validations](AVANCEMENT.md)
+[Accueil](../README.md) · [Architecture et lexique](ARCHITECTURE.md) · [État du projet](AVANCEMENT.md)
 
-Vous avez déjà un QR ou un code invité ? Passez directement à [Regarder une partie](INSTALLATION-PROF.md).
+Vous avez déjà un QR ou un code invité ? Passez directement à [Regarder une partie](OBSERVER-UNE-PARTIE.md).
 Si vous avez uniquement le dépôt, commencez par diffuser une horloge en local. Ce test permet de vérifier l’image et le son sans compte Riot.
 
 1. [Essayer sur un seul PC](#1-essai-local-sur-un-seul-pc)
-2. [Organiser une séance sur Scaleway](#2-séance-kapsule-de-bout-en-bout)
+2. [Déployer sur Scaleway](#2-déploiement-kapsule-de-bout-en-bout)
 3. [Développer et vérifier](#3-développer-et-vérifier)
 
 ## Prérequis à cocher
@@ -28,13 +28,13 @@ Cochez uniquement les lignes de votre parcours. Exécutez les commandes depuis l
 - [ ] Demandez au joueur son Riot ID complet, par exemple `Pseudo#TAG`. Attendez qu’il soit en partie depuis environ trois minutes. Ce délai est indicatif.
 - [ ] Obtenez une clé de développement sur le [portail Riot](https://developer.riotgames.com/) le jour de l’essai. Elle [expire après 24 h](https://developer.riotgames.com/docs/portal#development-api-keys). Le site en a besoin pour rechercher la partie. Les spectateurs peuvent ouvrir le lien sans clé.
 
-### Pour organiser sur Scaleway
+### Pour déployer sur Scaleway
 
 - [ ] Utilisez un PC Windows avec [Git](https://git-scm.com/downloads), Windows PowerShell et Docker Desktop en mode Linux. Le poste de diffusion peut être distinct.
 - [ ] Choisissez votre propre projet Scaleway. Relevez son identifiant. Préparez la clé d’accès et la clé secrète d’une même paire de clés API. Vérifiez les droits de gestion des ressources ci-dessous, y compris leur suppression.
 - [ ] Vérifiez les quotas et la disponibilité dans la région et la zone visées. Prévoyez un réseau privé, un cluster Kapsule, un groupe de **1 à 3 machines DEV1-M** avec disque local et IPv4 publique, les règles de pare-feu, une base privée **DB-DEV-S** et un registre privé d’images.
 - [ ] Vérifiez les droits de publication et de lecture du registre, ainsi que l’administration du cluster pour les rôles et les définitions de ressources de supervision.
-- [ ] Consultez les tarifs et les ressources déjà facturées du projet avant de commencer. Notez le périmètre de la séance pour le contrôle final.
+- [ ] Consultez les tarifs et les ressources déjà facturées du projet avant de commencer. Dressez l’inventaire initial pour pouvoir vérifier ensuite que vous avez supprimé toutes les ressources du déploiement.
 - [ ] Préparez un mot de passe PostgreSQL de 16 à 128 caractères ASCII parmi lettres, chiffres, `-` et `_`. Incluez une majuscule, une minuscule, un chiffre et un des deux signes.
 - [ ] Choisissez un mot de passe distinct pour Grafana et Prometheus, de 16 caractères minimum et 72 octets UTF-8 maximum. Gardez les accès dans un gestionnaire de mots de passe.
 
@@ -42,7 +42,7 @@ Cochez uniquement les lignes de votre parcours. Exécutez les commandes depuis l
 
 - [ ] Installez le kit de développement (SDK) .NET indiqué dans [global.json](../global.json). Prévoyez un accès à NuGet pour télécharger les dépendances.
 - [ ] Pour le lecteur, installez Node.js avec son lanceur de tests intégré. Pour les essais de persistance, préparez un serveur PostgreSQL local et une base jetable.
-- [ ] Pour les simulations de séance, utilisez le clone Git et Windows PowerShell. Le test local de restauration des certificats utilise aussi Python 3.10+ et OpenSSL (inclus avec Git pour Windows à son emplacement standard). Les contrôles de rendu des manifestes nécessitent Docker.
+- [ ] Pour simuler le déploiement, utilisez le clone Git et Windows PowerShell. Le test local de restauration des certificats utilise aussi Python 3.10+ et OpenSSL (inclus avec Git pour Windows à son emplacement standard). Les contrôles de rendu des manifestes nécessitent Docker.
 
 ## 1. Essai local sur un seul PC
 
@@ -82,7 +82,7 @@ Après une modification du code, relancez l’installation à l’arrêt. Le dé
 
 ### Si vous utilisez macOS ou Linux
 
-Les fichiers `.cmd` de l’installateur et de la séance sont réservés à Windows. Sur **macOS 13 ou plus récent**, utilisez [le lanceur Mac](INSTALLATION-PROF.md) avec le code d’une séance gérée depuis Windows. Sur **Linux**, utilisez le navigateur ou développez le site. LoL ne fournit pas de client Linux pour cette observation.
+Les fichiers `.cmd` de l’installateur et du dossier [cloud](../cloud/) sont réservés à Windows. Sur **macOS 13 ou plus récent**, utilisez [le lanceur Mac](OBSERVER-UNE-PARTIE.md) avec le code invité fourni par la personne qui gère le déploiement depuis Windows. Sur **Linux**, utilisez le navigateur ou développez le site. LoL ne fournit pas de client Linux pour cette observation.
 
 Pour un essai manuel sur le même ordinateur, utilisez le SDK, OBS et Compose. Dans une copie locale de [l’exemple](../.env.example) nommée `.env`, remplacez les trois jetons par des valeurs différentes (16 à 256 lettres ASCII, chiffres, `-` ou `_`). Pour l’horloge, ajoutez `TEST_STREAM_ONLY=true` et laissez `RIOT_API_KEY` vide. Gardez les adresses de boucle locale. Le port média 8189 est publié sur toutes les interfaces par [Compose](../compose.yaml). Limitez-le au réseau de confiance.
 
@@ -99,15 +99,15 @@ docker compose down
 
 Gardez `.env` privé. Retirez les valeurs sensibles après usage. Pour administrer Kapsule depuis un Mac, utilisez un poste Windows dédié. La [procédure technique](DEPLOIEMENT-KUBERNETES.md) explique les étapes manuelles avec les outils PowerShell du dépôt.
 
-## 2. Séance Kapsule de bout en bout
+## 2. Déploiement Kapsule de bout en bout
 
-Kapsule héberge le site et le relais sur un groupe de machines, le **cluster**. Le jeu et OBS restent sur le poste de diffusion. Pour les séances suivantes, utilisez [la fiche de séance](GUIDE-SEANCE.md).
+Kapsule héberge le site et le relais sur un groupe de machines, le **cluster**. Le jeu et OBS restent sur le poste de diffusion. Une fois le premier déploiement terminé, vous pouvez suivre le [guide rapide Scaleway](DEPLOYER-SUR-SCALEWAY.md) pour les suivants.
 
 Les scripts fournissent trois outils dans des conteneurs. Terraform crée et supprime les ressources. Son fichier d’état les associe au projet. Le client Kubernetes, kubectl, communique avec le cluster. Helm installe la supervision. **Conservez le même dossier privé jusqu’au contrôle final**, y compris après un échec.
 
 ### Préparer Kapsule
 
-Vérifiez la version locale à déployer. Utilisez un clone propre pour que les sources du site correspondent à la révision Git (le commit courant). Si le dossier contient déjà un état Terraform, des plans ou un fichier de connexion au cluster, identifiez la séance concernée avant toute opération. Ne recopiez pas les fichiers d’accès d’un tiers.
+Vérifiez la version locale à déployer. Utilisez un clone propre pour que les sources du site correspondent à la révision Git (le commit courant). Si le dossier contient déjà un état Terraform, des plans ou un fichier de connexion au cluster, identifiez le déploiement concerné avant toute opération. Ne recopiez pas les fichiers d’accès d’un tiers.
 
 ```powershell
 git --no-optional-locks status --short --branch
@@ -132,7 +132,7 @@ Ne placez aucun secret dans ce fichier. Le moteur par défaut est `PostgreSQL-16
 ### Créer et ouvrir les accès
 
 ```powershell
-.\seance\demarrer.cmd
+.\cloud\demarrer.cmd
 ```
 
 1. Prévoyez environ 20 minutes. Saisissez les deux clés Scaleway et le mot de passe PostgreSQL. Conservez-les pour la suppression. Le script demande ensuite si vous souhaitez générer les jetons.
@@ -145,59 +145,59 @@ Ne placez aucun secret dans ce fichier. Le moteur par défaut est `PostgreSQL-16
 
 **Quels accès transmettre ?** Le code invité permet de diffuser depuis le lanceur. Il contient le jeton de publication. Sa durée limitée ne protège pas ce jeton en cas de fuite. Pour regarder uniquement, transmettez le lien du lecteur ou le QR au groupe concerné. Le jeton admin reste sur le poste de commande.
 
-Le script de séance ne propose pas de mode sans Riot. Pour un cluster de test avec l’horloge, suivez le [déploiement manuel](DEPLOIEMENT-KUBERNETES.md#procédure) avec l’option `-TestStreamOnly`.
+Le lanceur `cloud\demarrer.cmd` nécessite une clé Riot. Pour un cluster de test avec l’horloge, suivez le [déploiement manuel](DEPLOIEMENT-KUBERNETES.md#procédure) avec l’option `-TestStreamOnly`.
 
 ### Observer et mettre à jour
 
-1. Sur le poste de diffusion, [ouvrez le lanceur](INSTALLATION-PROF.md) et collez le code invité. Il dure 4 h à compter de sa création. Saisissez le Riot ID ou choisissez le poste depuis l’administration.
+1. Sur le poste de diffusion, [ouvrez le lanceur](OBSERVER-UNE-PARTIE.md) et collez le code invité. Il dure 4 h à compter de sa création. Saisissez le Riot ID ou choisissez le poste depuis l’administration.
 2. Lorsque la diffusion démarre, scannez son QR sur téléphone en réseau mobile. Activez le son et vérifiez la carte. Si la caméra est disponible, suivez un champion. Tous les lecteurs du lien partagent le cadrage.
 3. Pour publier une nouvelle version, vérifiez le commit courant et le fichier de connexion `.tools/kubeconfig-lol.yaml`. Gardez le direct ouvert et lancez la mise à jour depuis le PC organisateur.
 
 ```powershell
-.\seance\mettre-a-jour.cmd
+.\cloud\mettre-a-jour.cmd
 ```
 
 L’image du site provient du **commit courant**. Les modifications locales du site en sont exclues. Les manifestes et les réglages de supervision proviennent du dossier de travail. Cette commande conserve les jetons et l’échéance du code. Elle ne renouvelle pas la clé Riot et ne met pas à jour les agents déjà ouverts.
 
-Si le remplacement de MediaMTX est bloqué, attendez la fin des directs. Un changement de Caddy peut retarder les nouvelles connexions. Après **Mise à jour terminée**, vérifiez la continuité sur la même session et l’ouverture d’un autre lecteur. Consultez [les effets par composant](DEPLOIEMENT-KUBERNETES.md#mettre-à-jour-pendant-une-séance).
+Si le remplacement de MediaMTX est bloqué, attendez la fin des directs. Un changement de Caddy peut retarder les nouvelles connexions. Après **Mise à jour terminée**, vérifiez la continuité sur la même session et l’ouverture d’un autre lecteur. Consultez [les effets par composant](DEPLOIEMENT-KUBERNETES.md#mettre-à-jour-le-déploiement).
 
 ### Changer le nom du site
 
-Le [stockage de Caddy](DEPLOIEMENT-KUBERNETES.md#certificats-https) survit aux remplacements de pods dans le même cluster. Un cluster recréé repart à vide, même si le fournisseur réattribue l’IP. Si le quota touche le nom du site, respectez le délai indiqué ou choisissez un préfixe court, par exemple `tp2`. Seuls les caractères `a` à `z` et `0` à `9` sont admis, de 1 à 8 caractères. Le nom devient `apptp2-IP.sslip.io`.
+Le [stockage de Caddy](DEPLOIEMENT-KUBERNETES.md#certificats-https) survit aux remplacements de pods dans le même cluster. Un cluster recréé repart à vide, même si le fournisseur réattribue l’IP. Si le quota touche le nom du site, respectez le délai indiqué ou choisissez un préfixe court, par exemple `live`. Seuls les caractères `a` à `z` et `0` à `9` sont admis, de 1 à 8 caractères. Le nom devient `applive-IP.sslip.io`.
 
-- **Avant la création**, vous pouvez lancer `.\seance\demarrer.cmd -Domaine tp2`. Si le démarrage précédent s’est arrêté avant la remise des accès, gardez le même état Terraform. Hors diffusion, réutilisez cette commande, choisissez **N** à la proposition de mise à jour pour refaire le démarrage complet et relisez le plan. Conservez les mêmes accès à l’infrastructure. Ce parcours renouvelle les accès applicatifs si vous les régénérez.
-- **En séance**, arrêtez les directs avant `.\seance\mettre-a-jour.cmd -Domaine tp2`. Le changement d’origine remplace MediaMTX et Caddy. Attendez la vérification HTTPS de la nouvelle adresse puis lancez `.\scripts\access-code.ps1`. Le code précédent contient l’ancienne adresse. Partagez le nouveau code en privé et rouvrez chaque lanceur avec `.\lol-watch.cmd -NouveauCode` ou `bash lol-watch.command --nouveau-code` sur Mac. Le site conserve le jeton admin.
+- **Avant la création**, vous pouvez lancer `.\cloud\demarrer.cmd -Domaine live`. Si le démarrage précédent s’est arrêté avant la remise des accès, gardez le même état Terraform. Hors diffusion, réutilisez cette commande, choisissez **N** à la proposition de mise à jour pour refaire le démarrage complet et relisez le plan. Conservez les mêmes accès à l’infrastructure. Ce parcours renouvelle les accès applicatifs si vous les régénérez.
+- **Si le site est déjà déployé**, arrêtez les directs avant `.\cloud\mettre-a-jour.cmd -Domaine live`. Le changement d’origine remplace MediaMTX et Caddy. Attendez la vérification HTTPS de la nouvelle adresse puis lancez `.\scripts\access-code.ps1`. Le code précédent contient l’ancienne adresse. Partagez le nouveau code en privé et rouvrez chaque lanceur avec `.\lol-watch.cmd -NouveauCode` ou `bash lol-watch.command --nouveau-code` sur Mac. Le site conserve le jeton admin.
 - **Ensuite**, une mise à jour sans `-Domaine` conserve le nom en service. Les domaines vidéo, Grafana et Prometheus sont indépendants. Si l’un d’eux est limité, attendez le délai communiqué pour ce nom.
 
-### Terminer et supprimer les ressources
+### Supprimer les ressources
 
 1. Arrêtez toutes les observations. Vérifiez l’état **Terminée**, l’arrêt d’OBS et la fermeture du spectateur. Fermez les éventuels tunnels. Conservez les mesures utiles sans lien de session ni accès.
 2. Lancez la commande suivante, y compris si la création a échoué après confirmation.
 
 ```powershell
-.\seance\terminer.cmd
+.\cloud\supprimer.cmd
 ```
 
 3. Saisissez les deux clés Scaleway et le mot de passe PostgreSQL. Si le cluster répond, le script tente de retirer la supervision **avant** de demander la confirmation Terraform.
-4. Relisez le plan de suppression. Un déploiement complet compte six ressources gérées. Un démarrage partiel peut en laisser moins. Confirmez par **O** uniquement pour les ressources de cette séance. Si le cluster répond, le script retire alors `lol/caddy-storage` avant la destruction. **N** laisse la sauvegarde et l’infrastructure en place.
-5. Attendez **State Terraform vide** et **Séance terminée**. Le script conserve le fichier d’état courant et retire les deux plans de séance, la sauvegarde d’état et le fichier de connexion au cluster.
+4. Relisez le plan de suppression. Un déploiement complet compte six ressources gérées. Un démarrage partiel peut en laisser moins. Confirmez par **O** uniquement pour les ressources de ce déploiement. Si le cluster répond, le script retire alors `lol/caddy-storage` avant la destruction. **N** laisse la sauvegarde et l’infrastructure en place.
+5. Attendez **State Terraform vide** et **Déploiement terminé**. Le script conserve le fichier d’état courant et retire les plans de création et de suppression, la sauvegarde d’état et le fichier de connexion au cluster.
 
 ### Contrôler la facturation
 
 - Dans la console Scaleway, sélectionnez le même projet et la même région. Comparez avec l’inventaire initial. Vérifiez la disparition du cluster, de ses machines et de leurs adresses publiques et disques. Vérifiez aussi le réseau privé, la base et le registre avec ses images.
-- Ouvrez le suivi de consommation. Contrôlez que le **coût récurrent restant de cette séance est nul**. Recontrôlez après actualisation si les données sont décalées. Le montant déjà consommé peut rester visible.
+- Ouvrez le suivi de consommation. Contrôlez que le **coût récurrent du déploiement est nul**. Recontrôlez après actualisation si les données sont décalées. Le montant déjà consommé peut rester visible.
 - Si une ressource subsiste ou si la consommation continue d’augmenter, relevez son nom, son projet et l’heure. Rapprochez-la de l’état local avant toute suppression. Préservez les ressources des autres équipes. Un état Terraform vide ne suffit pas à prouver l’arrêt de la facturation.
-- Après contrôle, révoquez les clés temporaires dédiées à la séance. Ne partagez jamais les plans, l’état Terraform, le fichier de connexion ou les journaux bruts.
+- Après contrôle, révoquez les clés temporaires dédiées au déploiement. Ne partagez jamais les plans, l’état Terraform, le fichier de connexion ou les journaux bruts.
 
 ### Reprendre après un échec
 
 | Situation | Action |
 | --- | --- |
-| Le démarrage détecte une séance active | Choisissez **O** pour la mise à jour. **N** poursuit le démarrage complet avec risque de coupure et renouvellement du code. |
-| Erreur de version ou de quota après confirmation | Gardez le dossier. Vérifiez les ressources déjà créées. Si vous abandonnez l’essai, exécutez la procédure de fin immédiatement. |
+| Le démarrage détecte un déploiement actif | Choisissez **O** pour la mise à jour. **N** poursuit le démarrage complet avec risque de coupure et renouvellement du code. |
+| Erreur de version ou de quota après confirmation | Gardez le dossier. Vérifiez les ressources déjà créées. Si vous abandonnez l’essai, lancez immédiatement la [suppression des ressources](#supprimer-les-ressources). |
 | Certificat ou contrôle HTTPS en échec | Contrôlez les domaines, la résolution des noms et les ports 80 et 443. En cas de quota confirmé, évitez les recréations en boucle. Suivez la procédure pour [changer le nom du site](#changer-le-nom-du-site). |
 | Code invité perdu ou expiré | Arrêtez les directs avant de [renouveler le code](DEPLOIEMENT-KUBERNETES.md#donner-laccès-au-poste-de-diffusion). Le nouveau code remplace l’ancien pour tout le groupe. L’expiration seule laisse au titulaire 30 min pour demander l’arrêt dans le même lanceur. |
-| Cluster inaccessible ou suppression interrompue | Gardez les fichiers. Relancez la procédure de fin depuis le même dossier après correction. Terraform peut continuer si le cluster ne répond plus. Si l’état manque ou ne correspond pas au projet, identifiez d’abord les ressources dans la console. Ne recréez pas un cluster pour les supprimer. |
+| Cluster inaccessible ou suppression interrompue | Gardez les fichiers. Relancez la [suppression des ressources](#supprimer-les-ressources) depuis le même dossier après correction. Terraform peut continuer si le cluster ne répond plus. Si l’état manque ou ne correspond pas au projet, identifiez d’abord les ressources dans la console. Ne recréez pas un cluster pour les supprimer. |
 
 Les guides [machine virtuelle](DEPLOIEMENT-SCALEWAY.md) et [Serverless](DEPLOIEMENT-SERVERLESS.md) décrivent deux variantes indépendantes. Le module Serverless seul ne transporte pas la vidéo.
 
@@ -212,7 +212,7 @@ Les guides [machine virtuelle](DEPLOIEMENT-SCALEWAY.md) et [Serverless](DEPLOIEM
 | [Web](../src/LoLWatch.Web/) | API ASP.NET Core, sessions, choix du relais, génération des QR et pages du navigateur. |
 | [Tests](../tests/) | Tests .NET xUnit et simulation JavaScript du lecteur. |
 | [dev](../dev/) | `dev\web.cmd` démarre le site. `dev\agent.cmd` ouvre le menu local sans option ou lance l’agent avec les options indiquées. |
-| [seance](../seance/) et [scripts](../scripts/) | Commandes Windows de séance et scripts PowerShell associés. |
+| [cloud](../cloud/) et [scripts](../scripts/) | Commandes Windows de déploiement et scripts PowerShell associés. |
 | [installer](../installer/) | Installation locale et préparation du lanceur invité sous Windows. |
 | [Infra Kapsule](../infra-kapsule/), [Kubernetes](../k8s/) et [k6](../k6/) | Ressources cloud, déploiement des services et scénario de charge. |
 | [Variantes](../infra/) et [configuration du relais](../deploy/) | Machine virtuelle, conteneur Serverless et configuration Compose. |
@@ -237,7 +237,7 @@ La restauration respecte les fichiers `packages.lock.json`. Les tests de session
 
 ### Ajouter les tests PostgreSQL
 
-**Utilisez exclusivement une base locale vide et jetable.** À chaque scénario, [les tests](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) suppriment `lol_sessions` et `lol_agents`. N’utilisez jamais la base d’une séance.
+**Utilisez exclusivement une base locale vide et jetable.** À chaque scénario, [les tests](../tests/LoLWatch.Agent.Tests/PostgresSessionTests.cs) suppriment `lol_sessions` et `lol_agents`. N’utilisez jamais la base d’un déploiement.
 
 1. Sur un serveur PostgreSQL local de développement, créez un rôle de test dédié puis attribuez-lui une base vide. Utilisez un compte autorisé à créer des rôles et des bases. Si le rôle existe déjà, vérifiez ses droits et sautez la première commande. Si la base existe déjà, choisissez un autre nom et reportez-le dans les deux blocs.
 
@@ -271,12 +271,12 @@ finally {
 
 ### Contrôles hors ligne et hors cluster
 
-Sous Windows, faites une répétition sans compte, sans Docker et sans réseau. Les scénarios utilisent des données fictives. Conservez l’option `-Simulation` sur chacune des trois commandes de séance.
+Sous Windows, faites une répétition sans compte, sans Docker et sans réseau. Les scénarios utilisent des données fictives. Conservez l’option `-Simulation` sur chacune des trois commandes de déploiement.
 
 ```powershell
-.\seance\demarrer.cmd -Simulation
-.\seance\mettre-a-jour.cmd -Simulation
-.\seance\terminer.cmd -Simulation
+.\cloud\demarrer.cmd -Simulation
+.\cloud\mettre-a-jour.cmd -Simulation
+.\cloud\supprimer.cmd -Simulation
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-fiabilite.ps1
 ```
 
@@ -289,4 +289,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\terraform-scal
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-kapsule-offline.ps1 -Check All
 ```
 
-Pour isoler un contrôle, remplacez `All` par `Helm`, `Manifests`, `MediaMTX` ou `Terraform`. Relevez les ressources ignorées faute de schéma. Terminez par un essai réel ciblé selon [les critères de validation](AVANCEMENT.md) et consultez [le dépannage](DEPANNAGE.md) si nécessaire.
+Pour isoler un contrôle, remplacez `All` par `Helm`, `Manifests`, `MediaMTX` ou `Terraform`. Relevez les ressources ignorées faute de schéma. Consultez [l’état du projet](AVANCEMENT.md) pour identifier les fonctions à vérifier en conditions réelles. En cas d’échec, suivez le [guide de dépannage](DEPANNAGE.md).

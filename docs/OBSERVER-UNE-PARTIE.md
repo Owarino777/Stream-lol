@@ -1,8 +1,8 @@
 # Regarder une partie sur téléphone ou ordinateur
 
-[Retour au README](../README.md) · [État des validations](AVANCEMENT.md)
+[Retour au README](../README.md) · [État du projet](AVANCEMENT.md)
 
-Les séances du cours sont terminées. Aucune adresse permanente n’est fournie avec le dépôt.
+Le lien du direct et le code invité donnent des accès différents. Choisissez le parcours qui correspond à ce que vous avez reçu.
 
 | Ce que vous avez | Comment commencer |
 | --- | --- |
@@ -38,7 +38,7 @@ Le lanceur prépare le profil et la collection de scènes `LoL Watch` dans OBS. 
 
 1. Extrayez tout le projet dans un dossier où vous pouvez écrire. Double-cliquez sur **`lol-watch.cmd`** sous Windows ou **`lol-watch.command`** sur Mac.
 2. Si le kit de développement .NET manque, tapez **O** pour installer la version de [global.json](../global.json) dans le projet. La première préparation peut prendre environ une minute.
-3. Collez le code de la séance dans la saisie masquée puis validez. Aucun caractère ne s’affiche. Le lanceur le conserve pour votre compte et indique l’heure locale d’expiration. Gardez le code confidentiel, y compris dans vos captures d’écran.
+3. Collez le code invité dans la saisie masquée puis validez. Aucun caractère ne s’affiche. Le lanceur le conserve pour votre compte et indique l’heure locale d’expiration. Gardez le code confidentiel, y compris dans vos captures d’écran.
 4. Gardez cette fenêtre ouverte. Saisissez le Riot ID complet de votre ami, par exemple `Pseudo#TAG`. Le tag n’est pas forcément `EUW`. Validez. Le navigateur ouvre la page du QR.
 5. Vérifiez que l’aperçu OBS montre uniquement la carte du jeu. À l’état **Diffusion en cours**, [ouvrez le lecteur](#lire-la-vidéo).
 6. Pour terminer, cliquez dans la fenêtre du lanceur et appuyez sur **S**. Attendez **Observation terminée**. Vérifiez l’arrêt d’OBS et la fermeture du spectateur. Saisissez un autre Riot ID ou appuyez sur **Entrée** à vide pour quitter.
@@ -90,17 +90,17 @@ Au démarrage, l’agent connecté au site tente d’activer l’interface de co
 
 Pour revenir en arrière, fermez le lanceur et LoL. Remettez `EnableReplayApi=0` dans `game.cfg` et la valeur `"0"` dans le réglage synchronisé s’il existe. Vous pouvez aussi restaurer les fichiers sauvegardés. Cela annule les autres modifications effectuées depuis la sauvegarde. Au prochain lancement, l’agent pourra réactiver les commandes.
 
-OBS garde le profil et la collection sélectionnés. Rétablissez les vôtres après la séance. Vérifiez aussi l’[effacement des accès enregistrés](WEB-ET-OBS.md#accès-enregistrés), surtout sur un poste partagé.
+OBS garde le profil et la collection sélectionnés. Rétablissez les vôtres après la diffusion. Vérifiez aussi l’[effacement des accès enregistrés](WEB-ET-OBS.md#accès-enregistrés), surtout sur un poste partagé.
 
 ## Dépannage
 
-- **Code expiré ou refusé** — Le lanceur demande un nouveau code si le serveur signale l’expiration. Vérifiez que la séance est ouverte. Si le nouveau code appartient à une autre séance, vérifiez OBS et LoL avant de rouvrir le lanceur.
+- **Code expiré ou refusé** — Le lanceur demande un nouveau code si le serveur signale l’expiration. Vérifiez que le site est accessible. Si le nouveau code correspond à un autre déploiement, vérifiez OBS et LoL avant de rouvrir le lanceur.
 - **Réponse incertaine** — Saisissez de nouveau le même Riot ID dans le lanceur pour retrouver la demande.
 - **Échec après le démarrage** — Vérifiez OBS et le jeu. Si le lanceur propose de demander l’arrêt après l’échec, saisissez **S** puis **Entrée** à l’invite.
 - **Capacité atteinte** — Attendez la libération d’une place. Saisissez à nouveau le Riot ID si votre code reste valide.
 - **SDK absent** — Installez le [SDK .NET 10.0.403](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) pour votre système, avec le paquet `.pkg` sur Mac.
 - **Archive sur Mac** — Si Gatekeeper bloque l’ouverture, vérifiez la provenance du projet et utilisez le clic droit puis **Ouvrir**.
-- **Safari sans vidéo** — Touchez **Lecture**. Essayez le lecteur de secours ou changez de réseau pour une séance en ligne. Scannez de nouveau le QR.
+- **Safari sans vidéo** — Touchez **Lecture**. Essayez le lecteur de secours ou changez de réseau pour un direct sur Internet. Scannez de nouveau le QR.
 - **Partie introuvable, image noire ou arrêt refusé** — Suivez le [diagnostic par symptôme](DEPANNAGE.md).
 
 Pour remplacer le code enregistré, ouvrez un terminal à la racine du dossier extrait. Sous Windows, utilisez PowerShell.

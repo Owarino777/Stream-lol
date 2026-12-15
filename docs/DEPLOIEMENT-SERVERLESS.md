@@ -1,10 +1,10 @@
 # Variante Scaleway Serverless pour le site et l’API
 
-[Retour au README](../README.md) · [État des validations](AVANCEMENT.md) · [Reprise du projet](REPRENDRE-LE-PROJET.md)
+[Retour au README](../README.md) · [État du projet](AVANCEMENT.md) · [Reprise du projet](REPRENDRE-LE-PROJET.md)
 
-Utilisez cette variante pour étudier le déploiement du site en deux étapes.
-**Le module ne crée aucun relais vidéo.** Pour regarder une partie sur téléphone, choisissez [Kapsule](GUIDE-SEANCE.md) ou la [VM du cours](DEPLOIEMENT-SCALEWAY.md).
-Les scripts de séance Kapsule ne créent ni ne suppriment les ressources de cette variante.
+Cette variante déploie le site et l’API dans un conteneur Scaleway.
+**Le module ne crée aucun relais vidéo.** Pour regarder une partie sur téléphone, choisissez [Kapsule](DEPLOYER-SUR-SCALEWAY.md) ou la [machine virtuelle](DEPLOIEMENT-SCALEWAY.md).
+Les commandes du dossier [cloud](../cloud/) gèrent uniquement Kapsule. **Supprimez les ressources Serverless séparément** en suivant la [procédure de suppression](#6-supprimer-les-ressources-même-après-un-échec).
 
 ## Ce que déploie Terraform
 
@@ -17,6 +17,7 @@ Relisez chaque plan complet avant de l’appliquer.
 | 2 | `deploy_web = true` | Après publication de l’image, un conteneur `lol-watch-web`. Il écoute sur le port 8080 derrière une adresse publique HTTPS par défaut. |
 
 Le [fichier de sessions](../src/LoLWatch.Web/Sessions/FileSessionBackend.cs) se trouve sur le disque éphémère d’une seule instance (`max_scale = 1`).
+Le module fixe `memory_limit_bytes` à `536000000` pour tenir compte de l’arrondi du fournisseur et éviter un écart au plan suivant.
 Le réglage par défaut `min_scale = 1` évite la mise en veille. La valeur `0` permet la mise en veille, avec risque de perte des données.
 Si le fichier survit à un redémarrage, les sessions actives qu’il contient passent en échec.
 
@@ -45,11 +46,11 @@ Le [script Terraform](../scripts/terraform-scaleway.ps1) exécute Terraform dans
 - Remplacez `project_id` par votre identifiant de projet et `team_id` par un nom d’équipe unique. Utilisez 3 à 24 lettres minuscules, chiffres ou tirets, sans tiret au début ni à la fin.
 - Choisissez `region` parmi `fr-par`, `nl-ams` et `pl-waw`. Conservez `deploy_web = false` pour la première phase.
 - Laissez `media_url` en commentaire pour l’essai du site seul.
-- Gardez une étiquette d’image explicite (`image_tag`, par défaut `tp-serverless`). La valeur `latest` est refusée.
+- Choisissez une étiquette d’image explicite, par exemple `image_tag = "web-v1"`. Gardez la même pour les deux phases. Le module refuse `latest`.
 
 **Gardez les plans et les états confidentiels.** En phase 2, le script transmet les secrets applicatifs à Terraform par `TF_VAR_app_secrets`.
 Le marquage `sensitive` masque leur affichage. Les plans binaires, l’état et ses sauvegardes peuvent les contenir en clair.
-Ne les partagez pas. Conservez uniquement des relevés expurgés pour les preuves.
+Ne les partagez pas. Retirez les secrets et les liens de session de tout diagnostic transmis à un tiers.
 
 ## 2. Créer le registre et l’espace de noms
 
@@ -118,7 +119,7 @@ Attendez `1 to add, 0 to change, 0 to destroy`. Vérifiez la référence de l’
 ## 5. Contrôler le site
 
 Ouvrez `web_url` en HTTPS. Vérifiez la réponse HTTP 200 sur `/health` et connectez-vous au site avec le jeton admin.
-Pour contrôler la présence d’un [poste de diffusion](INSTALLATION-PROF.md), ouvrez LoL et OBS puis remplacez `WEB_URL` par la valeur de `web_url`.
+Pour contrôler la présence d’un [poste de diffusion](OBSERVER-UNE-PARTIE.md), ouvrez LoL et OBS puis remplacez `WEB_URL` par la valeur de `web_url`.
 
 ```powershell
 .\dev\agent.cmd --server WEB_URL
@@ -155,25 +156,3 @@ Pour une création partielle, vérifiez chaque ressource. Ne touchez pas aux aut
 Vérifiez la liste vide et l’absence du conteneur, de l’espace de noms, du registre et des images dans la console Scaleway.
 Contrôlez aussi tout relais distinct et la facturation.
 Une fois le nettoyage confirmé, retirez les plans locaux et les sauvegardes contenant des secrets. Révoquez la clé API dédiée.
-
-## Archives des séances Serverless
-
-### 1er décembre 2026
-
-L’équipe a créé le registre et l’espace de noms dans la console en `fr-par`.
-Elle a publié `lol-watch-web:tp-serverless` (empreinte abrégée `sha256:936e6f37cc0b…30dad5`).
-Le plan du conteneur prévoyait une création. L’équipe ne l’a pas appliqué.
-
-L’équipe a importé les deux espaces de noms dans un état dédié puis les a supprimés à 16 h 36, avant la limite de 17 h.
-L’image a disparu avec le registre. L’état était vide. Le module versionné remplace les scripts de cet essai.
-
-### 4 décembre 2026
-
-Terraform a créé deux ressources, puis le conteneur après publication de la même image.
-Le site a répondu 200 sur `/health`.
-L’équipe a testé la connexion admin, la recherche Riot, la création de session, le lancement du spectateur et la réception de l’arrêt.
-Le QR ciblait le port 8889 local, sans relais distant.
-
-L’équipe a ajusté `memory_limit_bytes` à `536000000` pour tenir compte de l’arrondi du fournisseur.
-Le plan de contrôle a ensuite donné `No changes`.
-Terraform a supprimé les trois ressources. L’équipe a vérifié l’état vide, retiré les plans et la sauvegarde sensible, puis fermé la connexion Docker.

@@ -1,6 +1,6 @@
 # Architecture de LoL Watch
 
-[Accueil](../README.md) · [Reprise du projet](REPRENDRE-LE-PROJET.md) · [État des validations](AVANCEMENT.md)
+[Accueil](../README.md) · [Reprise du projet](REPRENDRE-LE-PROJET.md) · [État du projet](AVANCEMENT.md)
 
 Le site décide **qui observe quelle partie et sur quel relais**. Le poste exécute le jeu et capture l’image. Le relais envoie le direct à chaque lecteur. Un seul PC peut cumuler ces rôles en local.
 
@@ -68,7 +68,7 @@ Une observation occupe un poste. Par défaut, le site admet six sessions actives
 4. [Le client caméra](../src/LoLWatch.Agent/Infrastructure/GameCameraClient.cs) consulte l’API du **jeu** sur le poste, en HTTPS sur le port 2999. Il utilise `/replay/render` pour le cadrage et `/replay/playback` pour la lecture. Il cherche les champions dans `/liveclientdata/playerlist`. Le jeu peut refuser une commande pendant un direct.
 5. L’agent renvoie au site la disponibilité, le résultat et les noms de champions connus. Les lecteurs voient le même résultat et le changement dans la vidéo. À l’arrêt ou en cas d’échec, le site efface la file et le résultat.
 
-Le lanceur peut activer `EnableReplayApi` dans la configuration de LoL. Consultez [les sauvegardes, la restauration et les touches](INSTALLATION-PROF.md#piloter-la-caméra). L’observation peut continuer sans commande caméra.
+Le lanceur peut activer `EnableReplayApi` dans la configuration de LoL. Consultez [les sauvegardes, la restauration et les touches](OBSERVER-UNE-PARTIE.md#piloter-la-caméra). L’observation peut continuer sans commande caméra.
 
 ## Ce qui change selon l’hébergement
 
@@ -91,9 +91,9 @@ Sans `DATABASE_URL`, [le stockage fichier](../src/LoLWatch.Web/Sessions/FileSess
 | Session | Une observation ou un test, avec son identifiant, son état, son poste éventuel, son relais et son QR. |
 | Mission | Ordre de démarrage ou d’arrêt que le site remet à un agent. Les commandes caméra ont leur propre file. |
 | Relais | Serveur MediaMTX qui reçoit le flux OBS et le distribue aux lecteurs. |
-| Code invité | Accès confidentiel du lanceur à une séance. Il contient l’adresse du site, une clé d’agent temporaire, le jeton de publication et une échéance. Son encodage est réversible. |
+| Code invité | Accès confidentiel du lanceur au site déployé. Il contient l’adresse du site, une clé d’agent temporaire, le jeton de publication et une échéance. Son encodage est réversible. |
 | Jeton admin | Clé `ADMIN_TOKEN` qui ouvre l’administration du site. Réservez-la à l’organisateur. |
-| Jeton de publication | Clé `MEDIAMTX_PUBLISH_TOKEN` utilisée par OBS pour publier. Elle reste commune aux postes de la séance, même après renouvellement du code invité. |
-| Séance | Période d’utilisation d’une infrastructure. Elle peut comprendre plusieurs sessions. L’expiration du code ne supprime aucune ressource. |
+| Jeton de publication | Clé `MEDIAMTX_PUBLISH_TOKEN` utilisée par OBS pour publier. Elle reste commune aux postes du même déploiement, même après renouvellement du code invité. |
+| Déploiement | Ensemble des ressources qui hébergent le site et ses services. Un déploiement peut servir plusieurs sessions. L’expiration du code ne supprime aucune ressource. |
 
 Consultez [les contrats HTTP et les réglages OBS](WEB-ET-OBS.md) pour intervenir sur un composant.

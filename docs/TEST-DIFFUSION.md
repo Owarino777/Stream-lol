@@ -1,13 +1,13 @@
 # Tester la diffusion sans Riot
 
-[Retour au README](../README.md) · [Dépannage](DEPANNAGE.md) · [État des validations](AVANCEMENT.md)
+[Retour au README](../README.md) · [Dépannage](DEPANNAGE.md) · [État du projet](AVANCEMENT.md)
 
 L’horloge remplace le jeu. Le site, l’agent, OBS et le relais MediaMTX fonctionnent normalement. Vous pouvez vérifier l’image, le son et l’arrêt à distance sans compte Riot, clé de développement ou partie en cours.
 
 ## Choisir le mode de démarrage
 
 - **Premier essai sous Windows** — Suivez le [guide local](TEST-LOCAL.md) jusqu’à la connexion au site en mode **2**. Passez directement à la [préparation de la capture](#choisir-la-fenêtre-capturée).
-- **Séance Kapsule en mode test** — Suivez la [procédure technique](DEPLOIEMENT-KUBERNETES.md#test-sans-jeu). Utilisez un agent connecté au site sans invite de joueur et lancez la session depuis l’administration.
+- **Déploiement Kapsule en mode test** — Suivez la [procédure technique](DEPLOIEMENT-KUBERNETES.md#test-sans-jeu). Utilisez un agent connecté au site sans invite de joueur et lancez la session depuis l’administration.
 - **Développement avec un relais déjà configuré** — Suivez la procédure manuelle ci-dessous.
 
 Le mode test et le mode partie réelle s’excluent. Le lanceur avec code invité vérifie la présence de LoL. Pour un essai sans jeu, utilisez l’agent en mode serveur simple. Gardez LoL fermé pour éviter que la préparation de la caméra ne modifie les réglages d’une installation ouverte.
@@ -50,6 +50,6 @@ Une fenêtre réduite ou entièrement recouverte peut cesser de s’actualiser. 
 3. Vérifiez que l’horloge avance. Activez le son dans le lecteur. Vous devez entendre une tonalité par seconde. Contrôlez séparément la vidéo et l’audio.
 4. Fermez puis rouvrez le lien pendant la diffusion. Le flux doit rester actif. Un lecteur ouvert sans session ne choisit aucune vidéo par défaut. Le chemin fixe `/test` est réservé à une publication manuelle distincte.
 5. Cliquez sur **Arrêter** dans l’administration. Vérifiez que la session passe à **Terminée** et qu’OBS cesse de diffuser. Une autre session crée un autre QR.
-6. Arrêtez les [services locaux](TEST-LOCAL.md#arrêter-la-session-et-les-services), terminez la [séance Kapsule](GUIDE-SEANCE.md) ou fermez vos deux terminaux manuels avec **Ctrl+C** selon votre mode de démarrage. Arrêtez séparément tout relais démarré à la main.
+6. Arrêtez les [services locaux](TEST-LOCAL.md#arrêter-la-session-et-les-services), supprimez le [déploiement Kapsule](DEPLOYER-SUR-SCALEWAY.md#supprimer-le-déploiement) ou fermez vos deux terminaux manuels avec **Ctrl+C** selon votre mode de démarrage. Arrêtez séparément tout relais démarré à la main.
 
 Ce parcours ne lance ni ne ferme le jeu. Il ne vérifie ni le chargement du spectateur, ni les commandes de caméra, ni l’installation du lecteur comme application web. Pour une vraie partie, redémarrez en mode normal avec une clé Riot valide et laissez l’agent préparer la capture du jeu dans sa collection dédiée.

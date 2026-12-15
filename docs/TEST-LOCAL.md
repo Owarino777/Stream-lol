@@ -1,6 +1,6 @@
 # Tester LoL Watch sur un seul PC Windows
 
-[Retour au README](../README.md) · [Guide de reprise](REPRENDRE-LE-PROJET.md) · [État des validations](AVANCEMENT.md)
+[Retour au README](../README.md) · [Guide de reprise](REPRENDRE-LE-PROJET.md) · [État du projet](AVANCEMENT.md)
 
 L’installateur lance le site et le relais vidéo MediaMTX sur le PC. L’agent y commande OBS Studio et, pour une partie réelle, League of Legends. Aucun compte cloud ni code invité n’est nécessaire. Commencez par une horloge et une tonalité pour isoler les problèmes vidéo.
 
@@ -28,12 +28,12 @@ Smart App Control peut bloquer l’agent compilé localement (`0x800711C7`). L�
 ## Observer un ami
 
 1. Connectez-vous dans [League of Legends](https://www.leagueoflegends.com/fr-fr/download/) jusqu’à l’accueil. Depuis le patch 16.24, le joueur doit être un ami du compte connecté et être en partie en Europe de l’Ouest (EUW). Attendez environ trois minutes après le début du match.
-2. Gardez l’horloge dans sa collection de test. L’agent sélectionne une collection `LoL Watch` distincte pour le jeu. Il prépare sa propre capture et peut [modifier les réglages de caméra](INSTALLATION-PROF.md#réglages-modifiés-sur-le-poste).
+2. Gardez l’horloge dans sa collection de test. L’agent sélectionne une collection `LoL Watch` distincte pour le jeu. Il prépare sa propre capture et peut [modifier les réglages de caméra](OBSERVER-UNE-PARTIE.md#réglages-modifiés-sur-le-poste).
 3. Relancez **`2-Demarrer.cmd`**, choisissez **1** et collez dans la saisie masquée une clé de développement du [portail Riot](https://developer.riotgames.com/). Sa durée de validité est de 24 heures.
 4. Attendez la fenêtre de l’agent. Copiez le jeton avec **C** dans la fenêtre de démarrage et reconnectez-vous au site sur le PC.
 5. Dans **Postes connectés**, repérez votre poste. Saisissez le Riot ID complet `Pseudo#TAG` et cliquez sur **Observer**.
 6. Vérifiez la carte dans l’aperçu OBS. À l’état **Diffusion en cours**, cliquez sur **Ouvrir le lecteur** puis sur **Se connecter**, ou scannez le nouveau QR sur téléphone. Utilisez les commandes de la vidéo pour activer le son.
-7. Vérifiez l’image et le son. Si le jeu l’autorise, [essayez la caméra](INSTALLATION-PROF.md#piloter-la-caméra). Toute personne qui possède le lien peut agir sur le même cadrage.
+7. Vérifiez l’image et le son. Si le jeu l’autorise, [essayez la caméra](OBSERVER-UNE-PARTIE.md#piloter-la-caméra). Toute personne qui possède le lien peut agir sur le même cadrage.
 
 ## Arrêter la session et les services
 
