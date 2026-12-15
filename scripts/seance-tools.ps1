@@ -47,13 +47,17 @@ function Get-WatchDomains {
     $config = & (Get-WatchTool kubectl) get configmap lol-config -n lol --request-timeout=20s -o json
     if ($LASTEXITCODE -ne 0) { throw 'Lecture des domaines dans lol-config impossible.' }
     $data = ($config | Out-String | ConvertFrom-Json).data
+    Assert-WatchDomains $data
+    return $data
+}
+
+function Assert-WatchDomains($data) {
     $ip = $null
     if (-not [Net.IPAddress]::TryParse($data.PUBLIC_IP, [ref]$ip) -or $ip.AddressFamily -ne 'InterNetwork' -or
         $ip.ToString() -cne $data.PUBLIC_IP -or $data.APP_DOMAIN -cne "app-$ip.sslip.io" -or
         $data.GRAFANA_DOMAIN -cne "grafana-$ip.sslip.io" -or $data.PROMETHEUS_DOMAIN -cne "prometheus-$ip.sslip.io") {
         throw 'Domaines du site ou de la supervision invalides dans lol-config. Relancer configure-k8s.ps1.'
     }
-    return $data
 }
 
 function Show-WatchMonitoring($Domains) {

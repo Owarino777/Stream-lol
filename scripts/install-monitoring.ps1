@@ -1,6 +1,7 @@
-# Installation ou retrait de la supervision du TP Kapsule.
-param([switch]$Uninstall, [switch]$DeferCaddyRestart)
+# Installation, mise a jour en seance ou retrait de la supervision du TP Kapsule.
+param([switch]$Uninstall, [switch]$DeferCaddyRestart, [switch]$UpdateExisting)
 $ErrorActionPreference = 'Stop'
+if ($UpdateExisting -and $Uninstall) { throw 'Choisir entre mise a jour et retrait de la supervision.' }
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 . "$scripts\seance-tools.ps1"
@@ -14,9 +15,23 @@ function Invoke-MonitoringHelm {
 }
 
 function Restart-MonitoringCaddy {
-    # Kubernetes ne met pas a jour les variables d'environnement des pods en cours.
-    & $kubectl rollout restart daemonset/caddy -n lol | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Redemarrage de Caddy refuse apres modification du Secret prometheus-auth.' }
+    if ($Uninstall) {
+        # Fermer les routes meme si la configuration locale n'est plus disponible.
+        & $kubectl rollout restart daemonset/caddy -n lol | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Redemarrage de Caddy refuse apres retrait du Secret prometheus-auth.' }
+    }
+    else {
+        # Installation manuelle : recharger le Secret et son empreinte en un seul remplacement.
+        . "$scripts\k8s-components.ps1"
+        $source = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $scripts) 'k8s\caddy.yaml'))
+        $caddy = New-WatchComponent caddy $source $domains $null $null $hashData
+        Write-Host 'Caddy : les lecteurs connectes continuent sur 8189. Les nouveaux chargements attendent quelques secondes.'
+        try {
+            $caddy.Manifest | & $kubectl apply --server-side --field-manager=lol-watch -n lol -f - 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw }
+        }
+        catch { throw 'Application de la configuration de Caddy refusee.' }
+    }
     & $kubectl rollout status daemonset/caddy -n lol --timeout=5m | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Redemarrage de Caddy incomplet. Verifier les pods dans lol.' }
 }
@@ -30,11 +45,49 @@ function Get-MonitoringCrd {
     $names | Where-Object { $_ -match '/([a-z]+)\.monitoring\.coreos\.com$' -and $Matches[1] -in $kinds }
 }
 
+function Set-MonitoringDashboard([string]$Json) {
+    # Fournir le JSON tel quel au sidecar, y compris les legendes Grafana entre doubles accolades.
+    @{
+        apiVersion = 'v1'
+        kind = 'ConfigMap'
+        metadata = @{ name = 'dashboard-lol-watch'; namespace = 'obs'; labels = @{ grafana_dashboard = '1' } }
+        data = @{ 'dashboard-lol-watch.json' = $Json }
+    } | ConvertTo-Json -Depth 5 -Compress | & $kubectl apply --server-side --field-manager=lol-watch -f -
+    if ($LASTEXITCODE -ne 0) { throw 'Application du tableau de bord Grafana impossible.' }
+}
+
+function Get-MonitoringStackValues($Domains, [string]$Revision) {
+    # La version du Secret externe declenche le remplacement du pod Grafana si besoin.
+    '--values', '/monitoring/kps-values.yaml',
+    '--set-string', "grafana.podAnnotations.lol-watch-revision=$Revision",
+    '--set-string', "grafana.grafana\.ini.server.domain=$($Domains.GRAFANA_DOMAIN)",
+    '--set-string', "prometheus.prometheusSpec.externalUrl=https://$($Domains.PROMETHEUS_DOMAIN)"
+}
+
+function Test-MonitoringChange([string]$Release, [string[]]$Values) {
+    # Sans valeurs par defaut, le petit chart local convertit exactement les options
+    # de l'upgrade en JSON. Les deux sorties de Helm ont leurs cles triees.
+    try {
+        $actual = Invoke-MonitoringHelm get values $Release -n obs -o json 2>$null | Out-String
+        $expected = Invoke-MonitoringHelm template $Release /monitoring/check-values @Values 2>$null |
+            Where-Object { $_ -match '^\s*\{' }
+        if ($actual -notmatch '^\s*\{' -or $expected -isnot [string]) { throw 'Valeurs absentes.' }
+        $current = $actual | ConvertFrom-Json | ConvertTo-Json -Depth 100 -Compress
+        $desired = $expected | ConvertFrom-Json | ConvertTo-Json -Depth 100 -Compress
+        return $current -cne $desired
+    }
+    catch { throw "Comparaison des valeurs Helm impossible. Verifier la release $Release dans obs et ses fichiers de valeurs." }
+}
+
 # Ne pas prendre possession d'un namespace partage, ni le supprimer par erreur.
 $owner = & $kubectl get namespace obs --ignore-not-found -o 'jsonpath={.metadata.name}/{.metadata.labels.lol-watch-monitoring}'
 if ($LASTEXITCODE -ne 0) { throw 'Lecture du namespace obs impossible. Verifier le kubeconfig.' }
 if ($owner -and $owner -cne 'obs/true') {
     throw 'Le namespace obs existe deja et ne porte pas le label lol-watch-monitoring=true.'
+}
+if ($UpdateExisting -and -not $owner) {
+    Write-Host 'Supervision absente, aucune installation pendant la mise a jour.'
+    return
 }
 
 if ($Uninstall) {
@@ -80,6 +133,42 @@ if ($Uninstall) {
 $json = [System.IO.File]::ReadAllText($dashboard)
 if (($json | ConvertFrom-Json).uid -ne 'lol-watch') { throw 'Tableau de bord lol-watch invalide.' }
 $domains = Get-WatchDomains
+$monChart = @('mon', 'prometheus-community/kube-prometheus-stack', '--version', '96.2.1')
+$adaptChart = @('adapt', 'prometheus-community/prometheus-adapter', '--version', '5.4.4')
+$adaptValues = @('--values', '/monitoring/adapter-values.yaml')
+$upgradeOptions = @('--namespace', 'obs', '--wait', '--timeout', '10m', '--hide-notes')
+$repo = @('repo', 'add', 'prometheus-community', 'https://prometheus-community.github.io/helm-charts', '--force-update')
+
+if ($UpdateExisting) {
+    # Le chart utilise grafana.admin.existingSecret. Ne lire ni le mot de passe ni le bcrypt.
+    $revision = & $kubectl get secret grafana-admin -n obs --request-timeout=20s -o 'jsonpath={.metadata.resourceVersion}'
+    if ($LASTEXITCODE -ne 0 -or $revision -isnot [string] -or $revision -cnotmatch '\A[0-9]+\z') {
+        throw 'Lecture de la version de grafana-admin impossible.'
+    }
+    $monValues = Get-MonitoringStackValues $domains $revision
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        # Windows PowerShell decode la sortie de Docker avec la page de codes de la console.
+        [Console]::OutputEncoding = $OutputEncoding
+        $changeMon = Test-MonitoringChange mon $monValues
+        $changeAdapt = Test-MonitoringChange adapt $adaptValues
+        $raw = & $kubectl get configmap dashboard-lol-watch -n obs --ignore-not-found --request-timeout=20s -o json
+        if ($LASTEXITCODE -ne 0) { throw 'Lecture du tableau de bord Grafana impossible.' }
+        $current = if ($raw) { ($raw | Out-String | ConvertFrom-Json).data.'dashboard-lol-watch.json' }
+    }
+    finally { [Console]::OutputEncoding = $previousEncoding }
+
+    if ($current -cne $json) { Set-MonitoringDashboard $json }
+    if (-not ($changeMon -or $changeAdapt)) {
+        Write-Host 'Valeurs Helm inchangees pour mon et adapt.'
+        return
+    }
+    Invoke-MonitoringHelm @repo
+    if ($changeMon) { Invoke-MonitoringHelm upgrade @monChart @monValues @upgradeOptions }
+    if ($changeAdapt) { Invoke-MonitoringHelm upgrade @adaptChart @adaptValues @upgradeOptions }
+    return
+}
+
 $password = Read-WatchGrafanaPassword
 $bytes = $null
 try {
@@ -128,6 +217,7 @@ data:
     catch { throw 'Application du Secret grafana-admin impossible.' }
     if ($LASTEXITCODE -ne 0 -or -not $revision) { throw 'Application du Secret grafana-admin impossible.' }
 
+    $hashData = @{ hash = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($hash)) }
     $setup = @"
 apiVersion: v1
 kind: Secret
@@ -136,7 +226,7 @@ metadata:
   namespace: lol
 type: Opaque
 data:
-  hash: "$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($hash)))"
+  hash: "$($hashData.hash)"
 "@
     try { $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - 2>$null | Out-Null }
     catch { throw 'Application du Secret lol/prometheus-auth impossible.' }
@@ -148,24 +238,12 @@ finally {
     $setup = $bytes = $null
 }
 
-# Fournir le JSON tel quel au sidecar, y compris les legendes Grafana entre doubles accolades.
-@{
-    apiVersion = 'v1'
-    kind = 'ConfigMap'
-    metadata = @{ name = 'dashboard-lol-watch'; namespace = 'obs'; labels = @{ grafana_dashboard = '1' } }
-    data = @{ 'dashboard-lol-watch.json' = $json }
-} | ConvertTo-Json -Depth 5 -Compress | & $kubectl apply --server-side --field-manager=lol-watch -f -
-if ($LASTEXITCODE -ne 0) { throw 'Application du tableau de bord Grafana impossible.' }
-
-Invoke-MonitoringHelm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+Set-MonitoringDashboard $json
+Invoke-MonitoringHelm @repo
 $before = @(Get-MonitoringCrd)
 try {
-    # La version du Secret externe declenche le remplacement du pod Grafana si besoin.
-    Invoke-MonitoringHelm upgrade --install mon prometheus-community/kube-prometheus-stack --version 96.2.1 `
-        --namespace obs --values /monitoring/kps-values.yaml --wait --timeout 10m --hide-notes `
-        --set-string "grafana.podAnnotations.lol-watch-revision=$revision" `
-        --set-string "grafana.grafana\.ini.server.domain=$($domains.GRAFANA_DOMAIN)" `
-        --set-string "prometheus.prometheusSpec.externalUrl=https://$($domains.PROMETHEUS_DOMAIN)"
+    $monValues = Get-MonitoringStackValues $domains $revision
+    Invoke-MonitoringHelm upgrade --install @monChart @monValues @upgradeOptions
 }
 finally {
     # Helm peut avoir installe les CRD meme si un pod n'est pas pret avant le timeout.
@@ -176,7 +254,6 @@ finally {
     }
 }
 if (-not $DeferCaddyRestart) { Restart-MonitoringCaddy }
-Invoke-MonitoringHelm upgrade --install adapt prometheus-community/prometheus-adapter --version 5.4.4 `
-    --namespace obs --values /monitoring/adapter-values.yaml --wait --timeout 10m --hide-notes
+Invoke-MonitoringHelm upgrade --install @adaptChart @adaptValues @upgradeOptions
 
 if (-not $DeferCaddyRestart) { Show-WatchMonitoring $domains }

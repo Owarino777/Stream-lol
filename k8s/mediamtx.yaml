@@ -49,6 +49,8 @@ spec:
   template:
     metadata:
       labels: {app: mediamtx}
+      annotations:
+        lol-watch/config-hash: "CONFIG_HASH"
     spec:
       serviceAccountName: relay
       automountServiceAccountToken: false

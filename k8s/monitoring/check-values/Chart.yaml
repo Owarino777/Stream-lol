@@ -1,0 +1,4 @@
+apiVersion: v2
+name: check-values
+description: Conversion locale des valeurs Helm en JSON pour comparaison avant mise à jour
+version: 0.1.0

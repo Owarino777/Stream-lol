@@ -1,4 +1,4 @@
-﻿# Commun aux deux lanceurs Windows. Les sous-scripts héritent de cette portée
+﻿# Commun aux lanceurs Windows. Les sous-scripts héritent de cette portée
 # PowerShell, sans exporter les clés vers les autres processus du poste.
 . "$PSScriptRoot\seance-tools.ps1"
 $watchRoot = Split-Path -Parent $PSScriptRoot
@@ -10,20 +10,26 @@ if ($LoLWatchSimulation) { . "$PSScriptRoot\seance-simulation.ps1" }
 $kubectl = Get-WatchTool kubectl
 $docker = Get-WatchTool Docker
 
-function Test-WatchPrerequisites([switch]$Creation) {
-    $required = @('infra-kapsule\main.tf', 'infra-kapsule\outputs.tf', 'infra-kapsule\variables.tf',
-        'infra-kapsule\providers.tf', 'infra-kapsule\versions.tf', 'scripts\terraform-scaleway.ps1',
-        'scripts\kubectl.ps1', 'scripts\helm.ps1', 'scripts\install-monitoring.ps1', 'scripts\docker-credential-lolwatch.cmd')
-    if (-not $LoLWatchSimulation) {
-        $required += 'infra-kapsule\terraform.tfvars'
-        if (-not $Creation) { $required += 'infra-kapsule\terraform.tfstate' }
+function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
+    $required = @('scripts\kubectl.ps1', 'scripts\helm.ps1', 'scripts\install-monitoring.ps1', 'scripts\docker-credential-lolwatch.cmd')
+    if ($UpdateExisting) {
+        if (-not $LoLWatchSimulation) { $required += '.tools\kubeconfig-lol.yaml' }
+        $required += 'k8s\monitoring\check-values\Chart.yaml', 'k8s\monitoring\check-values\templates\values.yaml'
     }
-    if ($Creation) {
+    else {
+        $required += 'infra-kapsule\main.tf', 'infra-kapsule\outputs.tf', 'infra-kapsule\variables.tf',
+            'infra-kapsule\providers.tf', 'infra-kapsule\versions.tf', 'scripts\terraform-scaleway.ps1'
+        if (-not $LoLWatchSimulation) {
+            $required += 'infra-kapsule\terraform.tfvars'
+            if (-not $Creation) { $required += 'infra-kapsule\terraform.tfstate' }
+        }
+    }
+    if ($Creation) { $required += 'scripts\access-code.ps1', 'scripts\copy-seance.ps1' }
+    if ($Creation -or $UpdateExisting) {
         $required += 'Dockerfile', '.dockerignore', 'global.json', 'Directory.Build.props', 'NuGet.Config',
             'src\LoLWatch.Core\LoLWatch.Core.csproj', 'src\LoLWatch.Core\packages.lock.json',
             'src\LoLWatch.Web\LoLWatch.Web.csproj', 'src\LoLWatch.Web\packages.lock.json',
-            'scripts\configure-k8s.ps1', 'scripts\access-code.ps1',
-            'scripts\copy-seance.ps1', 'k8s\monitoring\dashboard-lol-watch.json',
+            'scripts\configure-k8s.ps1', 'scripts\k8s-components.ps1', 'k8s\monitoring\dashboard-lol-watch.json',
             'k8s\monitoring\kps-values.yaml', 'k8s\monitoring\adapter-values.yaml'
         foreach ($name in 'api','rbac','mediamtx','caddy','hpa-api','hpa-video','podmonitor','debit') {
             $required += "k8s\$name.yaml"
@@ -145,8 +151,58 @@ function Invoke-RegistryDocker([string]$Registry, [string[]]$Command) {
     }
 }
 
-function Wait-WatchDeployment {
-    foreach ($resource in 'deployment/api', 'deployment/mediamtx', 'daemonset/caddy') {
+function Get-WatchImageTag {
+    $sha = git --no-optional-locks -C $watchRoot rev-parse --short HEAD
+    if ($LASTEXITCODE -ne 0 -or $sha -cnotmatch '\A[a-f0-9]{4,64}\z') { throw 'Commit Git local introuvable.' }
+    return "s$(Get-Date -Format yyyyMMdd)-$sha"
+}
+
+function Build-WatchCommit([string]$Image) {
+    # Git lit uniquement les fichiers du commit qui composent le contexte de build.
+    # Le pipeline texte de Windows PowerShell 5.1 corromprait une archive tar.
+    if ($Image -cnotmatch '\Arg\.[a-z-]+\.scw\.cloud/lol-[a-z0-9-]+/lol-watch-web:s\d{8}-([a-f0-9]{4,64})\z') {
+        throw 'Image du commit invalide.'
+    }
+    $sha = $Matches[1]
+    $archive = [Diagnostics.ProcessStartInfo]::new((Get-Command git.exe -CommandType Application | Select-Object -First 1).Source)
+    $archive.WorkingDirectory = $watchRoot
+    $archive.Arguments = "--no-optional-locks archive --format=tar $sha -- Dockerfile .dockerignore global.json Directory.Build.props NuGet.Config src/LoLWatch.Core src/LoLWatch.Web"
+    $archive.UseShellExecute = $false
+    $archive.RedirectStandardOutput = $true
+    $build = [Diagnostics.ProcessStartInfo]::new((Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source)
+    $build.WorkingDirectory = $watchRoot
+    $build.Arguments = "build -t $Image -"
+    $build.UseShellExecute = $false
+    $build.RedirectStandardInput = $true
+    $reader = $writer = $null
+    try {
+        $reader = [Diagnostics.Process]::Start($archive)
+        $writer = [Diagnostics.Process]::Start($build)
+        try { $reader.StandardOutput.BaseStream.CopyTo($writer.StandardInput.BaseStream) }
+        finally { $writer.StandardInput.Close() }
+        $reader.WaitForExit()
+        $writer.WaitForExit()
+        if ($reader.ExitCode -ne 0 -or $writer.ExitCode -ne 0) { throw "Échec de la construction du commit $sha." }
+    }
+    finally {
+        if ($reader) { $reader.Dispose() }
+        if ($writer) { $writer.Dispose() }
+    }
+}
+
+function Publish-WatchImage([string]$Registry, [string]$Image, [switch]$FromCommit) {
+    Invoke-RegistryDocker $Registry @('login', $Registry, '-u', 'nologin', '--password-stdin')
+    if ($FromCommit -and -not $LoLWatchSimulation) { Build-WatchCommit $Image }
+    else {
+        $context = if ($FromCommit) { '-' } else { $watchRoot }
+        & $docker build -t $Image $context
+        if ($LASTEXITCODE -ne 0) { throw "Échec de la construction de l'image." }
+    }
+    Invoke-RegistryDocker $Registry @('push', $Image)
+}
+
+function Wait-WatchDeployment([string[]]$Resources = @('deployment/api', 'deployment/mediamtx', 'daemonset/caddy')) {
+    foreach ($resource in $Resources) {
         Invoke-WatchKubectl rollout status $resource -n lol --timeout=5m
     }
 }

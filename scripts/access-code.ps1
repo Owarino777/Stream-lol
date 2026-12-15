@@ -1,6 +1,7 @@
 ﻿param(
     [ValidateRange(1,12)][int]$Heures = 4,
-    [switch]$PassThru
+    [switch]$PassThru,
+    [hashtable]$ApiContext
 )
 . "$PSScriptRoot\seance-tools.ps1"
 
@@ -59,7 +60,19 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Secret refusé.' }
     }
     catch { throw 'Renouvellement du Secret lol-guest impossible.' }
-    & $kubectl rollout restart deployment/api -n lol | Out-Null
+    if ($ApiContext) {
+        . "$PSScriptRoot\k8s-components.ps1"
+        $digest = Get-WatchGuestHash $ApiContext.BaseHash ($secret | ConvertFrom-Json).data
+        try {
+            $ApiContext.Source.Replace('CONFIG_HASH', $digest) |
+                & $kubectl apply --server-side --field-manager=lol-watch -n lol -f - 2>$null | Out-Null
+        }
+        catch { throw "Clé modifiée, application de l'API impossible." }
+    }
+    else {
+        # Renouvellement manuel indépendant du déploiement, sans relire les autres Secrets.
+        & $kubectl rollout restart deployment/api -n lol | Out-Null
+    }
     if ($LASTEXITCODE -ne 0) { throw "Clé modifiée, redémarrage de l'API impossible. Relancer access-code.ps1." }
     & $kubectl rollout status deployment/api -n lol --timeout=5m | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Déploiement incomplet. Vérifier les pods de l'API puis relancer access-code.ps1." }

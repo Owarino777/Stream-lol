@@ -1,0 +1,8 @@
+# Rendu local par helm template uniquement. Aucun objet à installer.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: check-values
+data:
+  values.json: |
+    {{ .Values | mustToJson }}

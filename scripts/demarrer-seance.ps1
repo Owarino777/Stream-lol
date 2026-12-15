@@ -2,7 +2,9 @@
     [switch]$Simulation,
     [ValidateSet('O','N')][string]$ReponseSimulation = 'O',
     [ValidateSet('O','N')][string]$GenerationSimulation = 'O',
-    [switch]$EchecApplySimulation
+    [switch]$EchecApplySimulation,
+    [switch]$ClusterPresentSimulation,
+    [ValidateSet('O','N')][string]$MiseAJourSimulation = $ReponseSimulation
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and $PSBoundParameters.Count) { throw 'Les options de simulation nécessitent -Simulation.' }
@@ -10,10 +12,27 @@ if (-not $Simulation -and $PSBoundParameters.Count) { throw 'Les options de simu
 $creationLancee = $false
 $etape = 'prérequis'
 try {
+    if ($ClusterPresentSimulation -or (-not $Simulation -and (Test-Path -LiteralPath "$modulePath\terraform.tfstate"))) {
+        $etape = 'détection de la séance'
+        if (Export-WatchKubeconfig (Get-WatchState)) {
+            $app = Invoke-WatchKubectl get deployment api -n lol --ignore-not-found --request-timeout=20s -o name
+            if ($app) {
+                do {
+                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser mettre-a-jour.cmd (sans coupure) ? (O/N)'
+                } until ($choice -in 'O','N')
+                if ($choice -eq 'O') {
+                    & "$PSScriptRoot\mettre-a-jour.ps1" -Simulation:$Simulation
+                    if ($LASTEXITCODE -ne 0) { exit 1 }
+                    return
+                }
+                Write-Warning 'Le démarrage complet coupera les diffusions et renouvellera le code invité.'
+            }
+        }
+    }
+    $etape = 'prérequis'
     Write-Host 'Durée estimée ~20 min. Coût estimé ~0,05 €/h, au maximum 0,10 €/h avec 3 workers.'
     $dockerEndpoint = Test-WatchPrerequisites -Creation
-    $sha = git --no-optional-locks -C $watchRoot rev-parse --short HEAD
-    if ($LASTEXITCODE -ne 0 -or $sha -cnotmatch '\A[a-f0-9]{4,64}\z') { throw 'Commit Git local introuvable.' }
+    $imageTag = Get-WatchImageTag
     $etape = 'saisie des clés'
     Read-WatchInfrastructure
     $generated = Read-WatchApplication
@@ -43,11 +62,8 @@ try {
     Invoke-WatchKubectl wait --for=condition=Ready nodes --all --timeout=10m
 
     $etape = 'connexion, construction et publication Docker'
-    $image = "$endpoint/lol-watch-web:s$(Get-Date -Format yyyyMMdd)-$sha"
-    Invoke-RegistryDocker $registry @('login', $registry, '-u', 'nologin', '--password-stdin')
-    & $docker build -t $image $watchRoot
-    if ($LASTEXITCODE -ne 0) { throw "Échec de la construction de l'image." }
-    Invoke-RegistryDocker $registry @('push', $image)
+    $image = "$endpoint/lol-watch-web:$imageTag"
+    Publish-WatchImage $registry $image
 
     $options = @{ DatabaseHost = $databaseHost; DatabasePort = $databasePort; Image = $image; WithAutoscaling = $true }
     $etape = "déploiement avec HPA de l'API"
@@ -56,18 +72,19 @@ try {
     Wait-WatchDeployment
     $etape = 'installation de la supervision'
     Write-Host 'install-monitoring.ps1'
-    # La seconde configuration redémarre déjà Caddy et renouvelle ses certificats éphémères.
+    # La seconde configuration détecte le nouveau Secret de Caddy.
     & "$PSScriptRoot\install-monitoring.ps1" -DeferCaddyRestart
     $etape = 'activation du HPA vidéo'
     Write-Host 'configure-k8s.ps1 -WithAutoscaling -WithVideoAutoscaling'
-    & "$PSScriptRoot\configure-k8s.ps1" @options -WithVideoAutoscaling
+    $apiContext = @{}
+    & "$PSScriptRoot\configure-k8s.ps1" @options -WithVideoAutoscaling -ApiContext $apiContext
     Wait-WatchDeployment
     $etape = 'contrôle HTTPS'
     $domains = Get-WatchDomains
     $site = Wait-WatchSite $domains.APP_DOMAIN
     $etape = 'renouvellement du code invité'
     Write-Host 'access-code.ps1 -Heures 4'
-    $expires = & "$PSScriptRoot\access-code.ps1" -Heures 4 -PassThru
+    $expires = & "$PSScriptRoot\access-code.ps1" -Heures 4 -PassThru -ApiContext $apiContext
     Write-Host 'Transmettre le code invité par un canal privé dans les 120 secondes.'
     if ($generated) {
         $etape = 'copie du jeton administrateur'
