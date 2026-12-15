@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and ($PSBoundParameters.Keys | Where-Object { $_ -ne 'Simulation' -and $_ -like '*Simulation' })) {
     throw 'Les options de simulation nécessitent -Simulation.'
 }
-. "$PSScriptRoot\deploiement.ps1"
+. "$PSScriptRoot/deploiement.ps1"
 $etape = 'prérequis de mise à jour'
 try {
     $dockerEndpoint = Test-WatchPrerequisites -UpdateExisting
@@ -26,19 +26,20 @@ try {
     $etape = 'contrôle des diffusions, publication et application des manifestes'
     $siteOptions = @{}
     if ($Domaine) { $siteOptions.Domaine = $Domaine }
-    $resources = @(& "$PSScriptRoot\configure-k8s.ps1" @siteOptions -ImageTag $tag -AccepterCoupure:$AccepterCoupure -BeforeApply {
+    $resources = @(& "$PSScriptRoot/configure-k8s.ps1" @siteOptions -ImageTag $tag -AccepterCoupure:$AccepterCoupure -BeforeApply {
         param($Registry, $Image)
         Publish-WatchImage $Registry $Image -FromCommit
     })
     $etape = 'mise à jour de la supervision'
-    & "$PSScriptRoot\install-monitoring.ps1" -UpdateExisting
+    & "$PSScriptRoot/install-monitoring.ps1" -UpdateExisting
     $etape = 'attente des composants redéployés'
     Wait-WatchDeployment -Resources $resources
     $etape = 'contrôle HTTPS'
     $site = Wait-WatchSite (Get-WatchDomains).APP_DOMAIN
     Write-Host "Mise à jour terminée. Site : $site"
     if ($Domaine) {
-        Write-Host "Jetons et échéance inchangés. Si l'adresse a changé, renouveler le code avec .\scripts\access-code.ps1 puis rouvrir le lanceur avec -NouveauCode."
+        $renew = if ((Get-WatchPlatform) -eq 'Windows') { '.\scripts\access-code.ps1' } else { 'pwsh -NoProfile -File ./scripts/access-code.ps1' }
+        Write-Host "Jetons et échéance inchangés. Si l'adresse a changé, renouveler le code avec $renew puis rouvrir le lanceur avec un nouveau code."
     }
     else { Write-Host 'Code invité, échéance et jetons des lanceurs inchangés.' }
 }

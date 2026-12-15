@@ -1,38 +1,40 @@
-﻿# Commun aux lanceurs Windows. Les sous-scripts héritent de cette portée
+﻿# Commun aux lanceurs de déploiement. Les sous-scripts héritent de cette portée
 # PowerShell, sans exporter les clés vers les autres processus du poste.
-. "$PSScriptRoot\deploiement-tools.ps1"
+. "$PSScriptRoot/deploiement-tools.ps1"
 $watchRoot = Split-Path -Parent $PSScriptRoot
 $modulePath = Join-Path $watchRoot 'infra-kapsule'
-$kubeconfig = Join-Path $watchRoot '.tools\kubeconfig-lol.yaml'
+$kubeconfig = Join-Path $watchRoot '.tools/kubeconfig-lol.yaml'
 $LoLWatchSecrets = @{}
 $LoLWatchSimulation = $Simulation.IsPresent
-if ($LoLWatchSimulation) { . "$PSScriptRoot\deploiement-simulation.ps1" }
+if ($LoLWatchSimulation) { . "$PSScriptRoot/deploiement-simulation.ps1" }
 $kubectl = Get-WatchTool kubectl
 $docker = Get-WatchTool Docker
 
 function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
-    $required = @('scripts\kubectl.ps1', 'scripts\helm.ps1', 'scripts\install-monitoring.ps1', 'scripts\docker-credential-lolwatch.cmd')
+    $required = @('scripts/kubectl.ps1', 'scripts/helm.ps1', 'scripts/install-monitoring.ps1', 'scripts/docker-credential-lolwatch.ps1')
+    if ((Get-WatchPlatform) -eq 'Windows') { $required += 'scripts/docker-credential-lolwatch.cmd' }
+    else { $required += 'scripts/docker-credential-lolwatch' }
     if ($UpdateExisting) {
-        if (-not $LoLWatchSimulation) { $required += '.tools\kubeconfig-lol.yaml' }
-        $required += 'k8s\monitoring\check-values\Chart.yaml', 'k8s\monitoring\check-values\templates\values.yaml'
+        if (-not $LoLWatchSimulation) { $required += '.tools/kubeconfig-lol.yaml' }
+        $required += 'k8s/monitoring/check-values/Chart.yaml', 'k8s/monitoring/check-values/templates/values.yaml'
     }
     else {
-        $required += 'infra-kapsule\main.tf', 'infra-kapsule\outputs.tf', 'infra-kapsule\variables.tf',
-            'infra-kapsule\providers.tf', 'infra-kapsule\versions.tf', 'scripts\terraform-scaleway.ps1'
+        $required += 'infra-kapsule/main.tf', 'infra-kapsule/outputs.tf', 'infra-kapsule/variables.tf',
+            'infra-kapsule/providers.tf', 'infra-kapsule/versions.tf', 'scripts/terraform-scaleway.ps1'
         if (-not $LoLWatchSimulation) {
-            $required += 'infra-kapsule\terraform.tfvars'
-            if (-not $Creation) { $required += 'infra-kapsule\terraform.tfstate' }
+            $required += 'infra-kapsule/terraform.tfvars'
+            if (-not $Creation) { $required += 'infra-kapsule/terraform.tfstate' }
         }
     }
-    if ($Creation) { $required += 'scripts\access-code.ps1', 'scripts\copy-deploiement.ps1' }
+    if ($Creation) { $required += 'scripts/access-code.ps1', 'scripts/copy-deploiement.ps1' }
     if ($Creation -or $UpdateExisting) {
         $required += 'Dockerfile', '.dockerignore', 'global.json', 'Directory.Build.props', 'NuGet.Config',
-            'src\LoLWatch.Core\LoLWatch.Core.csproj', 'src\LoLWatch.Core\packages.lock.json',
-            'src\LoLWatch.Web\LoLWatch.Web.csproj', 'src\LoLWatch.Web\packages.lock.json',
-            'scripts\configure-k8s.ps1', 'scripts\k8s-components.ps1', 'k8s\caddy-storage.py', 'k8s\monitoring\dashboard-lol-watch.json',
-            'k8s\monitoring\kps-values.yaml', 'k8s\monitoring\adapter-values.yaml'
+            'src/LoLWatch.Core/LoLWatch.Core.csproj', 'src/LoLWatch.Core/packages.lock.json',
+            'src/LoLWatch.Web/LoLWatch.Web.csproj', 'src/LoLWatch.Web/packages.lock.json',
+            'scripts/configure-k8s.ps1', 'scripts/k8s-components.ps1', 'k8s/caddy-storage.py', 'k8s/monitoring/dashboard-lol-watch.json',
+            'k8s/monitoring/kps-values.yaml', 'k8s/monitoring/adapter-values.yaml'
         foreach ($name in 'api','rbac','mediamtx','caddy','hpa-api','hpa-video','podmonitor','debit') {
-            $required += "k8s\$name.yaml"
+            $required += "k8s/$name.yaml"
         }
     }
     foreach ($file in $required) {
@@ -40,11 +42,13 @@ function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
             throw "Fichier absent : $file. Vérifier le dossier du projet et son état local."
         }
     }
+    if ($Creation -and -not $LoLWatchSimulation) { Assert-WatchClipboardAvailable }
     $os = & $docker info --format '{{.OSType}}'
-    if ($LASTEXITCODE -ne 0 -or $os -ne 'linux') { throw 'Démarrer Docker Desktop en mode conteneurs Linux.' }
+    if ($LASTEXITCODE -ne 0 -or $os -ne 'linux') { throw 'Démarrer Docker Desktop ou Docker Engine en mode conteneurs Linux.' }
+    $script:WatchContainerUser = @(Get-WatchContainerUser)
     # Le DOCKER_CONFIG isolé du registre ne contient pas les contextes de Docker Desktop.
     $endpoint = & $docker context inspect --format '{{.Endpoints.docker.Host}}'
-    if ($LASTEXITCODE -ne 0 -or -not $endpoint) { throw 'Contexte Docker Desktop introuvable.' }
+    if ($LASTEXITCODE -ne 0 -or -not $endpoint) { throw 'Contexte Docker introuvable.' }
     return $endpoint
 }
 
@@ -74,7 +78,7 @@ function Read-WatchApplication {
 }
 
 function Invoke-WatchTerraform {
-    & "$PSScriptRoot\terraform-scaleway.ps1" -Module kapsule -TerraformArguments $args
+    & "$PSScriptRoot/terraform-scaleway.ps1" -Module kapsule -TerraformArguments $args
     if ($LASTEXITCODE -ne 0) { throw "Échec de Terraform $($args[0])." }
 }
 
@@ -85,8 +89,8 @@ function Invoke-WatchKubectl {
 
 function Get-WatchState {
     if ($LoLWatchSimulation) { return Get-SimulatedState }
-    try { return [IO.File]::ReadAllText("$modulePath\terraform.tfstate") | ConvertFrom-Json }
-    catch { throw "Lecture de l'état Terraform impossible. Vérifier infra-kapsule\terraform.tfstate." }
+    try { return [IO.File]::ReadAllText("$modulePath/terraform.tfstate") | ConvertFrom-Json }
+    catch { throw "Lecture de l'état Terraform impossible. Vérifier infra-kapsule/terraform.tfstate." }
 }
 
 function Export-WatchKubeconfig($State) {
@@ -94,11 +98,19 @@ function Export-WatchKubeconfig($State) {
     if ($clusters.Count -ne 1 -or $clusters[0].instances.Count -ne 1) { return $false }
     $configs = $clusters[0].instances[0].attributes.kubeconfig
     if (-not $configs -or -not $configs[0].config_file) { return $false }
-    if ($LoLWatchSimulation) { Write-Host '[Simulation] state -> .tools\kubeconfig-lol.yaml (en mémoire)' }
+    if ($LoLWatchSimulation) { Write-Host '[Simulation] state -> .tools/kubeconfig-lol.yaml (en mémoire)' }
     else {
-        $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $kubeconfig))
-        if ((Test-Path -LiteralPath $kubeconfig) -and ((Get-Item -LiteralPath $kubeconfig).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        $directory = [IO.Directory]::CreateDirectory((Split-Path -Parent $kubeconfig))
+        $file = [IO.FileInfo]::new($kubeconfig)
+        if (($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ($file.Exists -and ($file.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
             throw 'Le kubeconfig ne doit pas être un lien.'
+        }
+        if ((Get-WatchPlatform) -ne 'Windows') {
+            # Protéger aussi un fichier existant ou créé depuis pwsh sans le lanceur Bash.
+            if (-not $file.Exists) { $file.Open([IO.FileMode]::CreateNew).Dispose() }
+            & chmod 600 $kubeconfig
+            if ($LASTEXITCODE -ne 0) { throw 'Impossible de protéger le kubeconfig.' }
         }
         [IO.File]::WriteAllText($kubeconfig, $configs[0].config_file, [Text.UTF8Encoding]::new($false))
     }
@@ -112,46 +124,10 @@ function Get-WatchRegistry([string]$Endpoint) {
     return $Matches[1]
 }
 
-# Docker peut écrire la clé de login dans config.json. Le helper isolé ignore
-# store et ne fournit la clé que depuis le processus push, pour ce seul registre.
-function Invoke-RegistryDocker([string]$Registry, [string[]]$Command) {
-    if ($LoLWatchSimulation) {
-        if ($Command[0] -eq 'login') { $LoLWatchSecrets.SCW_SECRET_KEY | & $docker @Command }
-        else { & $docker @Command }
-        if ($LASTEXITCODE -ne 0) { throw "Échec de docker $($Command[0])." }
-        return
-    }
-    $config = Join-Path ([IO.Path]::GetTempPath()) "lolwatch-docker-$([Guid]::NewGuid().ToString('N'))"
-    $null = [IO.Directory]::CreateDirectory($config)
-    $process = $null
-    try {
-        [IO.File]::WriteAllText("$config\config.json", '{"credsStore":"lolwatch"}')
-        $start = [Diagnostics.ProcessStartInfo]::new((Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source)
-        $start.UseShellExecute = $false
-        $start.Arguments = $Command -join ' '
-        $start.EnvironmentVariables['DOCKER_CONFIG'] = $config
-        $start.EnvironmentVariables.Remove('DOCKER_CONTEXT')
-        $start.EnvironmentVariables['DOCKER_HOST'] = $dockerEndpoint
-        $start.EnvironmentVariables['PATH'] = "$PSScriptRoot;$env:PATH"
-        $start.EnvironmentVariables['LOLWATCH_REGISTRY'] = $Registry
-        $start.RedirectStandardInput = $Command[0] -eq 'login'
-        if ($Command[0] -eq 'push') { $start.EnvironmentVariables['LOLWATCH_REGISTRY_KEY'] = $LoLWatchSecrets.SCW_SECRET_KEY }
-        $process = [Diagnostics.Process]::Start($start)
-        if ($start.RedirectStandardInput) {
-            $process.StandardInput.WriteLine($LoLWatchSecrets.SCW_SECRET_KEY)
-            $process.StandardInput.Close()
-        }
-        $process.WaitForExit()
-        if ($process.ExitCode -ne 0) { throw "Échec de docker $($Command[0])." }
-    }
-    finally {
-        if ($process) { $process.Dispose() }
-        [IO.File]::Delete("$config\config.json")
-        [IO.Directory]::Delete($config)
-    }
-}
+. "$PSScriptRoot/deploiement-registry.ps1"
 
 function Get-WatchImageTag {
+    if ($LoLWatchSimulation) { return 's20261215-abcdef0' }
     $sha = git --no-optional-locks -C $watchRoot rev-parse --short HEAD
     if ($LASTEXITCODE -ne 0 -or $sha -cnotmatch '\A[a-f0-9]{4,64}\z') { throw 'Commit Git local introuvable.' }
     return "s$(Get-Date -Format yyyyMMdd)-$sha"
@@ -164,14 +140,14 @@ function Build-WatchCommit([string]$Image) {
         throw 'Image du commit invalide.'
     }
     $sha = $Matches[1]
-    $archive = [Diagnostics.ProcessStartInfo]::new((Get-Command git.exe -CommandType Application | Select-Object -First 1).Source)
+    $archive = [Diagnostics.ProcessStartInfo]::new((Get-WatchApplication git))
     $archive.WorkingDirectory = $watchRoot
     $archive.Arguments = "--no-optional-locks archive --format=tar $sha -- Dockerfile .dockerignore global.json Directory.Build.props NuGet.Config src/LoLWatch.Core src/LoLWatch.Web"
     $archive.UseShellExecute = $false
     $archive.RedirectStandardOutput = $true
-    $build = [Diagnostics.ProcessStartInfo]::new((Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source)
+    $build = [Diagnostics.ProcessStartInfo]::new((Get-WatchApplication docker))
     $build.WorkingDirectory = $watchRoot
-    $build.Arguments = "build -t $Image -"
+    $build.Arguments = "build --platform linux/amd64 -t $Image -"
     $build.UseShellExecute = $false
     $build.RedirectStandardInput = $true
     $reader = $writer = $null
@@ -195,7 +171,7 @@ function Publish-WatchImage([string]$Registry, [string]$Image, [switch]$FromComm
     if ($FromCommit -and -not $LoLWatchSimulation) { Build-WatchCommit $Image }
     else {
         $context = if ($FromCommit) { '-' } else { $watchRoot }
-        & $docker build -t $Image $context
+        & $docker build --platform linux/amd64 -t $Image $context
         if ($LASTEXITCODE -ne 0) { throw "Échec de la construction de l'image." }
     }
     Invoke-RegistryDocker $Registry @('push', $Image)

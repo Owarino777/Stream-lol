@@ -8,6 +8,13 @@ function Get-WatchDigest([string]$Text) {
     finally { $sha.Dispose() }
 }
 
+function Get-WatchTemplateDigest($Values) {
+    # Reproduire les échappements JSON de 5.1 pour garder les empreintes des pods
+    # existants quand un autre poste reprend la mise à jour sous PowerShell 7.
+    $json = $Values | ConvertTo-Json -Compress
+    return Get-WatchDigest ($json.Replace('<','\u003c').Replace('>','\u003e').Replace('&','\u0026').Replace("'","\u0027"))
+}
+
 function ConvertTo-WatchBase64([string]$Text) {
     return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Text))
 }
@@ -27,7 +34,7 @@ function Get-WatchGuestHash([string]$BaseHash, $Guest) {
 }
 
 function Expand-WatchCaddyStorage([string]$Source) {
-    $script = [IO.File]::ReadAllText("$PSScriptRoot\..\k8s\caddy-storage.py").Replace([string][char]13, '').TrimEnd()
+    $script = [IO.File]::ReadAllText("$PSScriptRoot/../k8s/caddy-storage.py").Replace([string][char]13, '').TrimEnd()
     if (-not $script -or -not $Source.Contains('    CADDY_STORAGE_SCRIPT')) { throw 'Script de stockage Caddy absent.' }
     return $Source.Replace('    CADDY_STORAGE_SCRIPT', ($script -replace '(?m)^(?=.)', '    '))
 }
@@ -67,7 +74,7 @@ function New-WatchComponent([ValidateSet('api','mediamtx','caddy')][string]$Name
             $values.PROMETHEUS_HASH = Get-WatchDigest $Prometheus.hash
         }
     }
-    $base = Get-WatchDigest ($values | ConvertTo-Json -Compress)
+    $base = Get-WatchTemplateDigest $values
     $hash = if ($Name -eq 'api') { Get-WatchGuestHash $base $Guest } else { $base }
     return @{
         BaseHash = $base

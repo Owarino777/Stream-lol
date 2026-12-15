@@ -21,8 +21,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-. "$PSScriptRoot\deploiement-tools.ps1"
-. "$PSScriptRoot\k8s-components.ps1"
+. "$PSScriptRoot/deploiement-tools.ps1"
+. "$PSScriptRoot/k8s-components.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $kubectl = Get-WatchTool kubectl
 $update = $PSCmdlet.ParameterSetName -eq 'Update'
@@ -180,7 +180,7 @@ $manifests = @{}
 $changed = @()
 $resources = @()
 foreach ($name in 'api','mediamtx','caddy') {
-    $source = [IO.File]::ReadAllText("$root\k8s\$name.yaml").Replace('image: IMAGE', "image: $Image")
+    $source = [IO.File]::ReadAllText("$root/k8s/$name.yaml").Replace('image: IMAGE', "image: $Image")
     $component = New-WatchComponent $name $source $config $secrets $guest $prometheus
     if ($name -eq 'api' -and $null -ne $ApiContext) {
         # Le renouvellement invité de fin de démarrage peut réappliquer exactement
@@ -259,13 +259,13 @@ $files = @('rbac','api','mediamtx','caddy')
 if ($WithAutoscaling) { $files += 'hpa-api' }
 if ($WithVideoAutoscaling) { $files += 'podmonitor','debit','hpa-video' }
 foreach ($name in $files) {
-    $manifest = if ($manifests.ContainsKey($name)) { $manifests[$name] } else { [IO.File]::ReadAllText("$root\k8s\$name.yaml") }
+    $manifest = if ($manifests.ContainsKey($name)) { $manifests[$name] } else { [IO.File]::ReadAllText("$root/k8s/$name.yaml") }
     if (-not $manifest) { continue }
     try {
         $manifest | & $kubectl apply --server-side --field-manager=lol-watch -n lol -f - 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) { throw }
     }
-    catch { throw "Application de k8s\$name.yaml refusée." }
+    catch { throw "Application de k8s/$name.yaml refusée." }
 }
 if ($manual) {
     & $kubectl delete hpa mediamtx -n lol --wait --timeout=1m
@@ -274,5 +274,5 @@ if ($manual) {
     if ($LASTEXITCODE -ne 0) { throw 'Ajustement du nombre de relais aux workers refusé.' }
 }
 if ($update) { return $resources }
-Write-Host "Suivi : .\scripts\kubectl.ps1 get pods -n lol -o wide"
+Write-Host "Suivi dans PowerShell : ./scripts/kubectl.ps1 get pods -n lol -o wide"
 Write-Host "Site : https://$appDomain"

@@ -1,9 +1,11 @@
+﻿. "$PSScriptRoot/deploiement-platform.ps1"
+
 # The orchestrator owns this in-memory cache in its PowerShell scope. Manual calls
 # have no cache and keep their usual masked prompts. No process-wide environment.
 function Read-WatchSecret([string]$Name, [string]$Label) {
     $cache = Get-Variable -Name LoLWatchSecrets -ValueOnly -ErrorAction SilentlyContinue
     if ($null -ne $cache -and $cache.ContainsKey($Name)) { return $cache[$Name] }
-    $secure = Read-Host $Label -AsSecureString
+    $secure = Read-WatchMaskedInput $Label
     try {
         $value = [Net.NetworkCredential]::new('', $secure).Password
         if ([string]::IsNullOrWhiteSpace($value) -or $value -match '[\r\n\0]') {
@@ -67,10 +69,18 @@ function Assert-WatchDomains($data) {
 }
 
 function Show-WatchMonitoring($Domains) {
+    Assert-WatchDomains $Domains
     Write-Host "Grafana : https://$($Domains.GRAFANA_DOMAIN)"
     Write-Host "Prometheus : https://$($Domains.PROMETHEUS_DOMAIN)"
     Write-Host 'Connexion web aux deux services avec admin et le mot de passe Grafana.'
-    Write-Host 'Tunnels facultatifs : .\scripts\grafana.ps1 et .\scripts\prometheus.ps1'
+    if ((Get-WatchPlatform) -eq 'Windows') {
+        Write-Host 'Tunnels facultatifs : .\scripts\grafana.ps1 et .\scripts\prometheus.ps1'
+    }
+    else {
+        Write-Host 'Tunnels facultatifs : pwsh -NoProfile -File ./scripts/grafana.ps1 et pwsh -NoProfile -File ./scripts/prometheus.ps1'
+    }
+    Open-WatchBrowser "https://$($Domains.GRAFANA_DOMAIN)"
+    Open-WatchBrowser "https://$($Domains.PROMETHEUS_DOMAIN)"
 }
 
 function Get-WatchTool([string]$Name) {
@@ -81,28 +91,13 @@ function Get-WatchTool([string]$Name) {
     return Join-Path $PSScriptRoot "$Name.ps1"
 }
 
+. "$PSScriptRoot/deploiement-clipboard.ps1"
+
 function Copy-WatchSecret {
     $text = $input | Select-Object -First 1
     if (Get-Variable -Name LoLWatchSimulation -ValueOnly -ErrorAction SilentlyContinue) {
         $text | Invoke-SimulatedClipboard
         return
     }
-    $copyId = [Guid]::NewGuid()
-    $ready = [Threading.EventWaitHandle]::new($false, 'ManualReset', "Local\LoLWatch-$copyId")
-    $worker = $null
-    try {
-        $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe")
-        $start.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}\copy-deploiement.ps1" -CopyId {1}' -f $PSScriptRoot, $copyId
-        $start.UseShellExecute = $false
-        $start.CreateNoWindow = $true
-        $start.RedirectStandardInput = $true
-        $worker = [Diagnostics.Process]::Start($start)
-        $worker.StandardInput.WriteLine($text)
-        $worker.StandardInput.Close()
-        if (-not $ready.WaitOne(15000)) { throw 'Copie impossible. Verifier le presse-papiers Windows.' }
-    }
-    finally {
-        if ($worker) { $worker.Dispose() }
-        $ready.Dispose()
-    }
+    $text | Invoke-WatchClipboardProcess (New-WatchClipboardWorker) -Worker
 }

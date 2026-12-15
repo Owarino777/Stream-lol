@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\deploiement-tools.ps1"
+. "$PSScriptRoot/deploiement-tools.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $command = $TerraformArguments[0]
 $arguments = @()
@@ -62,12 +62,12 @@ if ($WithAppSecrets -and $Module -ne 'serverless') {
 }
 
 if ($Module -eq 'vm') {
-    $moduleDirectory = Join-Path $root 'infra\scaleway'
+    $moduleDirectory = Join-Path $root 'infra/scaleway'
     $workdir = '/work/infra/scaleway'
     # Only what Terraform reads: the module, the source archive and the PUBLIC SSH key.
     $mounts = @("type=bind,source=$moduleDirectory,target=$workdir")
-    $archive = Join-Path $root '.tools\cloud-source.tar.gz'
-    $publicKey = Join-Path $root '.tools\ssh\lol-watch.pub'
+    $archive = Join-Path $root '.tools/cloud-source.tar.gz'
+    $publicKey = Join-Path $root '.tools/ssh/lol-watch.pub'
     if (Test-Path -LiteralPath $archive) { $mounts += "type=bind,source=$archive,target=/work/.tools/cloud-source.tar.gz,readonly" }
     elseif ($command -in @('plan', 'test')) { throw 'Archive absente : lancer scripts\package-cloud.ps1.' }
     if (Test-Path -LiteralPath $publicKey) { $mounts += "type=bind,source=$publicKey,target=/work/.tools/ssh/lol-watch.pub,readonly" }
@@ -79,7 +79,7 @@ elseif ($Module -eq 'kapsule') {
     $mounts = @("type=bind,source=$moduleDirectory,target=$workdir")
 }
 else {
-    $moduleDirectory = Join-Path $root 'infra\scaleway-serverless'
+    $moduleDirectory = Join-Path $root 'infra/scaleway-serverless'
     $workdir = '/work'
     $mounts = @("type=bind,source=$moduleDirectory,target=$workdir")
 }
@@ -111,23 +111,37 @@ if ($WithAppSecrets -and $command -eq 'plan') {
     $secrets.Clear()
 }
 
-# Reads the three lines from stdin (CR removed), exports only non-empty values, then replaces the
-# shell with Terraform. Nothing is echoed or written to disk. No double quote on purpose: Windows
-# PowerShell 5.1 does not escape them when calling a native program; single line
-# because here-strings carry CRLF line endings.
-$secretVariable = if ($Module -eq 'kapsule') { 'db_password' } else { 'app_secrets' }
-$bootstrap = @(
-    "tr -d '\r' | { IFS= read -r a",
-    'IFS= read -r s',
-    'IFS= read -r j',
-    'case $a in ?*) SCW_ACCESS_KEY=$a; export SCW_ACCESS_KEY;; esac',
-    'case $s in ?*) SCW_SECRET_KEY=$s; export SCW_SECRET_KEY;; esac',
-    "case `$j in ?*) TF_VAR_$secretVariable=`$j; export TF_VAR_$secretVariable;; esac",
-    'unset a s j',
-    'exec terraform $@; }'
-) -join '; '
-
 $dockerArguments = @('run', '--rm', '--interactive', '--pull', 'missing', '--env', 'TF_IN_AUTOMATION=1', '--workdir', $workdir)
+if ($Module -eq 'kapsule') {
+    # Sur Docker Engine, même l'environnement des processus du conteneur peut
+    # être lu sur l'hôte. /dev/stdin est le tube de tr, aucun fichier de valeurs.
+    $dockerArguments += @(Get-WatchContainerUser)
+    $bootstrap = "umask 077; tr -d '\r' | terraform " + '$@'
+    if ($command -in @('plan','apply')) {
+        if ($lines[0] -cnotmatch '\A[A-Za-z0-9_-]+\z' -or $lines[1] -cnotmatch '\A[A-Za-z0-9-]{36}\z') {
+            throw 'Format de cle Scaleway invalide.'
+        }
+        $lines = @(
+            ('scw_access_key = "{0}"' -f $lines[0])
+            ('scw_secret_key = "{0}"' -f $lines[1])
+            ('db_password = "{0}"' -f $lines[2])
+        )
+        $arguments = @('-var-file=/dev/stdin') + $arguments
+    }
+}
+else {
+    # Contrat historique des modules VM et Serverless, dans le conteneur uniquement.
+    $bootstrap = @(
+        "tr -d '\r' | { IFS= read -r a",
+        'IFS= read -r s',
+        'IFS= read -r j',
+        'case $a in ?*) SCW_ACCESS_KEY=$a; export SCW_ACCESS_KEY;; esac',
+        'case $s in ?*) SCW_SECRET_KEY=$s; export SCW_SECRET_KEY;; esac',
+        'case $j in ?*) TF_VAR_app_secrets=$j; export TF_VAR_app_secrets;; esac',
+        'unset a s j',
+        'exec terraform $@; }'
+    ) -join '; '
+}
 foreach ($mount in $mounts) { $dockerArguments += @('--mount', $mount) }
 $dockerArguments += @('--entrypoint', '/bin/sh', 'hashicorp/terraform:1.17.1', '-c', $bootstrap, 'terraform', $command) + $arguments
 

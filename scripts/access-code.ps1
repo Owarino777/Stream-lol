@@ -3,7 +3,7 @@
     [switch]$PassThru,
     [hashtable]$ApiContext
 )
-. "$PSScriptRoot\deploiement-tools.ps1"
+. "$PSScriptRoot/deploiement-tools.ps1"
 
 function New-WatchAccessCode([string]$Domain, [string]$Guest, [string]$EncodedPublish, [DateTimeOffset]$ExpiresAt) {
     if (-not (Test-WatchAppDomain $Domain)) { throw 'Domaine Kapsule invalide.' }
@@ -26,6 +26,7 @@ function New-WatchAccessCode([string]$Domain, [string]$Guest, [string]$EncodedPu
 if ($MyInvocation.InvocationName -eq '.') { return }
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
+if (-not (Get-Variable LoLWatchSimulation -ValueOnly -ErrorAction SilentlyContinue)) { Assert-WatchClipboardAvailable }
 $kubectl = Get-WatchTool kubectl
 $domain = & $kubectl get configmap lol-config -n lol --request-timeout=20s -o 'jsonpath={.data.APP_DOMAIN}'
 if ($LASTEXITCODE -ne 0 -or $domain -isnot [string]) { throw 'Domaine du site introuvable.' }
@@ -56,7 +57,7 @@ try {
     }
     catch { throw 'Renouvellement du Secret lol-guest impossible.' }
     if ($ApiContext) {
-        . "$PSScriptRoot\k8s-components.ps1"
+        . "$PSScriptRoot/k8s-components.ps1"
         $digest = Get-WatchGuestHash $ApiContext.BaseHash ($secret | ConvertFrom-Json).data
         try {
             $ApiContext.Source.Replace('CONFIG_HASH', $digest) |

@@ -4,8 +4,8 @@ if ($HelmArguments.Count -eq 0) { throw 'Indiquer une commande Helm, par exemple
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $root = Split-Path -Parent $(if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path })
-$kubeconfig = Join-Path $root '.tools\kubeconfig-lol.yaml'
-$monitoring = Join-Path $root 'k8s\monitoring'
+$kubeconfig = Join-Path $root '.tools/kubeconfig-lol.yaml'
+$monitoring = Join-Path $root 'k8s/monitoring'
 if (-not (Test-Path -LiteralPath $kubeconfig -PathType Leaf)) {
     throw "Kubeconfig absent. Enregistrer celui du cluster Kapsule sous $kubeconfig."
 }

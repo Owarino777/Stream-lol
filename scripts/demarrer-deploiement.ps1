@@ -11,20 +11,20 @@ $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and ($PSBoundParameters.Keys -like '*Simulation')) { throw 'Les options de simulation nécessitent -Simulation.' }
 $siteOptions = @{}
 if ($Domaine) { $siteOptions.Domaine = $Domaine }
-. "$PSScriptRoot\deploiement.ps1"
+. "$PSScriptRoot/deploiement.ps1"
 $creationLancee = $false
 $etape = 'prérequis'
 try {
-    if ($ClusterPresentSimulation -or (-not $Simulation -and (Test-Path -LiteralPath "$modulePath\terraform.tfstate"))) {
+    if ($ClusterPresentSimulation -or (-not $Simulation -and (Test-Path -LiteralPath "$modulePath/terraform.tfstate"))) {
         $etape = 'détection du déploiement existant'
         if (Export-WatchKubeconfig (Get-WatchState)) {
             $app = Invoke-WatchKubectl get deployment api -n lol --ignore-not-found --request-timeout=20s -o name
             if ($app) {
                 do {
-                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser .\cloud\mettre-a-jour.cmd (avec contrôle des diffusions) ? (O/N)'
+                    $choice = Read-Host "Le cluster tourne déjà. Utiliser $(Get-WatchLauncher mettre-a-jour) (avec contrôle des diffusions) ? (O/N)"
                 } until ($choice -in 'O','N')
                 if ($choice -eq 'O') {
-                    & "$PSScriptRoot\mettre-a-jour.ps1" @siteOptions -Simulation:$Simulation
+                    & "$PSScriptRoot/mettre-a-jour.ps1" @siteOptions -Simulation:$Simulation
                     if ($LASTEXITCODE -ne 0) { exit 1 }
                     return
                 }
@@ -71,23 +71,23 @@ try {
     $options = @{ DatabaseHost = $databaseHost; DatabasePort = $databasePort; Image = $image; WithAutoscaling = $true }
     $etape = "déploiement avec HPA de l'API"
     Write-Host 'configure-k8s.ps1 -WithAutoscaling'
-    & "$PSScriptRoot\configure-k8s.ps1" @options @siteOptions
+    & "$PSScriptRoot/configure-k8s.ps1" @options @siteOptions
     Wait-WatchDeployment
     $etape = 'installation de la supervision'
     Write-Host 'install-monitoring.ps1'
     # La seconde configuration détecte le nouveau Secret de Caddy.
-    & "$PSScriptRoot\install-monitoring.ps1" -DeferCaddyRestart
+    & "$PSScriptRoot/install-monitoring.ps1" -DeferCaddyRestart
     $etape = 'activation du HPA vidéo'
     Write-Host 'configure-k8s.ps1 -WithAutoscaling -WithVideoAutoscaling'
     $apiContext = @{}
-    & "$PSScriptRoot\configure-k8s.ps1" @options @siteOptions -WithVideoAutoscaling -ApiContext $apiContext
+    & "$PSScriptRoot/configure-k8s.ps1" @options @siteOptions -WithVideoAutoscaling -ApiContext $apiContext
     Wait-WatchDeployment
     $etape = 'contrôle HTTPS'
     $domains = Get-WatchDomains
     $site = Wait-WatchSite $domains.APP_DOMAIN
     $etape = 'renouvellement du code invité'
     Write-Host 'access-code.ps1 -Heures 4'
-    $expires = & "$PSScriptRoot\access-code.ps1" -Heures 4 -PassThru -ApiContext $apiContext
+    $expires = & "$PSScriptRoot/access-code.ps1" -Heures 4 -PassThru -ApiContext $apiContext
     Write-Host 'Transmettre le code invité par un canal privé dans les 120 secondes.'
     if ($generated) {
         $etape = 'copie du jeton administrateur'
@@ -98,7 +98,7 @@ try {
     Write-Host "Site : $site"
     Show-WatchMonitoring $domains
     Write-Host ("Code invité valable 4 h. Expiration à {0:HH:mm} (heure locale)." -f $expires.ToLocalTime())
-    Write-Host 'Pour supprimer le déploiement, lancer .\cloud\supprimer.cmd.'
+    Write-Host "Pour supprimer le déploiement, lancer $(Get-WatchLauncher supprimer)."
     $creationLancee = $false
 }
 catch {
@@ -108,6 +108,6 @@ catch {
 finally {
     $LoLWatchSecrets.Clear()
     if ($creationLancee) {
-        Write-Host 'Des ressources peuvent être facturées. Pour les supprimer, lancer .\cloud\supprimer.cmd.' -ForegroundColor Red
+        Write-Host "Des ressources peuvent être facturées. Pour les supprimer, lancer $(Get-WatchLauncher supprimer)." -ForegroundColor Red
     }
 }

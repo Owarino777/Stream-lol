@@ -55,6 +55,21 @@ variable "db_engine" {
   }
 }
 
+# null conserve la configuration native du fournisseur pour les usages hors lanceur.
+variable "scw_access_key" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+  default   = null
+}
+
+variable "scw_secret_key" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+  default   = null
+}
+
 variable "db_password" {
   description = "Mot de passe de l'utilisateur PostgreSQL, saisi masqué par terraform-scaleway.ps1. Éphémère : jamais écrit dans le state ni dans le plan."
   type        = string

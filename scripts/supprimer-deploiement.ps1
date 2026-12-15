@@ -6,7 +6,7 @@
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and $PSBoundParameters.Count) { throw 'Les options de simulation nécessitent -Simulation.' }
-. "$PSScriptRoot\deploiement.ps1"
+. "$PSScriptRoot/deploiement.ps1"
 $etape = 'prérequis'
 try {
     $dockerEndpoint = Test-WatchPrerequisites
@@ -36,7 +36,7 @@ try {
     catch { $reachable = $false }
     if ($reachable) {
         Write-Host 'install-monitoring.ps1 -Uninstall'
-        try { & "$PSScriptRoot\install-monitoring.ps1" -Uninstall }
+        try { & "$PSScriptRoot/install-monitoring.ps1" -Uninstall }
         catch { Write-Warning "Retrait de la supervision incomplet. Vérifier le Secret lol/prometheus-auth et les volumes Helm locaux. $($_.Exception.Message)" }
     }
     else { Write-Warning 'Cluster absent ou inaccessible. Poursuite de la suppression avec le state Terraform.' }
@@ -66,7 +66,7 @@ try {
     Write-Host 'State Terraform vide.'
     $etape = 'nettoyage local'
     $failures = @()
-    foreach ($path in $kubeconfig, "$modulePath\creation.tfplan", "$modulePath\suppression.tfplan", "$modulePath\terraform.tfstate.backup") {
+    foreach ($path in $kubeconfig, "$modulePath/creation.tfplan", "$modulePath/suppression.tfplan", "$modulePath/terraform.tfstate.backup") {
         try {
             if ($LoLWatchSimulation) { Write-Host "[Simulation] Effacement de $(Split-Path -Leaf $path)" }
             elseif (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
@@ -82,7 +82,7 @@ try {
 }
 catch {
     Write-Host "Échec à l'étape $etape. $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host 'Vérifier les ressources et relancer .\cloud\supprimer.cmd.' -ForegroundColor Red
+    Write-Host "Vérifier les ressources et relancer $(Get-WatchLauncher supprimer)." -ForegroundColor Red
     exit 1
 }
 finally { $LoLWatchSecrets.Clear() }
