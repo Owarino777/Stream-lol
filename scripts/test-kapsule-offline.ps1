@@ -31,23 +31,23 @@ function Get-ChartYaml($Release, $Chart, $Version, $Values) {
 
 if ($Check -in 'All', 'Simulation') {
     & "$PSScriptRoot\test-k8s-update.ps1"
-    # Les doubles de seance-simulation.ps1 verifient egalement stdin et les arguments des outils.
-    $start = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    # Les doubles de deploiement-simulation.ps1 verifient egalement stdin et les arguments des outils.
+    $start = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or -not $start.Contains('Grafana : https://grafana-192.0.2.10.sslip.io') -or
         -not $start.Contains('Prometheus : https://prometheus-192.0.2.10.sslip.io') -or
         -not $start.Contains('.\scripts\grafana.ps1') -or -not $start.Contains('.\scripts\prometheus.ps1')) {
         throw 'Simulation de demarrage incomplete. Verifier les adresses et les tunnels.'
     }
-    $end = & "$PSScriptRoot\terminer-seance.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    $end = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $end -notmatch '(?s)delete secret prometheus-auth -n lol .*?rollout restart daemonset/caddy .*?helm uninstall') {
-        throw 'Simulation de fin incomplete. Verifier le retrait du Secret et le redemarrage de Caddy.'
+        throw 'Simulation de suppression incomplete. Verifier le retrait du Secret et le redemarrage de Caddy.'
     }
     if ($end -notmatch '(?s)suppression\.tfplan.*?\(O/N\) O.*?delete secret caddy-storage -n lol .*?terraform apply -input=false suppression\.tfplan.*?State Terraform vide') {
         throw 'Retrait de caddy-storage absent ou mal place.'
     }
-    $cancel = & "$PSScriptRoot\terminer-seance.ps1" -Simulation -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
+    $cancel = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $cancel -match 'delete secret caddy-storage|terraform apply') { throw 'Annulation destructive.' }
-    $absent = & "$PSScriptRoot\terminer-seance.ps1" -Simulation -ClusterAbsentSimulation 6>&1 3>&1 | Out-String -Width 4096
+    $absent = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation -ClusterAbsentSimulation 6>&1 3>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $absent -match '\[Simulation\] kubectl ' -or $absent -notmatch 'State Terraform vide') {
         throw 'Contexte utilise sans cluster dans le state.'
     }

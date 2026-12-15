@@ -2,25 +2,30 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $routes = @(
-    @('demarrer-seance.cmd', 'seance\demarrer.cmd', 'scripts\demarrer-seance.ps1'),
-    @('mettre-a-jour.cmd', 'seance\mettre-a-jour.cmd', 'scripts\mettre-a-jour.ps1'),
-    @('terminer-seance.cmd', 'seance\terminer.cmd', 'scripts\terminer-seance.ps1'),
+    @('demarrer-*.cmd', 'cloud\demarrer.cmd', 'scripts\demarrer-deploiement.ps1'),
+    @('mettre-a-jour.cmd', 'cloud\mettre-a-jour.cmd', 'scripts\mettre-a-jour.ps1'),
+    @('terminer-*.cmd', 'cloud\supprimer.cmd', 'scripts\supprimer-deploiement.ps1'),
     @('web.cmd', 'dev\web.cmd', 'scripts\start-web.ps1'),
     @('agent.cmd', 'dev\agent.cmd', 'src\LoLWatch.Agent\LoLWatch.Agent.csproj')
 )
 $temp = [IO.Path]::GetTempPath()
 $stage = Join-Path $temp "LoL Watch $([Guid]::NewGuid().ToString('N'))"
 try {
-    foreach ($directory in 'dev','seance','scripts') {
+    foreach ($directory in 'dev','cloud','scripts') {
         $null = [IO.Directory]::CreateDirectory((Join-Path $stage $directory))
     }
     Copy-Item -LiteralPath "$PSScriptRoot\lanceur-deplace.ps1" -Destination "$stage\scripts"
     foreach ($route in $routes) {
-        $old, $new, $target = $route
+        $pattern, $new, $target = $route
+        $matchesFound = @(Get-ChildItem -LiteralPath $root -File -Filter $pattern)
+        if ($matchesFound.Count -ne 1) { throw "Redirection absente ou ambiguë pour $new." }
+        $old = $matchesFound[0].Name
+        $redirect = [IO.File]::ReadAllLines("$root\$old")
+        $expected = '@powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\lanceur-deplace.ps1" {0} & "%~dp0{0}" %*' -f $new
         $launcher = [IO.File]::ReadAllText("$root\$new")
         if (-not (Test-Path -LiteralPath "$root\$target" -PathType Leaf) -or
             -not $launcher.Contains($target) -or -not $launcher.Contains('%*') -or
-            [IO.File]::ReadAllLines("$root\$old").Count -ne 1) {
+            $redirect.Count -ne 1 -or $redirect[0] -cne $expected) {
             throw "Lanceur incomplet pour $new."
         }
         Copy-Item -LiteralPath "$root\$old" -Destination $stage

@@ -1,4 +1,4 @@
-﻿# Contrôles locaux uniquement. Aucun état de séance, service externe ou conteneur.
+﻿# Contrôles locaux uniquement. Aucun état de déploiement, service externe ou conteneur.
 $ErrorActionPreference = 'Stop'
 & "$PSScriptRoot\test-lanceurs.ps1"
 & "$PSScriptRoot\test-access-code.ps1"

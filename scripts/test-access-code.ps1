@@ -26,7 +26,7 @@ if ($agent -cnotmatch '^[A-Za-z0-9_-]{32}$' -or $agent -ceq (New-WatchToken)) { 
         try { $null = New-WatchAccessCode $badDomain $agent $publish $expires } catch { $rejected = $true }
         if (-not $rejected) { throw 'Domaine invalide accepté.' }
     }
-    if (Test-WatchAppDomain 'apptp2-192.0.2.10.sslip.io' '192.0.2.11') { throw 'IP incohérente acceptée.' }
+    if (Test-WatchAppDomain 'applive-192.0.2.10.sslip.io' '192.0.2.11') { throw 'IP incohérente acceptée.' }
     foreach ($badToken in [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($agent)),'!','YQ==') {
         $rejected = $false
         try { $null = New-WatchAccessCode $domain $agent $badToken $expires } catch { $rejected = $true }

@@ -110,29 +110,29 @@ Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; AccepterCoupure = $true }
 Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; SansDiffusionSimulation = $true } 0 @('Diffusions en cours : 0','rollout status deployment/mediamtx') 'helm upgrade'
 Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; DiffusionPendantBuildSimulation = $true } 1 @('docker push','-AccepterCoupure') 'kubectl apply|helm upgrade'
 Test-WatchUpdate @{ EchecSessionsSimulation = $true; AccepterCoupure = $true } 1 @('Impossible de vérifier les sessions') $blocked
-Test-WatchUpdate @{ Domaine = 'tp2' } 1 @('mediamtx, caddy','-AccepterCoupure') $blocked
-Test-WatchUpdate @{ Domaine = 'tp2'; SansDiffusionSimulation = $true } 0 @('GET https://app-192.0.2.10.sslip.io/api/admin/sessions','GET https://apptp2-192.0.2.10.sslip.io/health','access-code.ps1') 'kubectl exec|rollout status deployment/api'
+Test-WatchUpdate @{ Domaine = 'live' } 1 @('mediamtx, caddy','-AccepterCoupure') $blocked
+Test-WatchUpdate @{ Domaine = 'live'; SansDiffusionSimulation = $true } 0 @('GET https://app-192.0.2.10.sslip.io/api/admin/sessions','GET https://applive-192.0.2.10.sslip.io/health','access-code.ps1') 'kubectl exec|rollout status deployment/api'
 Test-WatchUpdate @{ Domaine = '0'; EchecHttpsSimulation = $true; SansDiffusionSimulation = $true } 0 @('kubectl exec -i','https://app0-192.0.2.10.sslip.io/health') 'rollout status deployment/api'
-Test-WatchUpdate @{ Domaine = 'tp2'; EchecHttpsSimulation = $true; DiffusionPendantBuildSimulation = $true } 1 @('kubectl exec -i','docker push','-AccepterCoupure') 'kubectl apply|helm upgrade'
-Test-WatchUpdate @{ Domaine = 'tp2'; EchecSessionsSimulation = $true; AccepterCoupure = $true } 1 @('Impossible de vérifier les sessions') $blocked
+Test-WatchUpdate @{ Domaine = 'live'; EchecHttpsSimulation = $true; DiffusionPendantBuildSimulation = $true } 1 @('kubectl exec -i','docker push','-AccepterCoupure') 'kubectl apply|helm upgrade'
+Test-WatchUpdate @{ Domaine = 'live'; EchecSessionsSimulation = $true; AccepterCoupure = $true } 1 @('Impossible de vérifier les sessions') $blocked
 
 foreach ($invalid in '', 'Test', 'x-y', 'a_b', '123456789', 'a/', "a' b", "a$([char]10)") {
-    foreach ($scriptName in 'mettre-a-jour','demarrer-seance') {
+    foreach ($scriptName in 'mettre-a-jour','demarrer-deploiement') {
         $rejected = $false
         try { & "$PSScriptRoot\$scriptName.ps1" -Simulation -Domaine $invalid 6>$null }
         catch [System.Management.Automation.ParameterBindingException] { $rejected = $true }
         if (-not $rejected) { throw "Préfixe invalide accepté par $scriptName." }
     }
 }
-$start = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation -Domaine a2345678 6>&1 | Out-String -Width 4096
+$start = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -Domaine a2345678 6>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or -not $start.Contains('GET https://appa2345678-192.0.2.10.sslip.io/health') -or
     -not $start.Contains('Transmettre le code invité')) { throw 'Démarrage avec préfixe incorrect.' }
 Write-Host '[OK] Préfixe de site, adresse du code invité, ancienne origine et secours local sans ignorer les directs.'
 
-$existing = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation -ClusterPresentSimulation 6>&1 | Out-String -Width 4096
+$existing = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation 6>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or $existing -notmatch 'Le cluster tourne déjà' -or $existing -notmatch 'Mise à jour terminée' -or
     $existing -match 'terraform (init|plan|apply)|masqué|Copie protégée') { throw 'Bascule vers la mise à jour incorrecte.' }
-$declined = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation -ClusterPresentSimulation -MiseAJourSimulation N -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
+$declined = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation -MiseAJourSimulation N -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or $declined -notmatch '(?s)coupera les diffusions.*renouvellera le code invité.*Création annulée') {
     throw 'Avertissement absent après refus de mise à jour.'
 }

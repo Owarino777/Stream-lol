@@ -1,6 +1,6 @@
 ﻿# Chargé uniquement dans la portée du lanceur -Simulation. Les vrais sous-scripts
 # construisent leurs manifests et transportent leurs entrées standard habituelles.
-Write-Host '[Simulation] Aucun appel externe, aucun fichier de séance, aucun accès au presse-papiers.'
+Write-Host '[Simulation] Aucun appel externe, aucun fichier de déploiement, aucun accès au presse-papiers.'
 $simulationData = @{
     prompts = @{}
     objects = @{}
@@ -280,10 +280,10 @@ function Invoke-SimulatedKubectl {
                 }
                 elseif ($obj.metadata.name -eq 'lol-config') {
                     if ($obj.data.MAX_ACTIVE_SESSIONS -ne '6' -or $obj.data.LOAD_TEST_ROUTE -ne 'false') {
-                        throw 'Configuration de séance incorrecte.'
+                        throw 'Configuration du déploiement incorrecte.'
                     }
                     foreach ($field in $simulationData.domains.Keys) {
-                        if ($obj.data.$field -cne $simulationData.domains[$field]) { throw 'Domaine de séance incorrect.' }
+                        if ($obj.data.$field -cne $simulationData.domains[$field]) { throw 'Domaine du déploiement incorrect.' }
                     }
                 }
                 $simulationData.objects[$key] = $obj
