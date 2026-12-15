@@ -63,8 +63,7 @@ function Read-WatchApplication {
     if (@($LoLWatchSecrets[$tokens] | Select-Object -Unique).Count -ne 3) {
         throw 'Les trois jetons applicatifs doivent être différents.'
     }
-    $grafana = Read-WatchSecret GRAFANA_PASSWORD 'Mot de passe Grafana (16 caractères minimum)'
-    if ($grafana.Length -lt 16) { throw 'Mot de passe Grafana trop court.' }
+    $null = Read-WatchGrafanaPassword
     return $generate
 }
 
@@ -152,10 +151,8 @@ function Wait-WatchDeployment {
     }
 }
 
-function Wait-WatchSite {
-    $domain = Invoke-WatchKubectl get configmap lol-config -n lol -o 'jsonpath={.data.APP_DOMAIN}'
-    if ($domain -cnotmatch '\Aapp-(?:[0-9]{1,3}\.){3}[0-9]{1,3}\.sslip\.io\z') { throw 'Domaine du site invalide.' }
-    $site = "https://$domain"
+function Wait-WatchSite([string]$Domain) {
+    $site = "https://$Domain"
     if ($LoLWatchSimulation) { Write-Host "[Simulation] GET $site/health"; return $site }
     Write-Host "Vérification du certificat et de $site/health…"
     for ($i = 0; $i -lt 24; $i++) {

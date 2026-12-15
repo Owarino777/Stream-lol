@@ -1,7 +1,7 @@
 # HTTPS devant le web et la signalisation vidéo, comme sur la VM (compose.https.yaml) :
 # l'agent refuse d'envoyer le flux et ses clés vers une adresse publique en HTTP.
 # Chaque Caddy obtient le certificat vidéo de son worker. Seul celui qui reçoit
-# le trafic du site demande aussi le certificat du domaine APP_DOMAIN.
+# le trafic du site demande aussi les certificats du site et de la supervision.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -56,6 +56,43 @@ data:
         encode zstd gzip
         reverse_proxy api.lol.svc.cluster.local:80
     }
+
+    (sans-supervision) {
+        {$GRAFANA_DOMAIN}, {$PROMETHEUS_DOMAIN} {
+            import security
+            respond 503
+        }
+    }
+
+    (supervision) {
+        {$GRAFANA_DOMAIN} {
+            import security
+            reverse_proxy mon-grafana.obs.svc.cluster.local:80
+        }
+
+        {$PROMETHEUS_DOMAIN} {
+            import security
+            @admin path /api/v1/admin /api/v1/admin/*
+            @autreMethode not method GET HEAD POST
+            @autrePost {
+                method POST
+                not path /api/v1/query*
+            }
+            route {
+                basic_auth {
+                    admin {env.PROMETHEUS_HASH}
+                }
+                respond @admin 403
+                respond @autreMethode 405
+                respond @autrePost 405
+                reverse_proxy prometheus-operated.obs.svc.cluster.local:9090 {
+                    header_up -Authorization
+                }
+            }
+        }
+    }
+
+    import {$MONITORING_ROUTES:sans-supervision}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -111,9 +148,23 @@ spec:
       containers:
         - name: caddy
           image: caddy:2.11.7
+          # Sans Secret, ne jamais charger un compte basic_auth incomplet.
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              if [ -n "${PROMETHEUS_HASH:-}" ]; then
+                export MONITORING_ROUTES=supervision
+              fi
+              exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
           env:
             - name: APP_DOMAIN
               valueFrom: {configMapKeyRef: {name: lol-config, key: APP_DOMAIN}}
+            - name: GRAFANA_DOMAIN
+              valueFrom: {configMapKeyRef: {name: lol-config, key: GRAFANA_DOMAIN}}
+            - name: PROMETHEUS_DOMAIN
+              valueFrom: {configMapKeyRef: {name: lol-config, key: PROMETHEUS_DOMAIN}}
+            - name: PROMETHEUS_HASH
+              valueFrom: {secretKeyRef: {name: prometheus-auth, key: hash, optional: true}}
           ports:
             - {name: http, containerPort: 80, hostPort: 80, protocol: TCP}
             - {name: https, containerPort: 443, hostPort: 443, protocol: TCP}

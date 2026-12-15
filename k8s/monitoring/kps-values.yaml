@@ -41,6 +41,9 @@ prometheus:
   ingress:
     enabled: false
   prometheusSpec:
+    # Le rechargement HTTP par défaut ferait activer le cycle de vie web par l'opérateur.
+    reloadStrategy: ProcessSignal
+    enableAdminAPI: false
     retention: 6h
     scrapeInterval: 15s
     evaluationInterval: 15s
@@ -71,6 +74,18 @@ prometheus-node-exporter:
 grafana:
   enabled: true
   defaultDashboardsEnabled: false
+  grafana.ini:
+    server:
+      # install-monitoring.ps1 fournit le domaine du worker à Helm.
+      root_url: 'https://%(domain)s/'
+    users:
+      allow_sign_up: false
+    auth.anonymous:
+      enabled: false
+    security:
+      cookie_secure: true
+      cookie_samesite: strict
+      allow_embedding: false
   admin:
     existingSecret: grafana-admin
     userKey: admin-user

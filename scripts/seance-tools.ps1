@@ -35,6 +35,34 @@ function Assert-WatchDatabasePassword([string]$Password) {
     }
 }
 
+function Read-WatchGrafanaPassword {
+    $password = Read-WatchSecret GRAFANA_PASSWORD 'Mot de passe Grafana et Prometheus (16 caracteres minimum, 72 octets UTF-8 maximum)'
+    if ($password.Length -lt 16 -or [Text.Encoding]::UTF8.GetByteCount($password) -gt 72) {
+        throw 'Mot de passe Grafana : 16 caracteres minimum et 72 octets UTF-8 maximum pour bcrypt.'
+    }
+    return $password
+}
+
+function Get-WatchDomains {
+    $config = & (Get-WatchTool kubectl) get configmap lol-config -n lol --request-timeout=20s -o json
+    if ($LASTEXITCODE -ne 0) { throw 'Lecture des domaines dans lol-config impossible.' }
+    $data = ($config | Out-String | ConvertFrom-Json).data
+    $ip = $null
+    if (-not [Net.IPAddress]::TryParse($data.PUBLIC_IP, [ref]$ip) -or $ip.AddressFamily -ne 'InterNetwork' -or
+        $ip.ToString() -cne $data.PUBLIC_IP -or $data.APP_DOMAIN -cne "app-$ip.sslip.io" -or
+        $data.GRAFANA_DOMAIN -cne "grafana-$ip.sslip.io" -or $data.PROMETHEUS_DOMAIN -cne "prometheus-$ip.sslip.io") {
+        throw 'Domaines du site ou de la supervision invalides dans lol-config. Relancer configure-k8s.ps1.'
+    }
+    return $data
+}
+
+function Show-WatchMonitoring($Domains) {
+    Write-Host "Grafana : https://$($Domains.GRAFANA_DOMAIN)"
+    Write-Host "Prometheus : https://$($Domains.PROMETHEUS_DOMAIN)"
+    Write-Host 'Connexion web aux deux services avec admin et le mot de passe Grafana.'
+    Write-Host 'Tunnels facultatifs : .\scripts\grafana.ps1 et .\scripts\prometheus.ps1'
+}
+
 function Get-WatchTool([string]$Name) {
     if (Get-Variable -Name LoLWatchSimulation -ValueOnly -ErrorAction SilentlyContinue) {
         return "Invoke-Simulated$Name"

@@ -56,13 +56,15 @@ try {
     Wait-WatchDeployment
     $etape = 'installation de la supervision'
     Write-Host 'install-monitoring.ps1'
-    & "$PSScriptRoot\install-monitoring.ps1"
+    # La seconde configuration redémarre déjà Caddy et renouvelle ses certificats éphémères.
+    & "$PSScriptRoot\install-monitoring.ps1" -DeferCaddyRestart
     $etape = 'activation du HPA vidéo'
     Write-Host 'configure-k8s.ps1 -WithAutoscaling -WithVideoAutoscaling'
     & "$PSScriptRoot\configure-k8s.ps1" @options -WithVideoAutoscaling
     Wait-WatchDeployment
     $etape = 'contrôle HTTPS'
-    $site = Wait-WatchSite
+    $domains = Get-WatchDomains
+    $site = Wait-WatchSite $domains.APP_DOMAIN
     $etape = 'renouvellement du code invité'
     Write-Host 'access-code.ps1 -Heures 4'
     $expires = & "$PSScriptRoot\access-code.ps1" -Heures 4 -PassThru
@@ -74,7 +76,7 @@ try {
         Write-Host "ADMIN_TOKEN copié pour 120 secondes. Le coller dans l'administration et le garder privé."
     }
     Write-Host "Site : $site"
-    Write-Host 'Grafana : .\scripts\grafana.ps1 (admin)    Prometheus : .\scripts\prometheus.ps1'
+    Show-WatchMonitoring $domains
     Write-Host ("Expiration du code invité à {0:HH:mm} (heure locale)." -f $expires.ToLocalTime())
     Write-Host 'Fin de séance : terminer-seance.cmd'
     $creationLancee = $false

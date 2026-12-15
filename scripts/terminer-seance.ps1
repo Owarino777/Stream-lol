@@ -37,7 +37,7 @@ try {
     if ($reachable) {
         Write-Host 'install-monitoring.ps1 -Uninstall'
         try { & "$PSScriptRoot\install-monitoring.ps1" -Uninstall }
-        catch { Write-Warning "Retrait de la supervision incomplet. Vérifier les volumes Helm locaux. $($_.Exception.Message)" }
+        catch { Write-Warning "Retrait de la supervision incomplet. Vérifier le Secret lol/prometheus-auth et les volumes Helm locaux. $($_.Exception.Message)" }
     }
     else { Write-Warning 'Cluster absent ou inaccessible. Poursuite de la suppression avec le state Terraform.' }
     $state = $null

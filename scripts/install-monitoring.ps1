@@ -1,5 +1,5 @@
 # Installation ou retrait de la supervision du TP Kapsule.
-param([switch]$Uninstall)
+param([switch]$Uninstall, [switch]$DeferCaddyRestart)
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -11,6 +11,14 @@ $dashboard = Join-Path (Split-Path -Parent $scripts) 'k8s\monitoring\dashboard-l
 function Invoke-MonitoringHelm {
     & $helm @args
     if ($LASTEXITCODE -ne 0) { throw "Echec de Helm ($($args[0])). Consulter le message ci-dessus." }
+}
+
+function Restart-MonitoringCaddy {
+    # Kubernetes ne met pas a jour les variables d'environnement des pods en cours.
+    & $kubectl rollout restart daemonset/caddy -n lol | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Redemarrage de Caddy refuse apres modification du Secret prometheus-auth.' }
+    & $kubectl rollout status daemonset/caddy -n lol --timeout=5m | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Redemarrage de Caddy incomplet. Verifier les pods dans lol.' }
 }
 
 function Get-MonitoringCrd {
@@ -30,6 +38,15 @@ if ($owner -and $owner -cne 'obs/true') {
 }
 
 if ($Uninstall) {
+    # Fermer les acces web meme apres une installation partielle ou si Helm echoue ensuite.
+    $removed = & $kubectl delete secret prometheus-auth -n lol --ignore-not-found -o name
+    if ($LASTEXITCODE -ne 0) { throw 'Retrait du Secret lol/prometheus-auth impossible.' }
+    # En cas de reprise, le Secret peut avoir disparu avant le redemarrage.
+    if ($removed -or $owner) {
+        $caddy = & $kubectl get daemonset caddy -n lol --ignore-not-found -o name
+        if ($LASTEXITCODE -ne 0) { throw 'Verification du DaemonSet Caddy impossible.' }
+        if ($caddy) { Restart-MonitoringCaddy }
+    }
     if ($owner) {
         Invoke-MonitoringHelm uninstall adapt mon -n obs --ignore-not-found --wait --timeout 10m
 
@@ -62,10 +79,25 @@ if ($Uninstall) {
 
 $json = [System.IO.File]::ReadAllText($dashboard)
 if (($json | ConvertFrom-Json).uid -ne 'lol-watch') { throw 'Tableau de bord lol-watch invalide.' }
-$password = Read-WatchSecret GRAFANA_PASSWORD 'Mot de passe administrateur de Grafana (16 caracteres minimum)'
+$domains = Get-WatchDomains
+$password = Read-WatchGrafanaPassword
 $bytes = $null
 try {
-    if ($password.Length -lt 16) { throw 'Le mot de passe Grafana doit contenir au moins 16 caracteres.' }
+    # Sous Windows, PowerShell termine la ligne par CRLF et Caddy retire uniquement LF.
+    # L'entree masquee refuse deja CR et LF dans le mot de passe.
+    try {
+        $hash = & {
+            # PowerShell 5.1 traite aussi la progression du premier telechargement comme stderr.
+            $ErrorActionPreference = 'Continue'
+            $password | & (Get-WatchTool Docker) run --rm --cpus 1 --network none -i --entrypoint /bin/sh `
+                caddy:2.11.7 -ec "tr -d '\r' | caddy hash-password --algorithm bcrypt" 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'Echec de Caddy.' }
+        }
+    }
+    catch { throw 'Calcul du hachage bcrypt impossible.' }
+    if ($hash -isnot [string] -or $hash -cnotmatch '\A\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}\z') {
+        throw 'Hachage bcrypt absent ou invalide.'
+    }
     if (-not $owner) {
         @'
 apiVersion: v1
@@ -95,9 +127,23 @@ data:
     try { $revision = $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - -o 'jsonpath={.metadata.resourceVersion}' 2>$null }
     catch { throw 'Application du Secret grafana-admin impossible.' }
     if ($LASTEXITCODE -ne 0 -or -not $revision) { throw 'Application du Secret grafana-admin impossible.' }
+
+    $setup = @"
+apiVersion: v1
+kind: Secret
+metadata:
+  name: prometheus-auth
+  namespace: lol
+type: Opaque
+data:
+  hash: "$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($hash)))"
+"@
+    try { $setup | & $kubectl apply --server-side --field-manager=lol-watch -f - 2>$null | Out-Null }
+    catch { throw 'Application du Secret lol/prometheus-auth impossible.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Application du Secret lol/prometheus-auth impossible.' }
 }
 finally {
-    $password = $null
+    $password = $hash = $null
     if ($bytes) { [Array]::Clear($bytes, 0, $bytes.Length) }
     $setup = $bytes = $null
 }
@@ -117,7 +163,9 @@ try {
     # La version du Secret externe declenche le remplacement du pod Grafana si besoin.
     Invoke-MonitoringHelm upgrade --install mon prometheus-community/kube-prometheus-stack --version 96.2.1 `
         --namespace obs --values /monitoring/kps-values.yaml --wait --timeout 10m --hide-notes `
-        --set-string "grafana.podAnnotations.lol-watch-revision=$revision"
+        --set-string "grafana.podAnnotations.lol-watch-revision=$revision" `
+        --set-string "grafana.grafana\.ini.server.domain=$($domains.GRAFANA_DOMAIN)" `
+        --set-string "prometheus.prometheusSpec.externalUrl=https://$($domains.PROMETHEUS_DOMAIN)"
 }
 finally {
     # Helm peut avoir installe les CRD meme si un pod n'est pas pret avant le timeout.
@@ -127,7 +175,8 @@ finally {
         if ($LASTEXITCODE -ne 0) { throw 'Marquage des nouvelles CRD impossible. Verifier avant la suppression.' }
     }
 }
+if (-not $DeferCaddyRestart) { Restart-MonitoringCaddy }
 Invoke-MonitoringHelm upgrade --install adapt prometheus-community/prometheus-adapter --version 5.4.4 `
     --namespace obs --values /monitoring/adapter-values.yaml --wait --timeout 10m --hide-notes
 
-Write-Host 'Dans deux autres terminaux, lancer .\scripts\prometheus.ps1 et .\scripts\grafana.ps1 (utilisateur admin).'
+if (-not $DeferCaddyRestart) { Show-WatchMonitoring $domains }
