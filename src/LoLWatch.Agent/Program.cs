@@ -124,7 +124,12 @@ try
             using var server = AgentWorker.CreateServerClient(code?.Server ?? serverAddress!, token, agentId);
             var obs = await ObsController.PrepareAsync(publishToken, ct, professor || watch);
             var worker = new AgentWorker(server, league, obs);
-            if (watch || professor) await ProfessorSetup.RunWatchAsync(server, worker, agentId, publishToken, professor, ct);
+            if (watch || professor)
+            {
+                using var cameraHttp = await ProfessorSetup.PrepareCameraAsync(lockfileReader, league, ct);
+                await ProfessorSetup.RunWatchAsync(server, worker, agentId, publishToken, professor,
+                    cameraHttp is null ? null : () => new GameCameraClient(cameraHttp), ct);
+            }
             else await worker.RunAsync(ct);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }

@@ -5,12 +5,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using LoLWatch.Agent.Application;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Core.Domain;
 
 namespace LoLWatch.Agent.Presentation;
 
-internal sealed class WatchConsole(HttpClient server)
+internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraFactory = null)
 {
     internal sealed record Session(Guid Id, string State);
     private (Guid Id, string Player)? _lastObservation;
@@ -132,6 +133,7 @@ internal sealed class WatchConsole(HttpClient server)
         var id = session.Id;
         var ui = ConsoleUi.Current;
         using var panel = ui.BeginObservation(_lastObservation is { } last && last.Id == id ? last.Player : "LoL Watch");
+        await using var controls = new CameraControls(cameraFactory?.Invoke(), ui, TimeProvider.System);
         string? displayed = null;
         var stopRequested = false;
         while (true)
@@ -140,6 +142,7 @@ internal sealed class WatchConsole(HttpClient server)
             {
                 displayed = session.State;
                 ui.ShowStatus(displayed, stopRequested);
+                await controls.SetStateAsync(displayed, stopRequested, ct);
                 if (displayed == "Completed") return null;
                 if (displayed == "Failed") return id;
             }
@@ -147,15 +150,20 @@ internal sealed class WatchConsole(HttpClient server)
             {
                 for (var i = 0; i < 20; i++)
                 {
-                    if (Console.KeyAvailable && IsStop(Console.ReadKey(intercept: true).KeyChar)
-                        && displayed != "Stopping" && !stopRequested)
+                    // Drain repeats while the current request is still marked busy.
+                    var stop = false;
+                    for (var n = 0; n < 64 && Console.KeyAvailable && !stop; n++)
+                        stop = controls.HandleKey(Console.ReadKey(intercept: true));
+                    if (stop && displayed != "Stopping" && !stopRequested)
                     {
                         await StopAsync(id, ct);
                         stopRequested = true;
+                        await controls.StopAsync();
                         ui.StopRequested();
                         ui.Success("Demande envoyée. Attends la fin de l’observation.");
                         break;
                     }
+                    await controls.PollAsync();
                     await Task.Delay(100, ct);
                 }
                 using var response = await viewer.GetAsync($"api/public/sessions/{id}", ct);

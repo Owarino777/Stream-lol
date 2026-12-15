@@ -29,6 +29,13 @@ public static class AgentHttpClients
         UseCookies = false
     });
 
+    internal static HttpClient CreateGameCamera() => new(new GameCameraHandler())
+    {
+        BaseAddress = GameCameraHandler.Origin,
+        Timeout = TimeSpan.FromSeconds(2),
+        MaxResponseContentBufferSize = 1024 * 1024
+    };
+
     public static HttpClient CreateLcu() => Configure(new HttpClientHandler
     {
         AllowAutoRedirect = false,

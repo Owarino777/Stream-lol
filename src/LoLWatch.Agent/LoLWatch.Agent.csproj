@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Infrastructure/riotgames.pem" LogicalName="riotgames.pem" />
     <ProjectReference Include="../LoLWatch.Core/LoLWatch.Core.csproj" />
     <InternalsVisibleTo Include="LoLWatch.Agent.Tests" />
   </ItemGroup>

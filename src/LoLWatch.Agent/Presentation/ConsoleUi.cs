@@ -240,8 +240,10 @@ internal sealed class ConsoleUi(TextWriter output, ConsoleUi.Capabilities capabi
     }
 
     private const string StopHint = "Appuie sur S pour arrêter l'observation.";
+    private const string CameraHint = "[1-0] joueurs  [C] caméra  [H] aide";
     private sealed record Status(string Message, Tone Color, bool CanStop, bool Spin);
     private bool _observing;
+    private bool _cameraAvailable;
     private Status? _status;
     private ITimer? _timer;
     private int _frame;
@@ -293,6 +295,7 @@ internal sealed class ConsoleUi(TextWriter output, ConsoleUi.Capabilities capabi
         var canStop = !stopRequested && state is not ("Stopping" or "Completed" or "Failed");
         lock (_gate)
         {
+            _cameraAvailable = false;
             if (!Interactive)
             {
                 output.WriteLine(message);
@@ -307,10 +310,44 @@ internal sealed class ConsoleUi(TextWriter output, ConsoleUi.Capabilities capabi
         }
     }
 
+    internal void SetCameraAvailable(bool available)
+    {
+        lock (_gate)
+        {
+            if (_cameraAvailable == available) return;
+            _cameraAvailable = available;
+            if (Live && _status is not null && _prompt is null) DrawBody();
+            else if (available && !Interactive) output.WriteLine(CameraHint);
+            else if (available && !Live && _observing)
+            {
+                PanelRow(CameraHint, Tone.Grey);
+                output.WriteLine();
+            }
+        }
+    }
+
+    internal void ShowCameraHelp() => WriteMessage(() =>
+    {
+        Row("[1-5] bleus  [6-0] rouges  [C] changer de caméra");
+        Row("[L] détacher ou rattacher la caméra");
+        Row("[Espace] pause ou reprise  [←/→] reculer ou avancer de 10 s");
+        Row("[+/-] vitesse ×2 ou ÷2  [I] interface  [T] scores");
+        Row("[M] mini-carte  [B] vie des champions  [F] brouillard");
+        Row("[H] aide  [S] arrêter l'observation");
+
+        void Row(string message)
+        {
+            if (_observing) PanelRow(message, Tone.LightGold);
+            else output.Write(message);
+            output.WriteLine();
+        }
+    });
+
     internal void StopRequested()
     {
         lock (_gate)
         {
+            _cameraAvailable = false;
             if (_status is not null) _status = _status with { CanStop = false, Spin = false };
             UpdateTimer();
         }
@@ -364,6 +401,7 @@ internal sealed class ConsoleUi(TextWriter output, ConsoleUi.Capabilities capabi
         var line = dot + (status.Spin ? $"{Spinner[_frame]} " : "") + status.Message;
         DrawRow(line, status.Color);
         if (status.CanStop) DrawRow("[S] " + StopHint, Tone.Grey);
+        if (status.CanStop && _cameraAvailable) DrawRow(CameraHint, Tone.Grey);
         if (!Live) return;
         CardText(Bottom);
         _rows += (PanelWidth - 1) / _columns;
@@ -383,6 +421,7 @@ internal sealed class ConsoleUi(TextWriter output, ConsoleUi.Capabilities capabi
         lock (_gate)
         {
             _observing = false;
+            _cameraAvailable = false;
             _status = null;
             UpdateTimer();
             if (_rows > 0) output.Write($"\x1b[{_rows}B");

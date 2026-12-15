@@ -46,6 +46,10 @@ public sealed class LockfileReader(string path)
         system == OSPlatform.Windows ? @"C:\Riot Games\League of Legends\lockfile" :
         system == OSPlatform.OSX ? "/Applications/League of Legends.app/Contents/LoL/lockfile" : "";
 
+    internal string? ConfigDirectory =>
+        (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && !string.IsNullOrEmpty(path)
+            ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, "Config") : null;
+
     public LcuCredentials Read()
     {
         if (string.IsNullOrEmpty(path))

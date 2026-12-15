@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using LoLWatch.Agent.Application;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Core.Domain;
 using Microsoft.Win32;
@@ -33,10 +35,54 @@ internal static class ProfessorSetup
         _ = reader.Read();
     }
 
-    internal static async Task RunWatchAsync(HttpClient server, AgentWorker worker, Guid agentId, string publishToken,
-        bool usingSavedCode, CancellationToken ct)
+    internal static async Task<HttpClient?> PrepareCameraAsync(LockfileReader reader, ILeagueClient league, CancellationToken ct)
     {
-        var console = new WatchConsole(server);
+        if (Console.IsInputRedirected) return null;
+        var ui = ConsoleUi.Current;
+        GameConfigResult result;
+        try
+        {
+            // --watch can also start without the workstation checks performed by --prof.
+            if (reader.ConfigDirectory is not { } directory) return null;
+            _ = reader.Read();
+            result = GameConfig.Enable(directory);
+        }
+        catch (Exception error) when (error is AgentException or ArgumentException or IOException or NotSupportedException)
+        {
+            result = GameConfigResult.Unavailable;
+        }
+        if (result == GameConfigResult.Unavailable)
+        {
+            ui.WriteLine(ui.Indent("Contrôle de la caméra indisponible : configuration de LoL non modifiable."));
+            return null;
+        }
+        if (result != GameConfigResult.Unchanged)
+        {
+            var backup = result == GameConfigResult.PersistedOnly ? "PersistedSettings.json" : "game.cfg";
+            var message = $"Contrôle de la caméra activé dans LoL (sauvegarde : {backup}.lolwatch-sauvegarde).";
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+            try
+            {
+                if (await league.IsSpectatingAsync(timeout.Token))
+                    message += " Effet à la prochaine ouverture du spectateur.";
+            }
+            catch (AgentException) { }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            ui.WriteLine(ui.Indent(message));
+        }
+        try { return AgentHttpClients.CreateGameCamera(); }
+        catch (Exception error) when (error is IOException or CryptographicException)
+        {
+            ui.WriteLine(ui.Indent(CameraResult.Unavailable.Message));
+            return null;
+        }
+    }
+
+    internal static async Task RunWatchAsync(HttpClient server, AgentWorker worker, Guid agentId, string publishToken,
+        bool usingSavedCode, Func<IGameCamera>? cameraFactory, CancellationToken ct)
+    {
+        var console = new WatchConsole(server, cameraFactory);
         while (!ct.IsCancellationRequested)
         {
             try
