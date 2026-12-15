@@ -1,4 +1,5 @@
 ﻿param(
+    [ValidatePattern('\A(?-i:[a-z0-9]{1,8})\z')][string]$Domaine,
     [switch]$AccepterCoupure,
     [switch]$Simulation,
     [switch]$MediaMTXModifieSimulation,
@@ -9,6 +10,7 @@
     [switch]$SansAnnotationSimulation,
     [switch]$SansDiffusionSimulation,
     [switch]$DiffusionPendantBuildSimulation,
+    [switch]$EchecHttpsSimulation,
     [switch]$EchecSessionsSimulation
 )
 $ErrorActionPreference = 'Stop'
@@ -22,7 +24,9 @@ try {
     $tag = Get-WatchImageTag
     if ($Simulation) { Initialize-SimulatedDeployment $tag }
     $etape = 'contrôle des diffusions, publication et application des manifestes'
-    $resources = @(& "$PSScriptRoot\configure-k8s.ps1" -ImageTag $tag -AccepterCoupure:$AccepterCoupure -BeforeApply {
+    $siteOptions = @{}
+    if ($Domaine) { $siteOptions.Domaine = $Domaine }
+    $resources = @(& "$PSScriptRoot\configure-k8s.ps1" @siteOptions -ImageTag $tag -AccepterCoupure:$AccepterCoupure -BeforeApply {
         param($Registry, $Image)
         Publish-WatchImage $Registry $Image -FromCommit
     })
@@ -33,7 +37,10 @@ try {
     $etape = 'contrôle HTTPS'
     $site = Wait-WatchSite (Get-WatchDomains).APP_DOMAIN
     Write-Host "Mise à jour terminée. Site : $site"
-    Write-Host 'Code invité, échéance et jetons des lanceurs inchangés.'
+    if ($Domaine) {
+        Write-Host "Jetons et échéance inchangés. Si l'adresse a changé, renouveler le code avec .\scripts\access-code.ps1 puis rouvrir le lanceur avec -NouveauCode."
+    }
+    else { Write-Host 'Code invité, échéance et jetons des lanceurs inchangés.' }
 }
 catch {
     Write-Host "Échec à l'étape $etape. $($_.Exception.Message)" -ForegroundColor Red

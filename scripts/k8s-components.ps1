@@ -26,12 +26,19 @@ function Get-WatchGuestHash([string]$BaseHash, $Guest) {
     return Get-WatchDigest ($guestKeys | ConvertTo-Json -Compress)
 }
 
+function Expand-WatchCaddyStorage([string]$Source) {
+    $script = [IO.File]::ReadAllText("$PSScriptRoot\..\k8s\caddy-storage.py").Replace([string][char]13, '').TrimEnd()
+    if (-not $script -or -not $Source.Contains('    CADDY_STORAGE_SCRIPT')) { throw 'Script de stockage Caddy absent.' }
+    return $Source.Replace('    CADDY_STORAGE_SCRIPT', ($script -replace '(?m)^(?=.)', '    '))
+}
+
 function New-WatchComponent([ValidateSet('api','mediamtx','caddy')][string]$Name, [string]$Source,
         $Config, $Secrets, $Guest, $Prometheus) {
     # Ne pas inclure le Service, les replicas, la stratégie ou les commentaires du manifeste.
     # Le modèle inclut les images et les commandes des initContainers. Les fichiers montés
     # sont copiés au démarrage dans un emptyDir, donc leur contenu doit également compter.
     $source = $Source.Replace([string][char]13, '')
+    if ($Name -eq 'caddy') { $source = Expand-WatchCaddyStorage $source }
     $documents = $source -split '(?m)^---\s*\n'
     $workload = @($documents -cmatch '(?m)^kind: (Deployment|DaemonSet)$')
     $template = [regex]::Match($workload[0], '(?ms)^  template:\n(.+)').Groups[1].Value
@@ -117,7 +124,19 @@ function Test-WatchLegacyComponent($Component, $Live) {
     return $true
 }
 
-function Assert-WatchSessions($Config, $Secrets, [bool]$Interrupt, [switch]$AccepterCoupure) {
+function Get-WatchPodSessions {
+    # Secours si l'ancien site n'a plus de certificat. Le pod utilise son propre jeton.
+    # Le script fixe passe par stdin. printf est interne à bash, la requête HTTP/1.0
+    # reste sur la boucle locale et la fermeture délimite la réponse sans chunks.
+    $probe = 'exec 3<>/dev/tcp/127.0.0.1/8080; builtin printf ''GET /api/admin/sessions HTTP/1.0\r\nHost: localhost\r\nAuthorization: Bearer %s\r\n\r\n'' "$ADMIN_TOKEN" >&3; cat <&3 #'
+    $raw = $probe | & $kubectl exec -i -n lol deployment/api -c api --request-timeout=20s '--' timeout 15 bash -seu 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'API locale inaccessible.' }
+    $response = ($raw -join [char]10) -split "\n\n", 2
+    if ($response.Count -ne 2 -or $response[0] -cnotmatch '\AHTTP/1\.[01] 200 ') { throw 'Réponse locale incorrecte.' }
+    return $response[1]
+}
+
+function Assert-WatchSessions($Config, $Secrets, [bool]$Interrupt, [switch]$AccepterCoupure, [switch]$DomainChange) {
     Assert-WatchDomains $Config
     # Une IP sslip.io rendue au fournisseur peut déjà pointer sur un autre serveur.
     $nodes = & $kubectl get nodes --request-timeout=20s -o json | Out-String | ConvertFrom-Json
@@ -129,14 +148,22 @@ function Assert-WatchSessions($Config, $Secrets, [bool]$Interrupt, [switch]$Acce
     try {
         $admin = ConvertFrom-WatchBase64 $Secrets.ADMIN_TOKEN
         if ($admin -cnotmatch '\A[A-Za-z0-9_-]{16,256}\z') { throw }
-        if (Get-Variable LoLWatchSimulation -ValueOnly -ErrorAction SilentlyContinue) {
-            $body = Get-SimulatedSessions $uri $admin
+        try {
+            if (Get-Variable LoLWatchSimulation -ValueOnly -ErrorAction SilentlyContinue) {
+                $body = Get-SimulatedSessions $uri $admin
+            }
+            else {
+                $response = Invoke-WebRequest -UseBasicParsing -Method Get -Uri $uri -TimeoutSec 15 -MaximumRedirection 0 -Headers @{ Authorization = "Bearer $admin" }
+                if ($response.StatusCode -ne 200) { throw }
+                $body = $response.Content
+                if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+            }
         }
-        else {
-            $response = Invoke-WebRequest -UseBasicParsing -Method Get -Uri $uri -TimeoutSec 15 -MaximumRedirection 0 -Headers @{ Authorization = "Bearer $admin" }
-            if ($response.StatusCode -ne 200) { throw }
-            $body = $response.Content
-            if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+        catch {
+            # Ne jamais contourner un refus HTTP ou une redirection de l'ancien site.
+            if (-not $DomainChange -or $_.Exception.Response) { throw }
+            Write-Warning "Ancien site inaccessible. Contrôle des sessions depuis le pod API."
+            $body = Get-WatchPodSessions
         }
         if ($body -notmatch '^\s*\[') { throw }
         $sessions = ('{"items":' + $body + '}' | ConvertFrom-Json).items

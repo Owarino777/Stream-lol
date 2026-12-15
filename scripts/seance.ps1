@@ -29,7 +29,7 @@ function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
         $required += 'Dockerfile', '.dockerignore', 'global.json', 'Directory.Build.props', 'NuGet.Config',
             'src\LoLWatch.Core\LoLWatch.Core.csproj', 'src\LoLWatch.Core\packages.lock.json',
             'src\LoLWatch.Web\LoLWatch.Web.csproj', 'src\LoLWatch.Web\packages.lock.json',
-            'scripts\configure-k8s.ps1', 'scripts\k8s-components.ps1', 'k8s\monitoring\dashboard-lol-watch.json',
+            'scripts\configure-k8s.ps1', 'scripts\k8s-components.ps1', 'k8s\caddy-storage.py', 'k8s\monitoring\dashboard-lol-watch.json',
             'k8s\monitoring\kps-values.yaml', 'k8s\monitoring\adapter-values.yaml'
         foreach ($name in 'api','rbac','mediamtx','caddy','hpa-api','hpa-video','podmonitor','debit') {
             $required += "k8s\$name.yaml"

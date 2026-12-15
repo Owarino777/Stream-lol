@@ -6,12 +6,7 @@
 . "$PSScriptRoot\seance-tools.ps1"
 
 function New-WatchAccessCode([string]$Domain, [string]$Guest, [string]$EncodedPublish, [DateTimeOffset]$ExpiresAt) {
-    $ip = $null
-    if ($Domain -cnotmatch '\Aapp-([0-9.]+)\.sslip\.io\z' -or
-        -not [Net.IPAddress]::TryParse($Matches[1], [ref]$ip) -or
-        $ip.AddressFamily -ne 'InterNetwork' -or $ip.ToString() -cne $Matches[1]) {
-        throw 'Domaine Kapsule invalide.'
-    }
+    if (-not (Test-WatchAppDomain $Domain)) { throw 'Domaine Kapsule invalide.' }
     try { $publish = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EncodedPublish)) }
     catch { throw 'Encodage de la clé de publication invalide.' }
     if ($Guest -cnotmatch '\A[A-Za-z0-9_-]{32}\z' -or $publish -cnotmatch '\A[A-Za-z0-9_-]{16,256}\z' -or $Guest -ceq $publish) {

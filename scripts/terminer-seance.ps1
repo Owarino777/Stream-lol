@@ -49,6 +49,13 @@ try {
         Write-Warning 'Suppression Terraform annulée. La supervision a pu être retirée. Ressources potentiellement facturées.'
         return
     }
+    # Après confirmation seulement. Le sidecar ne possède aucun droit de création.
+    if ($reachable) {
+        try {
+            Invoke-WatchKubectl delete secret caddy-storage -n lol --ignore-not-found --timeout=20s --request-timeout=25s -o name
+        }
+        catch { Write-Warning 'Retrait de lol/caddy-storage non confirmé. Vérifier la destruction complète du cluster.' }
+    }
     $etape = 'suppression Terraform'
     Invoke-WatchTerraform apply suppression.tfplan
     $etape = 'contrôle du state'
@@ -75,7 +82,7 @@ try {
 }
 catch {
     Write-Host "Échec à l'étape $etape. $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host 'Vérifier les ressources et relancer terminer-seance.cmd.' -ForegroundColor Red
+    Write-Host 'Vérifier les ressources et relancer .\seance\terminer.cmd.' -ForegroundColor Red
     exit 1
 }
 finally { $LoLWatchSecrets.Clear() }

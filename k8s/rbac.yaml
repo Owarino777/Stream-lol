@@ -8,6 +8,45 @@ metadata:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
+  name: caddy
+  namespace: lol
+automountServiceAccountToken: false
+---
+# Le déploiement crée l'enveloppe. Le gestionnaire de certificats écrit uniquement
+# ses entrées data par PATCH. Ne jamais déclarer data ici, même vide.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: caddy-storage
+  namespace: lol
+type: Opaque
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: caddy-storage
+  namespace: lol
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [caddy-storage]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: caddy-storage
+  namespace: lol
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: caddy-storage
+subjects:
+  - {kind: ServiceAccount, name: caddy, namespace: lol}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
   name: api
   namespace: lol
 ---
@@ -30,6 +69,7 @@ roleRef:
   name: lol-node-reader
 subjects:
   - {kind: ServiceAccount, name: relay, namespace: lol}
+  - {kind: ServiceAccount, name: caddy, namespace: lol}
   - {kind: ServiceAccount, name: api, namespace: lol}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

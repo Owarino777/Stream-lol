@@ -51,10 +51,16 @@ function Get-WatchDomains {
     return $data
 }
 
-function Assert-WatchDomains($data) {
+function Test-WatchAppDomain([string]$Domain, [string]$ExpectedIP) {
     $ip = $null
-    if (-not [Net.IPAddress]::TryParse($data.PUBLIC_IP, [ref]$ip) -or $ip.AddressFamily -ne 'InterNetwork' -or
-        $ip.ToString() -cne $data.PUBLIC_IP -or $data.APP_DOMAIN -cne "app-$ip.sslip.io" -or
+    return $Domain -cmatch '\Aapp[a-z0-9]{0,8}-([0-9.]+)\.sslip\.io\z' -and
+        [Net.IPAddress]::TryParse($Matches[1], [ref]$ip) -and $ip.AddressFamily -eq 'InterNetwork' -and
+        $ip.ToString() -ceq $Matches[1] -and (-not $PSBoundParameters.ContainsKey('ExpectedIP') -or $Matches[1] -ceq $ExpectedIP)
+}
+
+function Assert-WatchDomains($data) {
+    $ip = $data.PUBLIC_IP
+    if (-not (Test-WatchAppDomain $data.APP_DOMAIN $ip) -or
         $data.GRAFANA_DOMAIN -cne "grafana-$ip.sslip.io" -or $data.PROMETHEUS_DOMAIN -cne "prometheus-$ip.sslip.io") {
         throw 'Domaines du site ou de la supervision invalides dans lol-config. Relancer configure-k8s.ps1.'
     }

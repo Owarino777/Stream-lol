@@ -16,6 +16,7 @@ param(
     [Parameter(ParameterSetName='Configure')][ValidateRange(1,50)][int]$MaxSessions = 6,
     [Parameter(Mandatory, ParameterSetName='Update')][string]$ImageTag,
     [Parameter(Mandatory, ParameterSetName='Update')][scriptblock]$BeforeApply,
+    [ValidatePattern('\A(?-i:[a-z0-9]{1,8})\z')][string]$Domaine,
     [switch]$AccepterCoupure
 )
 $ErrorActionPreference = 'Stop'
@@ -60,8 +61,11 @@ foreach ($hpa in $hpas.items) {
 
 if ($update) {
     if (-not ($live.api -and $live.mediamtx -and $live.caddy)) { throw 'Déploiement de séance incomplet dans lol.' }
-    $config = $configMap.data
+    # Garder l'ancienne origine pour les deux contrôles des diffusions avant application.
+    if (-not $configMap.data) { throw 'Configuration de séance absente dans lol-config.' }
+    $config = $configMap.data.PSObject.Copy()
     Assert-WatchDomains $config
+    if ($Domaine) { $config.APP_DOMAIN = "app$Domaine-$($config.PUBLIC_IP).sslip.io" }
     if ($config.TEST_STREAM_ONLY -cnotin 'true','false' -or $config.LOAD_TEST_ROUTE -cnotin 'true','false' -or
         $config.MAX_ACTIVE_SESSIONS -notmatch '\A([1-9]|[1-4][0-9]|50)\z' -or -not $config.RELAY_URL_TEMPLATE) {
         throw 'Configuration de séance incomplète dans lol-config.'
@@ -114,9 +118,10 @@ else {
         $ipv4
     }
     $publicIp = @($workerIps)[0]
-    # Tiret apres chaque prefixe : Scaleway redonne souvent la meme IP et Let's Encrypt limite a 5 certificats
-    # par nom et par semaine. La forme app.IP.sslip.io a atteint cette limite le 15 decembre 2026.
-    $appDomain = "app-$publicIp.sslip.io"
+    $appDomain = "app$Domaine-$publicIp.sslip.io"
+    if (-not $Domaine -and (Test-WatchAppDomain $configMap.data.APP_DOMAIN $publicIp)) {
+        $appDomain = $configMap.data.APP_DOMAIN
+    }
     $mediaDomain = "video-$publicIp.sslip.io"
     $grafanaDomain = "grafana-$publicIp.sslip.io"
     $prometheusDomain = "prometheus-$publicIp.sslip.io"
@@ -211,13 +216,17 @@ else { Write-Host 'Aucun redémarrage nécessaire' }
 if ('caddy' -in $changed -and $live.caddy -and -not $interrupt) {
     Write-Host 'Caddy : les lecteurs déjà connectés continuent en WebRTC direct sur 8189. Seuls les nouveaux chargements de page attendent quelques secondes.'
 }
+$domainChange = $Domaine -and $configMap -and $configMap.data.APP_DOMAIN -cne $config.APP_DOMAIN
+if ($domainChange) {
+    Write-Host "Changement du site vers https://$($config.APP_DOMAIN). Les anciens codes invités contiennent l'ancienne adresse."
+}
 if ($update -or $interrupt) {
-    Assert-WatchSessions $configMap.data $appSecret.data $interrupt -AccepterCoupure:$AccepterCoupure
+    Assert-WatchSessions $configMap.data $appSecret.data $interrupt -AccepterCoupure:$AccepterCoupure -DomainChange:$domainChange
 }
 if ($update) {
     & $BeforeApply $registry $Image | Out-Host
     # Une diffusion peut avoir débuté pendant la construction de l'image.
-    if ($interrupt) { Assert-WatchSessions $configMap.data $appSecret.data $true -AccepterCoupure:$AccepterCoupure }
+    if ($interrupt) { Assert-WatchSessions $configMap.data $appSecret.data $true -AccepterCoupure:$AccepterCoupure -DomainChange:$domainChange }
 }
 
 # Ne jamais renvoyer les métadonnées gérées par le serveur. resourceVersion évite

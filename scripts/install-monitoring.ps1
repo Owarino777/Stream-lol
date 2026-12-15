@@ -27,6 +27,10 @@ function Restart-MonitoringCaddy {
         $caddy = New-WatchComponent caddy $source $domains $null $null $hashData
         Write-Host 'Caddy : les lecteurs connectes continuent sur 8189. Les nouveaux chargements attendent quelques secondes.'
         try {
+            # Ancien deploiement : le compte caddy et son Secret doivent preceder le DaemonSet.
+            [IO.File]::ReadAllText("$scripts\..\k8s\rbac.yaml") |
+                & $kubectl apply --server-side --field-manager=lol-watch -n lol -f - 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw }
             $caddy.Manifest | & $kubectl apply --server-side --field-manager=lol-watch -n lol -f - 2>$null | Out-Null
             if ($LASTEXITCODE -ne 0) { throw }
         }

@@ -1,12 +1,1 @@
-@echo off
-setlocal
-set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
-set "DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1"
-set "DOTNET_CLI_HOME=%~dp0.tools\cli-home"
-set "DOTNET_EXE=%~dp0.tools\dotnet\dotnet.exe"
-if not exist "%DOTNET_EXE%" set "DOTNET_EXE=dotnet"
-pushd "%~dp0"
-"%DOTNET_EXE%" run --project "src\LoLWatch.Agent\LoLWatch.Agent.csproj" --configuration Release --property:UseAppHost=false -- %*
-set "AGENT_EXIT_CODE=%ERRORLEVEL%"
-popd
-exit /b %AGENT_EXIT_CODE%
+@powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\lanceur-deplace.ps1" dev\agent.cmd & "%~dp0dev\agent.cmd" %*

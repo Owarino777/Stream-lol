@@ -1,4 +1,5 @@
 ﻿param(
+    [ValidatePattern('\A(?-i:[a-z0-9]{1,8})\z')][string]$Domaine,
     [switch]$Simulation,
     [ValidateSet('O','N')][string]$ReponseSimulation = 'O',
     [ValidateSet('O','N')][string]$GenerationSimulation = 'O',
@@ -7,7 +8,9 @@
     [ValidateSet('O','N')][string]$MiseAJourSimulation = $ReponseSimulation
 )
 $ErrorActionPreference = 'Stop'
-if (-not $Simulation -and $PSBoundParameters.Count) { throw 'Les options de simulation nécessitent -Simulation.' }
+if (-not $Simulation -and ($PSBoundParameters.Keys -like '*Simulation')) { throw 'Les options de simulation nécessitent -Simulation.' }
+$siteOptions = @{}
+if ($Domaine) { $siteOptions.Domaine = $Domaine }
 . "$PSScriptRoot\seance.ps1"
 $creationLancee = $false
 $etape = 'prérequis'
@@ -18,10 +21,10 @@ try {
             $app = Invoke-WatchKubectl get deployment api -n lol --ignore-not-found --request-timeout=20s -o name
             if ($app) {
                 do {
-                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser mettre-a-jour.cmd (sans coupure) ? (O/N)'
+                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser .\seance\mettre-a-jour.cmd (avec contrôle des diffusions) ? (O/N)'
                 } until ($choice -in 'O','N')
                 if ($choice -eq 'O') {
-                    & "$PSScriptRoot\mettre-a-jour.ps1" -Simulation:$Simulation
+                    & "$PSScriptRoot\mettre-a-jour.ps1" @siteOptions -Simulation:$Simulation
                     if ($LASTEXITCODE -ne 0) { exit 1 }
                     return
                 }
@@ -68,7 +71,7 @@ try {
     $options = @{ DatabaseHost = $databaseHost; DatabasePort = $databasePort; Image = $image; WithAutoscaling = $true }
     $etape = "déploiement avec HPA de l'API"
     Write-Host 'configure-k8s.ps1 -WithAutoscaling'
-    & "$PSScriptRoot\configure-k8s.ps1" @options
+    & "$PSScriptRoot\configure-k8s.ps1" @options @siteOptions
     Wait-WatchDeployment
     $etape = 'installation de la supervision'
     Write-Host 'install-monitoring.ps1'
@@ -77,7 +80,7 @@ try {
     $etape = 'activation du HPA vidéo'
     Write-Host 'configure-k8s.ps1 -WithAutoscaling -WithVideoAutoscaling'
     $apiContext = @{}
-    & "$PSScriptRoot\configure-k8s.ps1" @options -WithVideoAutoscaling -ApiContext $apiContext
+    & "$PSScriptRoot\configure-k8s.ps1" @options @siteOptions -WithVideoAutoscaling -ApiContext $apiContext
     Wait-WatchDeployment
     $etape = 'contrôle HTTPS'
     $domains = Get-WatchDomains
@@ -95,7 +98,7 @@ try {
     Write-Host "Site : $site"
     Show-WatchMonitoring $domains
     Write-Host ("Expiration du code invité à {0:HH:mm} (heure locale)." -f $expires.ToLocalTime())
-    Write-Host 'Fin de séance : terminer-seance.cmd'
+    Write-Host 'Fin de séance : .\seance\terminer.cmd'
     $creationLancee = $false
 }
 catch {
@@ -105,6 +108,6 @@ catch {
 finally {
     $LoLWatchSecrets.Clear()
     if ($creationLancee) {
-        Write-Host 'Des ressources peuvent être facturées. Pour les supprimer, lancer terminer-seance.cmd.' -ForegroundColor Red
+        Write-Host 'Des ressources peuvent être facturées. Pour les supprimer, lancer .\seance\terminer.cmd.' -ForegroundColor Red
     }
 }
