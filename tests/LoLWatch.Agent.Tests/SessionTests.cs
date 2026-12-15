@@ -13,6 +13,33 @@ public sealed class SessionTests : IDisposable
         new(Path.Combine(_directory, "sessions.json"), maxActiveSessions);
 
     [Fact]
+    public void CameraQueueIsBoundedAndIsolatedWithFileStorage()
+    {
+        var path = Path.Combine(_directory, "sessions.json");
+        var clock = new CameraClock();
+        var store = new SessionStore(new FileSessionBackend(path), clock: clock);
+        CameraQueue(store, store, clock);
+        Assert.DoesNotContain("Ahri", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void FileRestartClearsCameraDataWhenFailingAnActiveSession()
+    {
+        var store = Store();
+        var id = Create(store, agentId: _agentId).Id;
+        store.Claim(_agentId);
+        store.Report(id, new MissionResult("start", true, null), _agentId);
+        store.ReportCamera(id, new(true, "Caméra : Ahri", ["Ahri"]), _agentId);
+        Assert.True(store.TryEnqueueCamera(id, new("pause")));
+        var path = Path.Combine(_directory, "sessions.json");
+        Assert.Contains("Ahri", File.ReadAllText(path));
+        var restarted = Store();
+        Assert.Equal(SessionState.Failed, restarted.Get(id)!.State);
+        Assert.Null(restarted.Get(id)!.Camera);
+        Assert.DoesNotContain("Ahri", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void FullSiteAcceptsReplaysAndReopensOnlyAfterStop()
     {
         var store = Store(2);

@@ -43,6 +43,31 @@ public sealed class GameCameraClientTests
     }
 
     [Fact]
+    public async Task OnlyChampionNamesLeaveTheGameAndUnknownSlotsKeepTheirPosition()
+    {
+        using var game = new Game { Render = new { selectionName = "", cameraAttached = false } };
+        using var http = game.CreateHttpClient();
+        var camera = new GameCameraClient(http);
+        Assert.True(await camera.DetectAsync(default));
+        Assert.NotNull(camera.Champions);
+        Assert.Equal(["Jinx", "", "", "", "", "Ahri", "", "", "", ""], camera.Champions);
+
+        game.Players = new[]
+        {
+            new { team = "CHAOS", riotIdGameName = "Privé", championName = "Kai'Sa" },
+            new { team = "ORDER", riotIdGameName = "Privé", championName = "Nom\ninterdit" },
+            new { team = "ORDER", riotIdGameName = "Privé", championName = "Lux" }
+        };
+        await camera.ExecuteAsync(new(CameraAction.FollowPlayer, 6), default);
+        Assert.NotNull(camera.Champions);
+        Assert.Equal(["", "Lux", "", "", "", "Kai'Sa", "", "", "", ""], camera.Champions);
+
+        game.Players = new { invalid = true };
+        Assert.True(await camera.DetectAsync(default));
+        Assert.Null(camera.Champions);
+    }
+
+    [Fact]
     public async Task SelectionUsesTeamOrderAndRemembersOnlyTheNameConfirmedByTheGame()
     {
         var initial = new { selectionName = "", cameraAttached = false };
@@ -201,6 +226,7 @@ public sealed class GameCameraClientTests
     {
         public object Render { get; set; } = new { cameraMode = "top" };
         public object Playback { get; set; } = new { speed = 1 };
+        public object? Players { get; set; }
         public List<string> Reads { get; } = [];
         public List<(string Path, JsonElement Body)> Posts { get; } = [];
         public Func<JsonElement, HttpStatusCode>? Apply { get; set; }
@@ -229,7 +255,7 @@ public sealed class GameCameraClientTests
             {
                 "/replay/render" => Render,
                 "/replay/playback" => Playback,
-                "/liveclientdata/playerlist" => new[]
+                "/liveclientdata/playerlist" => Players ?? new[]
                 {
                     new { team = "ORDER", riotIdGameName = "Autre", summonerName = "Bleu", championName = "Jinx" },
                     new { team = "CHAOS", riotIdGameName = "Pseudo", summonerName = "Ancien", championName = "Ahri" }

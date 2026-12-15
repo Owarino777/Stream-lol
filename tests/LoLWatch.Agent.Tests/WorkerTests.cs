@@ -29,6 +29,7 @@ public sealed class WorkerTests
         Assert.Equal(1, fixture.Obs.StopCount);
         Assert.Equal(2, fixture.Reports.Count);
         Assert.All(fixture.Reports, result => Assert.True(result.Success));
+        Assert.False(Assert.Single(fixture.CameraStatuses).Available);
     }
 
     [Fact]
@@ -155,6 +156,7 @@ public sealed class WorkerTests
         public FakeLeague League { get; } = new();
         public FakeObs Obs { get; } = new();
         public List<MissionResult> Reports { get; } = [];
+        public List<CameraStatus> CameraStatuses { get; } = [];
         public bool FailFirstReport { get; init; }
         public bool Expired { get; set; }
         public bool ExpireOnClaim { get; set; }
@@ -179,6 +181,12 @@ public sealed class WorkerTests
         };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/camera/result", StringComparison.Ordinal))
+            {
+                CameraStatuses.Add(JsonSerializer.Deserialize<CameraStatus>(await request.Content!.ReadAsStringAsync(ct),
+                    JsonSerializerOptions.Web)!);
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
             var claim = request.RequestUri!.AbsolutePath.EndsWith("/claim", StringComparison.Ordinal);
             if (!claim) ReportAttempts++;
             if (Expired || (claim && ExpireOnClaim))

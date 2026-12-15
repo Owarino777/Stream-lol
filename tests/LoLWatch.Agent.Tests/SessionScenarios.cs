@@ -7,6 +7,66 @@ namespace LoLWatch.Agent.Tests;
 // Use the same store for JSON and two independent API pods for PostgreSQL.
 internal static class SessionScenarios
 {
+    internal sealed class CameraClock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(int milliseconds) => _now = _now.AddMilliseconds(milliseconds);
+    }
+
+    internal static void CameraQueue(SessionStore first, SessionStore second, CameraClock clock)
+    {
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var id = Create(first, agentId: owner).Id;
+        var separate = Create(second, agentId: other).Id;
+        first.Claim(owner);
+        first.Report(id, new MissionResult("start", true, null), owner);
+        second.Claim(other);
+        second.Report(separate, new MissionResult("start", true, null), other);
+
+        for (var slot = 1; slot <= 4; slot++)
+            Assert.True(first.TryEnqueueCamera(id, new("follow", slot)));
+        Assert.False(second.TryEnqueueCamera(id, new("pause")));
+        Assert.True(second.TryEnqueueCamera(separate, new("fog")));
+        Assert.Throws<SessionAccessException>(() => second.NextCamera(id, other));
+        Assert.Equal(new CameraRequest("follow", 2), second.NextCamera(id, owner));
+        Assert.Equal(new CameraRequest("follow", 3), first.NextCamera(id, owner));
+        Assert.Equal(new CameraRequest("follow", 4), second.NextCamera(id, owner));
+        Assert.Null(first.NextCamera(id, owner));
+        Assert.False(first.TryEnqueueCamera(id, new("pause")));
+        Assert.Equal(new CameraRequest("fog"), first.NextCamera(separate, other));
+
+        clock.Advance(1000);
+        Assert.True(first.TryEnqueueCamera(id, new("pause")));
+        clock.Advance(1);
+        Assert.True(second.TryEnqueueCamera(id, new("mode")));
+        clock.Advance(9999);
+        Assert.Equal(new CameraRequest("mode"), first.NextCamera(id, owner));
+        Assert.Null(second.NextCamera(id, owner));
+        Assert.True(second.TryEnqueueCamera(id, new("interface")));
+        clock.Advance(10000);
+        Assert.Null(first.NextCamera(id, owner));
+
+        Assert.True(first.TryEnqueueCamera(id, new("back")));
+        CameraRequest? left = null, right = null;
+        Parallel.Invoke(() => left = first.NextCamera(id, owner), () => right = second.NextCamera(id, owner));
+        Assert.Equal(new CameraRequest("back"), Assert.Single(new[] { left, right }.OfType<CameraRequest>()));
+
+        var status = new CameraStatus(true, "Caméra : Ahri", ["Ahri"]);
+        first.ReportCamera(id, status, owner);
+        Assert.Equal("Ahri", Assert.Single(second.Get(id)!.Camera!.Result!.Players!));
+        Assert.True(second.TryEnqueueCamera(id, new("faster")));
+        second.Report(id, new MissionResult("ended", true, null), owner);
+        Assert.Null(first.Get(id)!.Camera);
+        Assert.Throws<AgentException>(() => first.ReportCamera(id, status, owner));
+        first.ReportCamera(separate, status, other);
+        second.RequestStop(separate, other);
+        Assert.Null(first.Get(separate)!.Camera);
+        first.Report(separate, new MissionResult("stop", false, "Échec"), other);
+        Assert.Null(second.Get(separate)!.Camera);
+    }
+
     internal static SessionRecord Create(SessionStore store, Guid? request = null, Guid? agentId = null) =>
         store.Create(request ?? Guid.NewGuid(), RiotId.Parse("Joueur#EUW"), new ActiveGame(42, "EUW1", "secret-key", 10),
             new Uri("https://media.example.com"), agentId);

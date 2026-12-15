@@ -33,11 +33,30 @@ public sealed class PostgresSessionTests : IDisposable
     }
 
     // Each call simulates another API pod sharing the same database.
-    private SessionStore Pod(int maxActiveSessions = SessionStore.DefaultMaxActiveSessions)
+    private SessionStore Pod(int maxActiveSessions = SessionStore.DefaultMaxActiveSessions, TimeProvider? clock = null)
     {
         var backend = new PostgresSessionBackend(ConnectionString!);
         _backends.Add(backend);
-        return new SessionStore(backend, maxActiveSessions);
+        return new SessionStore(backend, maxActiveSessions, clock);
+    }
+
+    [PostgresFact]
+    public void CameraQueueIsSharedAndDeliveredOnlyOnceAcrossPods()
+    {
+        var clock = new CameraClock();
+        CameraQueue(Pod(clock: clock), Pod(clock: clock), clock);
+    }
+
+    [PostgresFact]
+    public void CameraColumnMigrationIsRepeatableAndPreservesLegacySessions()
+    {
+        var id = Create(Pod(), agentId: _agentId).Id;
+        using var connection = new NpgsqlConnection(ConnectionString);
+        connection.Open();
+        using var legacy = new NpgsqlCommand("ALTER TABLE lol_sessions DROP COLUMN camera", connection);
+        legacy.ExecuteNonQuery();
+        Assert.Null(Pod().Get(id)!.Camera);
+        Assert.Equal(id, Pod().Claim(_agentId)!.SessionId);
     }
 
     private static long CountStoredKeys()
