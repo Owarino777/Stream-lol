@@ -3,7 +3,10 @@
 Write-Host '[Simulation] Aucun appel externe, aucun fichier de séance, aucun accès au presse-papiers.'
 $simulationData = @{
     prompts = @{}
+    objects = @{}
+    hpas = @()
     monitoring = $false
+    updating = $false
     domains = @{
         PUBLIC_IP = '192.0.2.10'
         APP_DOMAIN = 'app-192.0.2.10.sslip.io'
@@ -12,7 +15,76 @@ $simulationData = @{
     }
 }
 
+function Initialize-SimulatedDeployment([string]$Tag) {
+    . "$PSScriptRoot\k8s-components.ps1"
+    $simulationData.updating = $true
+    $simulationData.monitoring = $simulationData.hashStored = $true
+    $cluster = $simulationData.objects
+    $config = $simulationData.domains + @{
+        MAX_ACTIVE_SESSIONS = '9'; LOAD_TEST_ROUTE = 'true'; TEST_STREAM_ONLY = 'true'
+        RELAY_URL_TEMPLATE = 'https://video-{ip}.sslip.io'
+    }
+    $simulationData.key = '00000000-0000-0000-0000-000000000017'
+    $simulationData.admin = 'simulated-admin-token'
+    $auth = @{ auths = @{ 'rg.fr-par.scw.cloud' = @{ username = 'nologin'; password = $simulationData.key } } }
+    $app = @{
+        ADMIN_TOKEN = ConvertTo-WatchBase64 $simulationData.admin
+        AGENT_TOKEN = ConvertTo-WatchBase64 'simulated-agent-token'
+        MEDIAMTX_PUBLISH_TOKEN = ConvertTo-WatchBase64 'simulated-publish-token'
+        DATABASE_URL = ConvertTo-WatchBase64 'Host=simulation;Password=simulated-database'
+        RIOT_API_KEY = ''
+    }
+    $guest = @{
+        GUEST_AGENT_TOKEN = ConvertTo-WatchBase64 'simulated-guest-token'
+        GUEST_AGENT_EXPIRES_AT = ConvertTo-WatchBase64 '2026-12-15T17:00:00Z'
+    }
+    $prom = @{ hash = ConvertTo-WatchBase64 'simulated-prometheus-hash' }
+    $cluster['configmap/lol-config'] = @{ data = $config }
+    $cluster['secret/lol-secrets'] = @{ data = $app }
+    $cluster['secret/lol-guest'] = @{ data = $guest }
+    $cluster['secret/prometheus-auth'] = @{ data = $prom }
+    $cluster['secret/scw-registry'] = @{ data = @{ '.dockerconfigjson' = ConvertTo-WatchBase64 ($auth | ConvertTo-Json -Depth 4 -Compress) } }
+    if ($ApiModifieeSimulation) { $Tag = 'ancienne' }
+    $image = "rg.fr-par.scw.cloud/lol-exemple/lol-watch-web:$Tag"
+    foreach ($name in 'api','mediamtx','caddy') {
+        $source = [IO.File]::ReadAllText("$watchRoot\k8s\$name.yaml").Replace('image: IMAGE', "image: $image").Replace([string][char]13, '')
+        if (($name -eq 'mediamtx' -and $MediaMTXModifieSimulation) -or ($name -eq 'caddy' -and $CaddyModifieSimulation)) {
+            $source = $source.Replace('ORIGINE_RELAIS', 'ANCIENNE_ORIGINE')
+        }
+        $component = New-WatchComponent $name $source $config $app $guest $prom
+        $images = [regex]::Matches($source, '(?m)^          image: (\S+)')
+        $annotations = @{}
+        if (-not $SansAnnotationSimulation) { $annotations['lol-watch/config-hash'] = $component.Hash }
+        $cluster[$component.Resource] = @{ spec = @{ replicas = 2; template = @{
+            metadata = @{ annotations = $annotations }
+            spec = @{ containers = @(@{ name = $name; image = $images[$images.Count - 1].Groups[1].Value }) }
+        } } }
+        if ($name -ne 'api') {
+            $cluster["configmap/$name-config"] = @{ metadata = @{ name = "$name-config" }; data = @{ file = ($source -split '---')[0] } }
+        }
+        if (-not $SansHpaSimulation -and $name -ne 'caddy') {
+            $simulationData.hpas += @{
+                metadata = @{ name = $name; labels = @{ 'app.kubernetes.io/managed-by' = 'lol-watch' } }
+                spec = @{ scaleTargetRef = @{ kind = 'Deployment'; name = $name } }
+            }
+        }
+    }
+}
+
+function Get-SimulatedSessions($Uri, $Admin) {
+    if ($Uri -cne "https://$($simulationData.domains.APP_DOMAIN)/api/admin/sessions" -or $Admin -cne $simulationData.admin) {
+        throw 'Lecture des sessions non authentifiée.'
+    }
+    Write-Host "[Simulation] GET $Uri"
+    if ($EchecSessionsSimulation) { throw 'Site indisponible.' }
+    if ($SansDiffusionSimulation -or ($DiffusionPendantBuildSimulation -and -not $simulationData.pushed)) {
+        return '[{"id":"00000000-0000-0000-0000-000000000001","state":"Queued"}]'
+    }
+    return '[{"id":"00000000-0000-0000-0000-000000000002","state":"Starting"},{"id":"00000000-0000-0000-0000-000000000003","state":"Streaming"},{"id":"00000000-0000-0000-0000-000000000004","state":"Stopping"}]'
+}
+
 function Read-Host([string]$Prompt, [switch]$AsSecureString) {
+    if ($simulationData.updating) { throw 'Saisie inattendue en mise à jour.' }
     if ($AsSecureString) {
         if ($simulationData.prompts.ContainsKey($Prompt)) { throw 'Secret demandé deux fois.' }
         $simulationData.prompts[$Prompt] = $true
@@ -22,6 +94,7 @@ function Read-Host([string]$Prompt, [switch]$AsSecureString) {
         return ConvertTo-SecureString $value -AsPlainText -Force
     }
     $answer = if ($Prompt -like 'Générer*') { $GenerationSimulation }
+        elseif ($Prompt -like 'Le cluster tourne*') { $MiseAJourSimulation }
         elseif ($Prompt -like 'Une fois*') { '' } else { $ReponseSimulation }
     Write-Host "[Simulation] $Prompt $answer"
     return $answer
@@ -65,9 +138,13 @@ function Invoke-SimulatedDocker {
         'info' { 'linux' }
         'context' { 'npipe:////./pipe/simulation' }
         'login' {
+            if ($simulationData.updating -and $payload -cne $simulationData.key) { throw 'Clé différente du Secret de pull.' }
             if ($payload -cne $LoLWatchSecrets.SCW_SECRET_KEY -or '--password-stdin' -notin $args) { throw 'Login sans stdin.' }
         }
-        'push' { Write-Host '[Simulation] Clé du registre limitée au processus enfant.' }
+        'push' {
+            $simulationData.pushed = $true
+            Write-Host '[Simulation] Clé du registre limitée au processus enfant.'
+        }
     }
 }
 
@@ -106,7 +183,18 @@ function Invoke-SimulatedKubectl {
     Show-SimulatedCommand kubectl $args
     switch -Wildcard ($args -join ' ') {
         'get nodes *' { '{"items":[{"metadata":{"name":"worker"},"status":{"addresses":[{"type":"ExternalIP","address":"192.0.2.10"}]}}]}' }
-        'get hpa *' { '{"items":[]}' }
+        'get hpa *' { @{ items = $simulationData.hpas } | ConvertTo-Json -Depth 6 -Compress }
+        'get deployment api *' { if ($ClusterPresentSimulation) { 'deployment.apps/api' } }
+        'get */* -n lol *' {
+            if ($simulationData.objects[$args[1]]) { $simulationData.objects[$args[1]] | ConvertTo-Json -Depth 10 -Compress }
+        }
+        'get secret grafana-admin *' {
+            if ($args[-1] -cne 'jsonpath={.metadata.resourceVersion}') { throw 'Lecture excessive de grafana-admin.' }
+            '1234'
+        }
+        'get configmap dashboard-lol-watch *' {
+            @{ data = @{ 'dashboard-lol-watch.json' = [IO.File]::ReadAllText("$watchRoot\k8s\monitoring\dashboard-lol-watch.json") } } | ConvertTo-Json -Depth 4 -Compress
+        }
         'get configmap lol-config *' {
             if ($args[-1] -eq 'json') { @{ data = $simulationData.domains } | ConvertTo-Json -Compress }
             elseif ($args[-1] -ceq 'jsonpath={.data.APP_DOMAIN}') { $simulationData.domains.APP_DOMAIN }
@@ -130,32 +218,71 @@ function Invoke-SimulatedKubectl {
         }
         'apply *' {
             if (-not $payload) { throw 'Manifeste absent.' }
-            $password = $LoLWatchSecrets.GRAFANA_PASSWORD
-            if ($payload.Contains($password)) { throw 'Mot de passe Grafana en clair dans un manifeste.' }
-            if ($payload.Contains('kind: ConfigMap') -and $payload.Contains('name: lol-secrets')) {
-                if (-not $payload.Contains("MAX_ACTIVE_SESSIONS: '6'") -or -not $payload.Contains("LOAD_TEST_ROUTE: 'false'")) {
-                    throw 'Configuration de séance incorrecte.'
+            if ($payload.Contains('kind: HorizontalPodAutoscaler')) {
+                if ('--server-side' -notin $args -or ($simulationData.updating -and $SansHpaSimulation)) {
+                    throw 'Application de HPA inattendue.'
                 }
-                foreach ($key in $simulationData.domains.Keys) {
-                    if (-not $payload.Contains("${key}: '$($simulationData.domains[$key])'")) {
-                        throw "Domaine ou IP incorrect dans lol-config ($key)."
+                $null = $payload -match '(?m)^  name: (api|mediamtx)$'
+                Write-Host "[Simulation] HPA $($Matches[1]) appliqué côté serveur."
+            }
+            if ('--dry-run=server' -in $args) {
+                if ($payload -match '(?m)^kind: ConfigMap') {
+                    if ($payload -notmatch '(?m)^  name: (\w+-config)$') { throw 'ConfigMap inattendue.' }
+                    $item = @{ metadata = @{ name = $Matches[1] }; data = @{ file = $payload } }
+                }
+                else {
+                    $null = $payload -match '(?m)^  name: (\w+)$'
+                    $key = if ($Matches[1] -eq 'caddy') { 'daemonset/caddy' } else { "deployment/$($Matches[1])" }
+                    $item = $simulationData.objects[$key] | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+                    $images = [regex]::Matches($payload, '(?m)^          image: (\S+)')
+                    $item.spec.template.spec.containers[0].image = $images[$images.Count - 1].Groups[1].Value
+                }
+                $item | ConvertTo-Json -Depth 10 -Compress
+                return
+            }
+            if ($payload.StartsWith('{')) {
+                $obj = $payload | ConvertFrom-Json
+                $key = "$($obj.kind)/$($obj.metadata.name)"
+                if ($simulationData.updating) {
+                    if ($obj.metadata.name -notin 'lol-config','lol-secrets','scw-registry') { throw 'Écriture inattendue.' }
+                    $before = $simulationData.objects[$key].data
+                    foreach ($field in $before.Keys) {
+                        if ($obj.data.$field -cne $before[$field]) { throw "Modification de $key." }
                     }
                 }
+                elseif ($obj.metadata.name -eq 'lol-config') {
+                    if ($obj.data.MAX_ACTIVE_SESSIONS -ne '6' -or $obj.data.LOAD_TEST_ROUTE -ne 'false') {
+                        throw 'Configuration de séance incorrecte.'
+                    }
+                    foreach ($field in $simulationData.domains.Keys) {
+                        if ($obj.data.$field -cne $simulationData.domains[$field]) { throw 'Domaine de séance incorrect.' }
+                    }
+                }
+                $simulationData.objects[$key] = $obj
             }
-            $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($password))
+            if ($payload -match 'lol-watch/config-hash: "([a-f0-9]{64})"') {
+                $digest = $Matches[1]
+                if ($payload -notmatch '(?m)^  name: (api|mediamtx|caddy)$') { throw 'Modèle inconnu.' }
+                $key = if ($Matches[1] -eq 'caddy') { 'daemonset/caddy' } else { "deployment/$($Matches[1])" }
+                $simulationData.objects[$key] = @{ spec = @{ template = @{ metadata = @{ annotations = @{ 'lol-watch/config-hash' = $digest } } } } }
+            }
+            $password = $LoLWatchSecrets.GRAFANA_PASSWORD
+            if ($password -and $payload.Contains($password)) { throw 'Mot de passe Grafana en clair dans un manifeste.' }
+            $encoded = if ($password) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($password)) }
             if ($payload.Contains('name: grafana-admin')) {
                 if (-not $payload.Contains('namespace: obs') -or -not $payload.Contains('admin-password: "' + $encoded + '"')) {
                     throw 'Secret grafana-admin incorrect.'
                 }
                 '1234'
             }
-            elseif ($payload.Contains($encoded)) { throw 'Mot de passe Grafana hors du Secret grafana-admin.' }
+            elseif ($encoded -and $payload.Contains($encoded)) { throw 'Mot de passe Grafana hors du Secret grafana-admin.' }
             if ($payload.Contains('kind: Secret') -and $payload.Contains('name: prometheus-auth')) {
                 $hash = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($simulationData.hash))
                 if (-not $payload.Contains('namespace: lol') -or -not $payload.Contains('hash: "' + $hash + '"')) {
                     throw 'Secret prometheus-auth incorrect.'
                 }
                 $simulationData.hashStored = $true
+                $simulationData.objects['secret/prometheus-auth'] = @{ data = @{ hash = $hash } }
             }
             if ($payload.Contains('"name":"lol-guest"')) {
                 $fields = ($payload | ConvertFrom-Json).data
@@ -171,6 +298,10 @@ function Invoke-SimulatedKubectl {
 
 function Invoke-SimulatedHelm {
     Show-SimulatedCommand helm $args
+    if ($args[0] -eq 'get') { '{"version":1}' }
+    if ($args[0] -eq 'template') {
+        if ($SupervisionModifieeSimulation -and $args[1] -eq 'mon') { '{"version":2}' } else { '{"version":1}' }
+    }
     if ($args[0] -eq 'upgrade' -and 'mon' -in $args) {
         if (-not $simulationData.hashStored -or
             "grafana.grafana\.ini.server.domain=$($simulationData.domains.GRAFANA_DOMAIN)" -cnotin $args -or

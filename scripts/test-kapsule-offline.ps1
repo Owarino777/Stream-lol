@@ -30,6 +30,7 @@ function Get-ChartYaml($Release, $Chart, $Version, $Values) {
 }
 
 if ($Check -in 'All', 'Simulation') {
+    & "$PSScriptRoot\test-k8s-update.ps1"
     # Les doubles de seance-simulation.ps1 verifient egalement stdin et les arguments des outils.
     $start = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation 6>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or -not $start.Contains('Grafana : https://grafana-192.0.2.10.sslip.io') -or
