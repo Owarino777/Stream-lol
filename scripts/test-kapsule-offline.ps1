@@ -1,12 +1,15 @@
 # Verification sans kubeconfig, sans state, sans identifiants. Seuls les charts,
 # images et schemas publics peuvent etre telecharges. Un seul conteneur a la fois.
-param([ValidateSet('All', 'Helm', 'Manifests', 'MediaMTX', 'Terraform')][string]$Check = 'All')
+param([ValidateSet('All', 'Simulation', 'Helm', 'Manifests', 'MediaMTX', 'Terraform')][string]$Check = 'All')
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $root = Split-Path -Parent $PSScriptRoot
 $k8s = Join-Path $root 'k8s'
 
 function Test-KubernetesYaml([string[]]$Yaml) {
+    if ($Yaml -match '^kind:\s*(Cilium(Clusterwide)?)?NetworkPolicy\s*$') {
+        throw 'Nouvelle politique reseau. Verifier le passage de Caddy (lol) vers Grafana et Prometheus (obs).'
+    }
     $catalog = 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
     $Yaml | & docker run --rm --cpus 2 -i ghcr.io/yannh/kubeconform -n 1 -strict -ignore-missing-schemas -summary `
         -schema-location default -schema-location $catalog
@@ -16,7 +19,7 @@ function Test-KubernetesYaml([string[]]$Yaml) {
 function Get-ChartYaml($Release, $Chart, $Version, $Values) {
     $yaml = & docker run --rm --cpus 2 --mount "type=bind,source=$k8s\monitoring,target=/monitoring,readonly" `
         alpine/helm:3.22.2 template $Release $Chart --repo https://prometheus-community.github.io/helm-charts `
-        --kube-version 1.37.4 --version $Version -n obs --values "/monitoring/$Values"
+        --kube-version 1.37.4 --version $Version -n obs --values "/monitoring/$Values" @args
     if ($LASTEXITCODE -ne 0 -or -not $yaml) { throw "Echec du rendu de $Chart." }
     $count = @($yaml -match '^kind:').Count
     $pvc = @($yaml -match '^kind:\s*PersistentVolumeClaim\s*$').Count
@@ -26,8 +29,32 @@ function Get-ChartYaml($Release, $Chart, $Version, $Values) {
     $yaml
 }
 
+if ($Check -in 'All', 'Simulation') {
+    # Les doubles de seance-simulation.ps1 verifient egalement stdin et les arguments des outils.
+    $start = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    if ($LASTEXITCODE -ne 0 -or -not $start.Contains('Grafana : https://grafana-192.0.2.10.sslip.io') -or
+        -not $start.Contains('Prometheus : https://prometheus-192.0.2.10.sslip.io') -or
+        -not $start.Contains('.\scripts\grafana.ps1') -or -not $start.Contains('.\scripts\prometheus.ps1')) {
+        throw 'Simulation de demarrage incomplete. Verifier les adresses et les tunnels.'
+    }
+    $end = & "$PSScriptRoot\terminer-seance.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    if ($LASTEXITCODE -ne 0 -or $end -notmatch '(?s)delete secret prometheus-auth -n lol .*?rollout restart daemonset/caddy .*?helm uninstall') {
+        throw 'Simulation de fin incomplete. Verifier le retrait du Secret et le redemarrage de Caddy.'
+    }
+    Write-Host '[OK] Supervision en simulation, domaines, transport des secrets et retrait.'
+}
+
 if ($Check -in 'All', 'Helm') {
-    $mon = Get-ChartYaml mon kube-prometheus-stack 96.2.1 kps-values.yaml
+    $mon = Get-ChartYaml mon kube-prometheus-stack 96.2.1 kps-values.yaml `
+        --set-string 'grafana.grafana\.ini.server.domain=grafana.example.com' `
+        --set-string 'prometheus.prometheusSpec.externalUrl=https://prometheus.example.com'
+    foreach ($line in 'domain = grafana.example.com', 'root_url = https://%(domain)s/', 'cookie_secure = true',
+        'cookie_samesite = strict', 'allow_embedding = false', 'allow_sign_up = false',
+        'reloadStrategy: ProcessSignal', 'enableAdminAPI: false') {
+        if ($line -cnotin $mon.Trim()) { throw "Parametre absent du rendu Helm : $line" }
+    }
+    if (($mon -join [char]10) -cnotmatch '\[auth\.anonymous\]\s+enabled = false' -or
+        $mon -match '^\s*-\s+--web\.enable-(lifecycle|admin-api)') { throw 'Verifier les acces web du rendu Helm.' }
     $adapt = Get-ChartYaml adapt prometheus-adapter 5.4.4 adapter-values.yaml
     Test-KubernetesYaml ($mon + $adapt)
 }
@@ -37,17 +64,50 @@ if ($Check -in 'All', 'Manifests') {
         Get-Content -LiteralPath $file.FullName -Encoding UTF8
     }
     Test-KubernetesYaml $manifests
+}
 
+if ($Check -in 'All', 'Manifests', 'Simulation') {
     # kubeconform checks the ConfigMap schema, not the Caddyfile served by each worker.
     $source = [IO.File]::ReadAllText("$k8s\caddy.yaml")
     $relay = [regex]::Match($source, '(?ms)^  Caddyfile: \|\r?\n(.+?)^  site\.caddy:').Groups[1].Value
     $site = [regex]::Match($source, '(?ms)^  site\.caddy: \|\r?\n(.+?)^---').Groups[1].Value
     $image = [regex]::Match($source, '(?m)^\s+image: (caddy:[\d.]+)\s*$').Groups[1].Value
     if (-not $relay -or -not $site -or -not $image) { throw 'Configuration Caddy absente.' }
-    foreach ($config in @($relay, ($relay + $site))) {
+    if ($relay -match 'GRAFANA_DOMAIN|PROMETHEUS_DOMAIN|\.obs\.svc' -or
+        [regex]::Matches($site, '\.obs\.svc').Count -ne 2) { throw 'Exposition de obs inattendue.' }
+    # Isoler chaque hote avant de verifier l'ordre des directives de sa route.
+    $grafana = [regex]::Match($site, '(?ms)^( +)\{\$GRAFANA_DOMAIN\} \{(.+?)^\1\}\r?$').Groups[2].Value
+    $prom = [regex]::Match($site, '(?ms)^( +)\{\$PROMETHEUS_DOMAIN\} \{(.+?)^\1\}\r?$').Groups[2].Value
+    if (($grafana.Trim() -replace '\s+', ' ') -cne 'import security reverse_proxy mon-grafana.obs.svc.cluster.local:80') {
+        throw 'Proxy Grafana incorrect.'
+    }
+    $prom = $prom.Trim() -replace '\s+', ' '
+    foreach ($rule in 'import security', '@admin path /api/v1/admin /api/v1/admin/*',
+        '@autreMethode not method GET HEAD POST', '@autrePost { method POST not path /api/v1/query* }') {
+        if (-not $prom.Contains("$rule ")) { throw "Regle Prometheus manquante : $rule" }
+    }
+    $protected = @(
+        'route { basic_auth { admin {env.PROMETHEUS_HASH} }'
+        'respond @admin 403 respond @autreMethode 405 respond @autrePost 405'
+        'reverse_proxy prometheus-operated.obs.svc.cluster.local:9090 { header_up -Authorization } }'
+    ) -join ' '
+    if (-not $prom.EndsWith($protected)) { throw 'Proxy Prometheus sans basic_auth ou filtres de lecture incorrects.' }
+    if (-not ($site -replace '\s+', ' ').Contains('(sans-supervision) { {$GRAFANA_DOMAIN}, {$PROMETHEUS_DOMAIN} { import security respond 503 } }') -or
+        -not $site.Contains('import {$MONITORING_ROUTES:sans-supervision}') -or
+        -not $source.Contains('secretKeyRef: {name: prometheus-auth, key: hash, optional: true}') -or
+        -not $source.Contains('export MONITORING_ROUTES=supervision')) { throw 'Choix des routes de supervision incorrect.' }
+    Write-Host '[OK] Blocs Caddy du site, authentification et lecture seule de Prometheus.'
+    if ($Check -eq 'Simulation') { return }
+    foreach ($mode in 'relais', 'site', 'supervision') {
+        $config = $relay
+        $envArgs = @('-e', 'APP_DOMAIN=app.example.com', '-e', 'GRAFANA_DOMAIN=grafana.example.com', '-e', 'PROMETHEUS_DOMAIN=prometheus.example.com')
+        if ($mode -ne 'relais') { $config += $site }
+        if ($mode -eq 'supervision') {
+            $envArgs += @('-e', 'MONITORING_ROUTES=supervision', '-e', ('PROMETHEUS_HASH=$2a$14$' + ('.' * 53)))
+        }
         ($config -replace '(?m)^    ', '').Replace('ORIGINE_RELAIS', 'https://video.example.com') |
-            & docker run --rm --cpus 1 --network none -i -e APP_DOMAIN=app.example.com --entrypoint caddy $image validate --config - --adapter caddyfile
-        if ($LASTEXITCODE -ne 0) { throw 'Echec de la validation de Caddy.' }
+            & docker run --rm --cpus 1 --network none -i @envArgs --entrypoint caddy $image validate --config - --adapter caddyfile
+        if ($LASTEXITCODE -ne 0) { throw "Echec de la validation de Caddy ($mode)." }
     }
 }
 

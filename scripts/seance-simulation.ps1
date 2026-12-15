@@ -1,7 +1,16 @@
 ﻿# Chargé uniquement dans la portée du lanceur -Simulation. Les vrais sous-scripts
 # construisent leurs manifests et transportent leurs entrées standard habituelles.
 Write-Host '[Simulation] Aucun appel externe, aucun fichier de séance, aucun accès au presse-papiers.'
-$simulationData = @{ prompts = @{}; monitoring = $false; domain = 'app-192.0.2.10.sslip.io' }
+$simulationData = @{
+    prompts = @{}
+    monitoring = $false
+    domains = @{
+        PUBLIC_IP = '192.0.2.10'
+        APP_DOMAIN = 'app-192.0.2.10.sslip.io'
+        GRAFANA_DOMAIN = 'grafana-192.0.2.10.sslip.io'
+        PROMETHEUS_DOMAIN = 'prometheus-192.0.2.10.sslip.io'
+    }
+}
 
 function Read-Host([string]$Prompt, [switch]$AsSecureString) {
     if ($AsSecureString) {
@@ -9,6 +18,7 @@ function Read-Host([string]$Prompt, [switch]$AsSecureString) {
         $simulationData.prompts[$Prompt] = $true
         Write-Host "[Simulation] $Prompt [masqué]"
         $value = if ($Prompt -like 'Clé secrète*') { [Guid]::NewGuid().ToString() } else { 'Ab9-' + (New-WatchToken) }
+        if ($Prompt -like 'Mot de passe Grafana*') { $value += ' é$&"' }
         return ConvertTo-SecureString $value -AsPlainText -Force
     }
     $answer = if ($Prompt -like 'Générer*') { $GenerationSimulation }
@@ -43,6 +53,15 @@ function Invoke-SimulatedDocker {
     }
     Show-SimulatedCommand docker $args
     switch ($args[0]) {
+        'run' {
+            if ($payload -cne $LoLWatchSecrets.GRAFANA_PASSWORD -or '-i' -notin $args -or
+                $args[-1] -cne "tr -d '\r' | caddy hash-password --algorithm bcrypt") {
+                throw 'Hachage Caddy sans le mot de passe Grafana sur stdin.'
+            }
+            # Valeur factice de la bonne longueur. Ne jamais afficher le résultat.
+            $simulationData.hash = '$2a$14$' + ('.' * 53)
+            $simulationData.hash
+        }
         'info' { 'linux' }
         'context' { 'npipe:////./pipe/simulation' }
         'login' {
@@ -54,6 +73,9 @@ function Invoke-SimulatedDocker {
 
 function Invoke-SimulatedTerraform {
     Show-SimulatedCommand terraform $args
+    if ('-destroy' -in $args -and -not $ClusterAbsentSimulation -and -not $simulationData.hashRemoved) {
+        throw 'Secret prometheus-auth non retiré avant le plan de suppression.'
+    }
     if ($args[0] -in 'plan','apply') {
         $lines = ($input -join '') -split '\n'
         if ($lines[0] -cne $LoLWatchSecrets.SCW_ACCESS_KEY -or $lines[1] -cne $LoLWatchSecrets.SCW_SECRET_KEY -or
@@ -85,7 +107,16 @@ function Invoke-SimulatedKubectl {
     switch -Wildcard ($args -join ' ') {
         'get nodes *' { '{"items":[{"metadata":{"name":"worker"},"status":{"addresses":[{"type":"ExternalIP","address":"192.0.2.10"}]}}]}' }
         'get hpa *' { '{"items":[]}' }
-        'get configmap lol-config *' { $simulationData.domain }
+        'get configmap lol-config *' {
+            if ($args[-1] -eq 'json') { @{ data = $simulationData.domains } | ConvertTo-Json -Compress }
+            elseif ($args[-1] -ceq 'jsonpath={.data.APP_DOMAIN}') { $simulationData.domains.APP_DOMAIN }
+            else { throw 'Lecture inattendue de lol-config.' }
+        }
+        'delete secret prometheus-auth -n lol --ignore-not-found -o name' {
+            $simulationData.hashRemoved = $true
+            'secret/prometheus-auth'
+        }
+        'get daemonset caddy -n lol *' { 'daemonset.apps/caddy' }
         'get secret lol-secrets *' {
             if ($args[-1] -cne 'jsonpath={.data.MEDIAMTX_PUBLISH_TOKEN}') { throw 'Lecture excessive du Secret.' }
             [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($LoLWatchSecrets.MEDIAMTX_PUBLISH_TOKEN))
@@ -99,12 +130,33 @@ function Invoke-SimulatedKubectl {
         }
         'apply *' {
             if (-not $payload) { throw 'Manifeste absent.' }
+            $password = $LoLWatchSecrets.GRAFANA_PASSWORD
+            if ($payload.Contains($password)) { throw 'Mot de passe Grafana en clair dans un manifeste.' }
             if ($payload.Contains('kind: ConfigMap') -and $payload.Contains('name: lol-secrets')) {
                 if (-not $payload.Contains("MAX_ACTIVE_SESSIONS: '6'") -or -not $payload.Contains("LOAD_TEST_ROUTE: 'false'")) {
                     throw 'Configuration de séance incorrecte.'
                 }
+                foreach ($key in $simulationData.domains.Keys) {
+                    if (-not $payload.Contains("${key}: '$($simulationData.domains[$key])'")) {
+                        throw "Domaine ou IP incorrect dans lol-config ($key)."
+                    }
+                }
             }
-            if ($payload.Contains('name: grafana-admin')) { '1234' }
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($password))
+            if ($payload.Contains('name: grafana-admin')) {
+                if (-not $payload.Contains('namespace: obs') -or -not $payload.Contains('admin-password: "' + $encoded + '"')) {
+                    throw 'Secret grafana-admin incorrect.'
+                }
+                '1234'
+            }
+            elseif ($payload.Contains($encoded)) { throw 'Mot de passe Grafana hors du Secret grafana-admin.' }
+            if ($payload.Contains('kind: Secret') -and $payload.Contains('name: prometheus-auth')) {
+                $hash = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($simulationData.hash))
+                if (-not $payload.Contains('namespace: lol') -or -not $payload.Contains('hash: "' + $hash + '"')) {
+                    throw 'Secret prometheus-auth incorrect.'
+                }
+                $simulationData.hashStored = $true
+            }
             if ($payload.Contains('"name":"lol-guest"')) {
                 $fields = ($payload | ConvertFrom-Json).data
                 $simulationData.guest = @{
@@ -119,6 +171,13 @@ function Invoke-SimulatedKubectl {
 
 function Invoke-SimulatedHelm {
     Show-SimulatedCommand helm $args
+    if ($args[0] -eq 'upgrade' -and 'mon' -in $args) {
+        if (-not $simulationData.hashStored -or
+            "grafana.grafana\.ini.server.domain=$($simulationData.domains.GRAFANA_DOMAIN)" -cnotin $args -or
+            "prometheus.prometheusSpec.externalUrl=https://$($simulationData.domains.PROMETHEUS_DOMAIN)" -cnotin $args) {
+            throw 'Domaine de supervision ou hachage absent.'
+        }
+    }
     if ($args[0] -eq 'upgrade') { $simulationData.monitoring = $true }
 }
 
