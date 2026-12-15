@@ -1,4 +1,4 @@
-# Pages 23, 24 et 37 : un relais au plus par worker. Caddy local transmet la signalisation HTTPS à 8889.
+# Un relais au plus par worker. Caddy local transmet la signalisation HTTPS à 8889.
 # Le média passe directement par 8189 sur l'adresse publique du même worker.
 apiVersion: v1
 kind: ConfigMap

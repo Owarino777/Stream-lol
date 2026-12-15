@@ -5,7 +5,7 @@ output "application_url" {
   value = "https://${local.app_domain}"
 }
 output "web_url" {
-  description = "URL HTTPS de l'application, nom demandé dans le support de cours."
+  description = "URL HTTPS de l'application."
   value       = "https://${local.app_domain}"
 }
 output "mediamtx_base_url" {

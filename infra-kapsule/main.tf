@@ -1,4 +1,4 @@
-# Pages 19 et 39 : réseau privé, cluster Kapsule et pool de 1 à 3 workers DEV1-M.
+# Réseau privé, cluster Kapsule et pool de 1 à 3 workers DEV1-M.
 locals {
   tags = ["lol-watch", "training", "team:${var.equipe}"]
 }
@@ -33,7 +33,7 @@ resource "scaleway_k8s_pool" "workers" {
   autohealing = true
   zone        = var.zone
   region      = var.region
-  # Disque local : le compte du cours n'a pas le droit Block Storage (validé pour la VM le 4 décembre).
+  # Le disque local évite de demander des droits de création de volumes Block Storage.
   root_volume_type    = "l_ssd"
   public_ip_disabled  = false
   wait_for_pool_ready = true
@@ -45,7 +45,7 @@ resource "scaleway_k8s_pool" "workers" {
   }
 }
 
-# Page 22 : PostgreSQL managé, joignable uniquement par le réseau privé du cluster (aucun point d'accès public).
+# PostgreSQL managé, joignable uniquement par le réseau privé du cluster (aucun point d'accès public).
 resource "scaleway_rdb_instance" "db" {
   name           = "lol-db-${var.equipe}"
   node_type      = "DB-DEV-S"
@@ -67,7 +67,7 @@ resource "scaleway_rdb_instance" "db" {
   }
 }
 
-# Page 20 : registre privé pour l'image du web (tag fixe), lu par le cluster via imagePullSecrets.
+# Le cluster lit l’image du site dans le registre privé via imagePullSecrets.
 resource "scaleway_registry_namespace" "images" {
   name       = "lol-${var.equipe}"
   project_id = var.project_id
@@ -76,9 +76,9 @@ resource "scaleway_registry_namespace" "images" {
 }
 
 # Les workers, y compris ceux ajoutés par Kapsule, partagent le groupe de sécurité du pool.
-# Ce groupe refuse par défaut les connexions entrantes sur le cluster du TP.
+# Ce groupe refuse par défaut les connexions entrantes sur le cluster.
 # Les règles ouvrent uniquement HTTP/HTTPS (Caddy, certificats Let's Encrypt), le média WebRTC 8189
-# (UDP et TCP) et le NodePort 30080 de la page 22.
+# (UDP et TCP) et le NodePort 30080 de l’API.
 resource "scaleway_instance_security_group_rules" "workers" {
   # Le pool renvoie un UUID nu ; la ressource attend « zone/uuid ».
   security_group_id = strcontains(scaleway_k8s_pool.workers.security_group_id, "/") ? scaleway_k8s_pool.workers.security_group_id : "${var.zone}/${scaleway_k8s_pool.workers.security_group_id}"

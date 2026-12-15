@@ -35,8 +35,7 @@ resource "scaleway_instance_security_group" "web" {
 }
 
 locals {
-  # Public key installed for the deployer user by cloud-init. No scaleway_iam_ssh_key: the
-  # course API keys are not allowed to create IAM SSH keys (insufficient permissions).
+  # cloud-init installe la clé publique du compte deployer sans exiger de droits de création de clé IAM.
   ssh_public_key = trimspace(file(pathexpand(var.ssh_public_key_path)))
   resource_name  = "lol-watch-${var.team_id}"
   resource_tags  = ["lol-watch", "training", "team:${var.team_id}"]
@@ -72,8 +71,7 @@ resource "scaleway_instance_server" "web" {
   ip_id             = scaleway_instance_ip.public.id
   security_group_id = scaleway_instance_security_group.web.id
   tags              = local.resource_tags
-  # Disque local de la VM (accord de l'enseignant le 4 decembre) : le compte du cours n'a pas
-  # le droit Block Storage exige par le SBS de la page 13 (write volume refuse).
+  # Le disque local évite de demander des droits de création de volumes Block Storage.
   root_volume {
     name                  = "${local.resource_name}-root"
     volume_type           = "l_ssd"

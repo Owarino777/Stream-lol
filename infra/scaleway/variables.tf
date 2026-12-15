@@ -8,11 +8,11 @@ variable "project_id" {
 }
 
 variable "organization_id" {
-  description = "UUID de l'organisation de l'enseignant, à confirmer avant tout plan réel."
+  description = "UUID de l'organisation Scaleway qui héberge le projet."
   type        = string
   validation {
     condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.organization_id))
-    error_message = "Indiquer l'UUID de l'organisation attribuée pour ce TP."
+    error_message = "Indiquer l'UUID de l'organisation Scaleway."
   }
 }
 
@@ -57,12 +57,12 @@ variable "ssh_public_key_path" {
 }
 
 variable "instance_type" {
-  description = "Type imposé par l'enseignant. Toute autre taille est refusée pour ce TP."
+  description = "Type de machine virtuelle pris en charge par ce module."
   type        = string
   default     = "DEV1-M"
   validation {
     condition     = var.instance_type == "DEV1-M"
-    error_message = "Ce TP autorise uniquement DEV1-M. Ne pas augmenter la taille sur le compte partagé."
+    error_message = "Ce module accepte uniquement le type DEV1-M."
   }
 }
 

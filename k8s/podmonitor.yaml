@@ -1,4 +1,4 @@
-# Page 30 : collecte directe des pods, sans publier le port 9998 sur le worker.
+# Collecte directe des pods, sans publier le port 9998 sur le worker.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

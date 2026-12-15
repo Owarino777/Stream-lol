@@ -1,5 +1,5 @@
-// PDF infra 3, page 27 : montée puis descente de la charge sur une route de calcul local (sans Riot).
-// Lancé par scripts\k6.ps1, qui fournit URL (https://app.IP.sslip.io/api/public/load).
+// Montée puis descente de la charge sur une route de calcul local (sans Riot).
+// Lancé par scripts\k6.ps1, qui fournit URL (https://app-IP.sslip.io/api/public/load).
 import http from 'k6/http';
 import { check } from 'k6';
 

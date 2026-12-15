@@ -1,4 +1,4 @@
-# Page 37 : 4 Mbit/s par relais. Aucun retrait automatique pendant une session.
+# Cible de 4 Mbit/s par relais en moyenne. La réduction automatique est désactivée.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

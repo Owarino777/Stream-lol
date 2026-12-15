@@ -1,4 +1,4 @@
-# Pages 21, 22 et 24 : application web (API + backoffice) et son Service NodePort 30080.
+# Application web (API + backoffice) et son Service NodePort 30080.
 # Appliqué par scripts\configure-k8s.ps1, qui remplace IMAGE et crée avant lui :
 #   - la ConfigMap lol-config (domaine du site et modèle des origines HTTPS des relais) ;
 #   - le Secret lol-secrets (clé Riot, jetons, DATABASE_URL) et l'imagePullSecret scw-registry.
@@ -9,7 +9,7 @@ metadata:
   name: api
   labels: {app: api}
 spec:
-  # Pas de replicas : 1 par défaut, puis piloté par le HPA (page 26) sans être réécrit à chaque déploiement.
+  # Pas de replicas : 1 par défaut, puis piloté par le HPA sans être réécrit à chaque déploiement.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -76,7 +76,7 @@ metadata:
   name: api
   labels: {app: api}
 spec:
-  # NodePort 30080 demandé page 22 (contrôle en HTTP) ; l'usage normal passe par Caddy en HTTPS (caddy.yaml).
+  # Le NodePort 30080 permet un contrôle en HTTP. Le trafic normal passe par Caddy en HTTPS.
   type: NodePort
   selector: {app: api}
   ports:

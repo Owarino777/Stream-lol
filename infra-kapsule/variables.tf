@@ -1,5 +1,5 @@
 variable "project_id" {
-  description = "UUID du projet Scaleway de l'école."
+  description = "UUID du projet Scaleway qui héberge le cluster."
   type        = string
   validation {
     condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.project_id))
@@ -8,7 +8,7 @@ variable "project_id" {
 }
 
 variable "equipe" {
-  description = "Identifiant de l'équipe (page 19), utilisé dans tous les noms."
+  description = "Identifiant de l'équipe utilisé pour nommer les ressources."
   type        = string
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$", var.equipe))
@@ -17,7 +17,7 @@ variable "equipe" {
 }
 
 variable "version_k8s" {
-  description = "Version Kubernetes disponible chez Scaleway (console Kapsule ou scw k8s version list), par exemple 1.37.4 (seule 1.37.x acceptée par Scaleway le 14 décembre 2026)."
+  description = "Version Kubernetes disponible chez Scaleway (console Kapsule ou scw k8s version list), par exemple 1.37.4."
   type        = string
   validation {
     condition     = can(regex("^1[.][0-9]{2}([.][0-9]+)?$", var.version_k8s))
@@ -46,7 +46,7 @@ variable "zone" {
 }
 
 variable "db_engine" {
-  description = "Moteur PostgreSQL managé (page 22), à confirmer dans la console Databases si refusé."
+  description = "Moteur PostgreSQL managé, à confirmer dans la console Databases si refusé."
   type        = string
   default     = "PostgreSQL-16"
   validation {

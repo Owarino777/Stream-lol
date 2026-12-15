@@ -1,4 +1,4 @@
-# Page 34 : un relais sans flux ne vaut zéro que si sa collecte réussit.
+# Un relais sans flux ne vaut zéro que si sa collecte réussit.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

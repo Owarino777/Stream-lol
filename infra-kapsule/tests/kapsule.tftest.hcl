@@ -17,7 +17,7 @@ run "cluster_and_autoscaling_pool" {
       && scaleway_k8s_cluster.lol.project_id == var.project_id
       && !scaleway_k8s_cluster.lol.delete_additional_resources
     )
-    error_message = "Le cluster doit suivre la page 19 (kapsule, cilium, projet explicite)."
+    error_message = "Le cluster Kapsule doit utiliser Cilium et le projet indiqué."
   }
   assert {
     condition     = scaleway_vpc_private_network.tp.name == "pn-equipe-test" && scaleway_vpc_private_network.tp.project_id == var.project_id

@@ -37,7 +37,7 @@ run "secure_vm_plan" {
   }
   assert {
     condition     = scaleway_instance_server.web.type == "DEV1-M"
-    error_message = "Le TP doit rester sur le type DEV1-M imposé."
+    error_message = "La machine virtuelle doit rester de type DEV1-M."
   }
   assert {
     condition = (

@@ -71,7 +71,7 @@ variable "app_secrets" {
 }
 
 variable "media_url" {
-  description = "Origine HTTPS publique du relais MediaMTX (hébergement à confirmer avec l'enseignant). Null : pas de lecture vidéo distante."
+  description = "Origine HTTPS publique du relais MediaMTX externe. Sans cette adresse, la lecture vidéo distante est indisponible."
   type        = string
   default     = null
   validation {

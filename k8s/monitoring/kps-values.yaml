@@ -47,7 +47,7 @@ prometheus:
     retention: 6h
     scrapeInterval: 15s
     evaluationInterval: 15s
-    # Le chart sélectionne release=mon. Les objets du TP sont dans lol.
+    # Le chart sélectionne release=mon. Les objets de LoL Watch sont dans lol.
     podMonitorSelectorNilUsesHelmValues: true
     podMonitorNamespaceSelector:
       matchLabels: {kubernetes.io/metadata.name: lol}

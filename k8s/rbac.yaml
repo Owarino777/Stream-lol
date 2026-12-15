@@ -1,4 +1,4 @@
-# Page 24. Les initContainers de MediaMTX et de Caddy lisent leur nœud par son nom.
+# Les initContainers de MediaMTX et de Caddy lisent leur nœud par son nom.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
