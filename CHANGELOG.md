@@ -2,6 +2,12 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Mise à jour pendant une séance Kapsule
+
+- [mettre-a-jour.cmd](docs/DEPLOIEMENT-KUBERNETES.md#mettre-à-jour-pendant-une-séance) publie le site du commit courant en conservant les diffusions, les jetons et le code invité. Le démarrage propose cette commande quand la séance existe déjà.
+- Les empreintes par composant limitent les remplacements de pods. L’API attend la disponibilité du nouveau pod. Une modification de MediaMTX qui interromprait des diffusions est bloquée avant publication, sauf accord explicite avec `-AccepterCoupure`.
+- Le HPA vidéo reste en place à mode constant. La supervision réutilise les accès existants et met à jour uniquement les valeurs Helm et le tableau de bord modifiés.
+
 ## 2026-12-15 — Grafana et Prometheus sur le web
 
 - Le démarrage de séance affiche les [adresses HTTPS de Grafana et Prometheus](docs/DEPLOIEMENT-KUBERNETES.md#supervision-et-débit-des-relais), accessibles aussi sur téléphone. Les tunnels locaux restent disponibles.

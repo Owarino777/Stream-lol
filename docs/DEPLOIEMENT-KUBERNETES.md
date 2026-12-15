@@ -97,7 +97,7 @@ En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (
 
 ### Du worker au téléphone
 
-1. [configure-k8s.ps1](../scripts/configure-k8s.ps1) compte les workers non cordonnés, hors plan de contrôle. Il retient l'IPv4 publique du plus ancien pour `APP_DOMAIN`. Sans `-WithVideoAutoscaling`, il ajuste le nombre de relais au nombre de workers. Avec cette option, seul le HPA vidéo pilote les réplicas. L'anti-affinité interdit deux relais sur le même worker. Le DaemonSet place un Caddy sur chaque worker.
+1. Lors de la configuration manuelle, [configure-k8s.ps1](../scripts/configure-k8s.ps1) compte les workers non cordonnés, hors plan de contrôle. Il retient l'IPv4 publique du plus ancien pour `APP_DOMAIN`. Le pool et le Deployment démarrent chacun à un exemplaire. Avec `-WithVideoAutoscaling`, seul le HPA vidéo pilote les réplicas. L'anti-affinité interdit deux relais sur le même worker. Le DaemonSet place un Caddy sur chaque worker.
 2. Dans les deux pods, la Downward API fournit `spec.nodeName` à un conteneur d'initialisation. Celui-ci lit le nœud avec `kubectl get node`, prend sa première `ExternalIP` IPv4 et écrit la configuration dans un `emptyDir`. Sans cette adresse, l'initialisation échoue. MediaMTX annonce cette IP dans `webrtcAdditionalHosts` et accepte l'origine HTTPS du nœud dans `webrtcAllowOrigins`.
 3. Le modèle commun `RELAY_URL_TEMPLATE=https://video-{ip}.sslip.io` donne à Caddy, MediaMTX et l'API la même origine. Chaque Caddy transmet la signalisation vidéo au Service `mediamtx`, en `internalTrafficPolicy: Local` : il atteint uniquement le relais de son propre worker. Le média WebRTC passe directement par 8189 UDP ou TCP. Seul le Caddy du worker du site demande également le certificat de `APP_DOMAIN` et relaie le web au Service `api`.
 4. Avec `RELAY_DISCOVERY=kubernetes`, [l'annuaire](../src/LoLWatch.Web/Relays/) interroge `https://kubernetes.default.svc` avec le namespace, le jeton et l'autorité du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`, puis retrouve chaque origine via `spec.nodeName` et l'IPv4 externe. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement dispose de 3 s et relit le jeton. L'attente d'un rafraîchissement concurrent est également limitée à 3 s.
@@ -116,8 +116,8 @@ La colonne `relay_base_url` fixe le relais pour toute la session. Si `R` est cet
 
 Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Aucun des deux comptes applicatifs ne peut lister les nœuds ou lire les Secrets via ces rôles. Vérifier en séance que le certificat de l'API couvre [le nom DNS interne utilisé](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/#directly-accessing-the-rest-api).
 
-- Le pool démarre à un worker. En mode manuel, relancer la configuration hors diffusion après un changement de taille. Le retour en mode manuel retire le HPA vidéo géré par le projet. Un HPA tiers en conflit bloque l'opération. Si le worker du site disparaît, recalculer `APP_DOMAIN` et mettre à jour l'adresse utilisée par l'agent.
-- Sur un cluster qui héberge encore l'ancien **Deployment** Caddy, le retirer hors diffusion avant d'appliquer le DaemonSet pour libérer 80 et 443. La reconfiguration redémarre les pods. Le mode `Recreate` interrompt les flux et les certificats Caddy en `emptyDir` doivent être réémis après remplacement du pod.
+- Le retour du HPA vidéo au mode manuel retire le HPA du projet et ajuste les relais au nombre de workers. Un HPA tiers en conflit bloque l'opération. À mode constant, la configuration conserve le nombre de réplicas. En mode manuel, après un changement de taille du pool, ajuster ce nombre hors diffusion. Si le worker du site disparaît, vérifier l'inventaire avant de changer de domaine et de reconfigurer les lanceurs.
+- Sur un cluster qui héberge encore l'ancien **Deployment** Caddy, le retirer hors diffusion avant d'appliquer le DaemonSet pour libérer 80 et 443. Le mode `Recreate` de MediaMTX interrompt les flux lors d'un remplacement des relais. Les certificats Caddy en `emptyDir` doivent être réémis après remplacement du pod Caddy.
 - La sonde TCP 8889 indique que MediaMTX écoute. Sur chaque nouveau worker, vérifier le certificat, le routage local par Cilium et le passage du média en 8189. Si aucun relais n'est prêt, la création renvoie HTTP 409 avec « Aucun relais vidéo prêt » sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Les missions enregistrées et la commande d'arrêt restent accessibles. Une session en cours ne migre pas automatiquement.
 
 ## Procédure
@@ -127,6 +127,8 @@ Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Aucu
 Sur Windows, utiliser une copie Git du projet avec Docker Desktop en mode Linux et les droits du TP sur Kapsule, le VPC, PostgreSQL, le registre et le pare-feu. Remplir `infra-kapsule/terraform.tfvars` à partir de [l’exemple](../infra-kapsule/terraform.tfvars.example), sans clé. Vérifier le projet, l’équipe, la région et le state local avant de commencer. Garder ce dossier sur le même poste jusqu’à la suppression.
 
 **Démarrage.** Double-cliquer sur [demarrer-seance.cmd](../demarrer-seance.cmd) ou exécuter `.\demarrer-seance.cmd` à la racine. Prévoir environ 20 minutes. Le budget indicatif du TP est de 0,05 €/h, jusqu’à 0,10 €/h avec trois workers. **L’expiration du code ne supprime aucune ressource.**
+
+Si le state local contient le cluster et que le Deployment `lol/api` existe, le lanceur propose d’abord « Le cluster tourne déjà. Utiliser mettre-a-jour.cmd (sans coupure) ? (O/N) ». **O** lance la [mise à jour](#mettre-à-jour-pendant-une-séance) et quitte le démarrage. **N** reprend la création complète ci-dessous, avec avertissement de coupure et renouvellement du code invité.
 
 1. Saisir une fois les deux clés Scaleway, le mot de passe PostgreSQL (16 à 128 caractères avec majuscule, minuscule, chiffre et `-` ou `_`), la clé Riot et le mot de passe Grafana (16 caractères minimum). Garder les identifiants Scaleway et le mot de passe PostgreSQL pour la suppression. Répondre **O** pour générer les trois jetons applicatifs ou **N** pour saisir `ADMIN_TOKEN`, `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` différents.
 2. Relire le plan affiché. Sur un état initial vide, attendre six créations pour la bonne équipe et aucune suppression. À « Créer ces ressources ? (O/N) », seul **O** applique `creation.tfplan`. **N** arrête le lancement avant la création.
@@ -148,7 +150,46 @@ Le lanceur retire la supervision **avant** le plan de suppression si le cluster 
 
 Pour simuler une saisie manuelle des trois jetons, ajouter `-GenerationSimulation N` au démarrage. Deux scénarios doivent sortir en erreur avec le code 1. Au démarrage, `-Simulation -EchecApplySimulation` doit rappeler de supprimer les ressources. À la fin, `-Simulation -StateNonVideSimulation` doit afficher une alerte rouge et conserver les fichiers locaux.
 
-Les étapes manuelles des pages 19 à 40 restent disponibles ci-dessous pour le cours. Après un démarrage automatique, passer directement aux contrôles de la séance. Relancer la configuration redémarre les relais.
+Les étapes manuelles des pages 19 à 40 restent disponibles ci-dessous pour le cours. Après un démarrage automatique, passer directement aux contrôles de la séance.
+
+### Mettre à jour pendant une séance
+
+Sur le poste de la séance, vérifier que `.tools\kubeconfig-lol.yaml` désigne le bon cluster et que Docker Desktop fonctionne en mode Linux. Laisser OBS, les lanceurs et les lecteurs ouverts. Depuis la racine du dépôt, lancer [mettre-a-jour.cmd](../mettre-a-jour.cmd).
+
+```powershell
+.\mettre-a-jour.cmd
+```
+
+Le lanceur affiche les composants concernés puis les identifiants et états des diffusions. Il interroge `GET /api/admin/sessions` en HTTPS avec le jeton administrateur de `lol-secrets`. Il vérifie d’abord que l’IP du site appartient encore au cluster. Si la lecture échoue, l’opération s’arrête. Vérifier le kubeconfig, le domaine, le certificat et la disponibilité du site.
+
+| Changement détecté | Effet attendu |
+| --- | --- |
+| Aucun | « Aucun redémarrage nécessaire ». Les pods et le nombre de relais restent en place. |
+| Site ou API | Kubernetes prépare un nouveau pod, attend la sonde `/health` puis retire l’ancien. Prévoir la capacité d’un pod supplémentaire (`maxSurge: 1`, `maxUnavailable: 0`). PostgreSQL conserve les sessions. |
+| Caddy | Les lecteurs déjà connectés continuent en WebRTC direct sur 8189. Les nouveaux chargements de page et la signalisation HTTPS peuvent attendre quelques secondes, davantage si la réémission du certificat tarde. |
+| Supervision | Le tableau de bord est comparé séparément. Helm compare les valeurs de `mon` et `adapt` aux valeurs déployées et met à jour uniquement les releases concernées. Grafana réutilise `obs/grafana-admin`. Le hachage Prometheus est conservé. Si la supervision est absente, elle reste absente. |
+| Configuration ou image de MediaMTX | Les ports hôte imposent le remplacement des relais. Avec au moins une session `Starting`, `Streaming` ou `Stopping`, arrêt avec le code 1 avant construction, publication ou écriture dans le cluster. Une session `Queued` seule ne bloque pas. |
+
+**En cas de blocage MediaMTX**, attendre la fin des diffusions puis relancer la commande. Si la coupure de toutes les diffusions est explicitement acceptée, exécuter `.\mettre-a-jour.cmd -AccepterCoupure`. Cette option ne contourne pas une erreur de lecture. En cas de remplacement prévu, les sessions sont contrôlées une seconde fois après la publication de l’image, avant la première écriture dans le cluster. Éviter de démarrer une observation pendant cette intervention.
+
+Le [script de mise à jour](../scripts/mettre-a-jour.ps1) construit l’image à partir des fichiers du **commit Git courant** avec le tag `sAAAAMMJJ-<sha court>`. Les modifications locales non commitées du site sont exclues de l’image. Les manifestes et les valeurs Helm proviennent du répertoire de travail. Le registre est celui de l’image API en service. La clé de `lol/scw-registry` passe par l’entrée standard de la connexion Docker avec le gestionnaire d’identifiants de séance. Elle doit autoriser la publication.
+
+La mise à jour conserve les données de `lol-config`, `lol-secrets` et `scw-registry`, les deux options de HPA, le mode test, la route de charge et le plafond de sessions. Elle ne lance pas Terraform, ne demande aucune clé et laisse le presse-papiers intact. **Le code invité et les jetons restent valides jusqu’à leur échéance initiale.** Le HPA vidéo est réappliqué côté serveur sans suppression ni `scale`.
+
+Chaque modèle de pod porte une empreinte `lol-watch/config-hash` calculée sur ses propres entrées, dont les images, les fichiers de configuration et les clés utilisées. Les valeurs des Secrets et leurs empreintes individuelles ne sont jamais affichées. Sur un ancien déploiement sans annotation, le script compare d’abord le modèle et les fichiers montés par une simulation côté serveur. Si rien ne change, il reporte l’ajout de l’annotation au prochain remplacement utile.
+
+Attendre « Mise à jour terminée » après le suivi des composants remplacés et le contrôle HTTPS de `/health`. Vérifier sur le téléphone que la même session est toujours lue et sur le lanceur qu’aucun nouveau code n’est demandé. Si l’attente échoue, contrôler les pods et les événements avant de relancer la mise à jour. Un échec après application peut laisser un déploiement en cours.
+
+**Répétition hors ligne** avec les données fictives de trois diffusions actives
+
+```powershell
+.\mettre-a-jour.cmd -Simulation
+.\mettre-a-jour.cmd -Simulation -ApiModifieeSimulation -CaddyModifieSimulation
+.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation  # code 1 attendu
+.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation -AccepterCoupure
+.\demarrer-seance.cmd -Simulation -ClusterPresentSimulation
+.\scripts\test-kapsule-offline.ps1 -Check Simulation
+```
 
 ### Page 28 · Créer l'infrastructure et déployer l'application · 10 à 20 min
 
@@ -179,7 +220,7 @@ docker push $image
 .\scripts\kubectl.ps1 get pods -n lol -o wide
 ```
 
-**À valider.** Le worker possède une IPv4 publique. Un pod API, un relais et Caddy sont prêts dans `lol`. Pour une séance entièrement sans LoL, ajouter `-TestStreamOnly` à chaque appel de configuration jusqu'à la fin des essais. Cette option dispense de clé Riot. Utiliser les mêmes jetons d'application et le même mot de passe PostgreSQL à chaque saisie masquée. Toute reconfiguration redémarre les pods, donc arrêter la diffusion avant chaque appel.
+**À valider.** Le worker possède une IPv4 publique. Un pod API, un relais et Caddy sont prêts dans `lol`. Pour une séance entièrement sans LoL, ajouter `-TestStreamOnly` à chaque appel de configuration jusqu'à la fin des essais. Cette option dispense de clé Riot. Utiliser les mêmes jetons d'application et le même mot de passe PostgreSQL à chaque saisie masquée. Pour une mise à jour à options constantes pendant une diffusion, utiliser `mettre-a-jour.cmd`.
 
 ### Donner l'accès à l'enseignant
 
