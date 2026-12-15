@@ -20,8 +20,8 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
     {
         try
         {
-            var render = await _render.ReadAsync(ct);
-            var playback = await _playback.ReadAsync(ct);
+            var render = await ProbeAsync(_render, ct);
+            var playback = await ProbeAsync(_playback, ct);
             if (!render && !playback) return false;
             // Replay controls may work even when Live Client Data is unavailable.
             try { await ReadPlayersAsync(ct); }
@@ -29,6 +29,12 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
             return true;
         }
         catch (Exception error) when (IsUnavailable(error)) { return false; }
+    }
+
+    private static async Task<bool> ProbeAsync(Endpoint endpoint, CancellationToken ct)
+    {
+        try { return await endpoint.ReadAsync(ct); }
+        catch (Exception error) when (!ct.IsCancellationRequested && IsUnavailable(error)) { return false; }
     }
 
     public async Task<CameraResult> ExecuteAsync(CameraCommand command, CancellationToken ct)

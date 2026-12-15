@@ -5,8 +5,6 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace LoLWatch.Web;
 
-internal sealed record CameraQuota(string Channel);
-
 internal static class CameraEndpoints
 {
     private const int BodyLimit = 1024;
@@ -18,14 +16,14 @@ internal static class CameraEndpoints
     internal static void MapCamera(this WebApplication app, RouteGroupBuilder agentApi)
     {
         app.MapPost("/api/public/sessions/{id:guid}/camera", EnqueueAsync)
-            .RequireRateLimiting("api").WithMetadata(new CameraQuota("public"));
+            .RequireRateLimiting("api").WithMetadata(new ApiQuota("public"));
         var agent = agentApi.MapGroup("/sessions/{id:guid}/camera");
         agent.MapPost("/next", (HttpContext context, Guid id, SessionStore store) =>
         {
             var owner = context.Features.GetRequiredFeature<AgentIdentity>();
             return store.NextCamera(id, owner.Id, owner.ExpiresAt) is { } command ? Results.Ok(command) : Results.NoContent();
-        }).WithMetadata(new CameraQuota("next"));
-        agent.MapPost("/result", ReportAsync).WithMetadata(new CameraQuota("result"));
+        }).WithMetadata(new ApiQuota("next"));
+        agent.MapPost("/result", ReportAsync).WithMetadata(new ApiQuota("result"));
     }
 
     private static async Task<IResult> EnqueueAsync(HttpRequest request, Guid id, SessionStore store, CancellationToken ct)

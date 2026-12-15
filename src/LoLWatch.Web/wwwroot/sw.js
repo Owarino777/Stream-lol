@@ -1,7 +1,7 @@
 "use strict";
-const CACHE = "lol-watch-shell-v3";
+const CACHE = "lol-watch-shell-v4";
 const SHELL = [
-  "/player.html", "/player.js", "/style.css", "/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest",
+  "/player.html", "/player.js", "/camera.js", "/style.css", "/icon.svg", "/icon-192.png", "/icon-512.png", "/manifest.webmanifest",
   "/fonts/cinzel-latin-600-normal.woff2", "/fonts/cinzel-latin-700-normal.woff2",
   "/fonts/inter-latin-400-normal.woff2", "/fonts/inter-latin-600-normal.woff2", "/fonts/inter-latin-700-normal.woff2"
 ];

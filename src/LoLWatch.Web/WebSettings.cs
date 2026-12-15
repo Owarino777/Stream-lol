@@ -16,6 +16,7 @@ public sealed class WebSettings
     public string PublishToken { get; }
     public string RiotKey { get; }
     public Uri Relay { get; }
+    private Uri? PlayerOrigin { get; }
     public RelayUrlTemplate? RelayTemplate { get; }
     public bool TestStreamOnly { get; }
     public bool LoadTestRoute { get; }
@@ -44,10 +45,9 @@ public sealed class WebSettings
             _ => throw new InvalidOperationException("RELAY_DISCOVERY doit valoir static ou kubernetes.")
         };
         var staticUrl = RelayTemplate is null ? configuration["MEDIAMTX_PUBLIC_URL"] : null;
-        Relay = new Uri(staticUrl ?? "http://127.0.0.1:8889");
-        if (Relay.Scheme is not ("http" or "https") || Relay.UserInfo.Length != 0
-            || Relay.Query.Length != 0 || Relay.Fragment.Length != 0 || Relay.AbsolutePath != "/")
-            throw new InvalidOperationException("MEDIAMTX_PUBLIC_URL doit être une origine HTTP(S), sans chemin ni identifiants.");
+        Relay = ReadOrigin("MEDIAMTX_PUBLIC_URL", staticUrl ?? "http://127.0.0.1:8889");
+        var playerUrl = configuration["PLAYER_PUBLIC_URL"];
+        if (!string.IsNullOrWhiteSpace(playerUrl)) PlayerOrigin = ReadOrigin("PLAYER_PUBLIC_URL", playerUrl);
         if (Matches(AdminToken, AgentToken) || Matches(AdminToken, PublishToken) || Matches(AgentToken, PublishToken))
             throw new InvalidOperationException("Les trois clés d'accès doivent être différentes.");
 
@@ -61,6 +61,18 @@ public sealed class WebSettings
             throw new InvalidOperationException("GUEST_AGENT_EXPIRES_AT doit être une date UTC au format ISO 8601.");
         GuestAgentExpiresAt = expiresAt;
     }
+
+    private static Uri ReadOrigin(string name, string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var origin) || origin.Scheme is not ("http" or "https")
+            || origin.UserInfo.Length != 0 || origin.Query.Length != 0 || origin.Fragment.Length != 0 || origin.AbsolutePath != "/")
+            throw new InvalidOperationException($"{name} doit être une origine HTTP(S), sans chemin ni identifiants.");
+        return origin;
+    }
+
+    // Bare MediaMTX does not serve the camera panel. Never infer the public player URL from a Host header.
+    public string QrDestination(SessionRecord session) => PlayerOrigin is null ? session.ReadUrl
+        : new Uri(PlayerOrigin, $"/player.html?session={session.Id:D}&qr=1").AbsoluteUri;
 
     internal bool TryAuthenticateAgent(string? token, out DateTimeOffset? expiresAt)
     {

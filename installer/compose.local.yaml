@@ -2,6 +2,8 @@ services:
   web:
     restart: "no"
     cpus: 2
+    environment:
+      PLAYER_PUBLIC_URL: "http://${WEB_BIND}:5080"
     ports:
       # The agent accepts HTTP control requests only on loopback.
       - "127.0.0.1:5080:8080"

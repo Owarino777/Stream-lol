@@ -13,6 +13,7 @@ services:
       TEST_STREAM_ONLY: ${TEST_STREAM_ONLY:-false}
       MAX_ACTIVE_SESSIONS: ${MAX_ACTIVE_SESSIONS:-6}
       MEDIAMTX_PUBLIC_URL: ${MEDIAMTX_PUBLIC_URL:-http://127.0.0.1:8889}
+      PLAYER_PUBLIC_URL: ${PLAYER_PUBLIC_URL:-}
       SESSIONS_FILE: /app/data/sessions.json
     ports:
       - "${WEB_BIND:-127.0.0.1}:5080:8080"

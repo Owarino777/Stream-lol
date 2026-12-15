@@ -10,62 +10,73 @@ namespace LoLWatch.Agent.Infrastructure;
 
 public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsController obs)
 {
-    private Guid? _currentSession;
-    private Uri? _currentTarget;
-    private bool _streaming;
-    private bool _testStream;
+    private readonly Func<IGameCamera>? _cameraFactory;
+    private volatile AgentObservation? _current;
     private (Guid SessionId, MissionResult Result)? _pendingResult;
 
-    internal Guid? CurrentSession => _currentSession;
+    internal AgentWorker(HttpClient server, ILeagueClient league, IObsController obs, Func<IGameCamera>? cameraFactory)
+        : this(server, league, obs) => _cameraFactory = cameraFactory;
+
+    internal Guid? CurrentSession => _current?.Id;
+    internal AgentObservation? Observation(Guid id) => _current is { } current && current.Id == id ? current : null;
 
     public async Task RunAsync(CancellationToken cancellationToken, bool watch = false)
     {
-        Guid? unavailableReported = null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var heartbeat = new AgentHeartbeat(server, league, obs, () => _current);
+        Task? presence = null;
         ConsoleUi.Current.Success("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
-        while (!cancellationToken.IsCancellationRequested)
+        try
         {
-            try
+            while (!cancellationToken.IsCancellationRequested)
             {
-                if (_pendingResult is { } pending)
-                    await ReportAsync(pending.SessionId, pending.Result, cancellationToken);
-                using var claim = await server.PostAsync("api/agent/claim", null, cancellationToken);
-                await AgentHttpClients.ThrowIfGuestExpiredAsync(claim, cancellationToken);
-                if (claim.StatusCode == HttpStatusCode.Unauthorized)
-                    throw new AgentException("Accès agent refusé. Vérifie AGENT_TOKEN.");
-                claim.EnsureSuccessStatusCode();
-                if (claim.StatusCode != HttpStatusCode.NoContent)
+                try
                 {
-                    var mission = await claim.Content.ReadFromJsonAsync<AgentMission>(cancellationToken)
-                        ?? throw new AgentException("Mission vide.");
-                    await ExecuteMissionAsync(mission, cancellationToken);
+                    if (_pendingResult is { } pending)
+                        await ReportAsync(pending.SessionId, pending.Result, cancellationToken);
+                    var mission = await ClaimAsync(cancellationToken);
+                    presence ??= heartbeat.RunAsync(mission?.IsTest == true, lifetime.Token);
+                    if (mission is not null) await ExecuteMissionAsync(mission, cancellationToken);
+                    if (_current is { Streaming: true, IsTest: false } current)
+                    {
+                        current.StartCamera(server, _cameraFactory, watch, lifetime.Token);
+                        if (await league.GetPhaseAsync(cancellationToken) is "None" or "Lobby")
+                        {
+                            await current.CloseCameraAsync();
+                            await obs.StopAsync(cancellationToken, current.Target);
+                            _current = null;
+                            await ReportAsync(current.Id, new MissionResult("ended", true, "Observation terminée."), cancellationToken);
+                        }
+                    }
                 }
-                if (_streaming && !_testStream && _currentSession is { } current
-                    && await league.GetPhaseAsync(cancellationToken) is "None" or "Lobby")
+                catch (HttpRequestException)
                 {
-                    await obs.StopAsync(cancellationToken, _currentTarget);
-                    _streaming = false;
-                    _currentSession = null;
-                    await ReportAsync(current, new MissionResult("ended", true, "Observation terminée."), cancellationToken);
+                    ConsoleUi.Current.Error("Serveur indisponible. L'agent se reconnectera ; aucune commande de jeu n'est retentée.");
                 }
-            }
-            catch (HttpRequestException)
-            {
-                ConsoleUi.Current.Error("Serveur indisponible. L'agent se reconnectera ; aucune commande de jeu n'est retentée.");
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                ConsoleUi.Current.Error("Délai de connexion au serveur dépassé.");
-            }
-            // Without a watch console there is no game camera. Fit retries inside the normal claim interval.
-            for (var tick = 0; tick < 2; tick++)
-            {
-                var delay = Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-                if (!watch && _streaming && _pendingResult is null && _currentSession is { } id && unavailableReported != id
-                    && await new CameraSessionClient(server, id).PublishAsync(CameraSessionClient.Unavailable, cancellationToken))
-                    unavailableReported = id;
-                await delay;
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    ConsoleUi.Current.Error("Délai de connexion au serveur dépassé.");
+                }
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
             }
         }
+        finally
+        {
+            await lifetime.CancelAsync();
+            if (_current is { } current) await current.CloseCameraAsync();
+            if (presence is not null) await presence;
+        }
+    }
+
+    private async Task<AgentMission?> ClaimAsync(CancellationToken ct)
+    {
+        using var claim = await server.PostAsync("api/agent/claim", null, ct);
+        await AgentHttpClients.ThrowIfGuestExpiredAsync(claim, ct);
+        if (claim.StatusCode == HttpStatusCode.Unauthorized)
+            throw new AgentException("Accès agent refusé. Vérifie AGENT_TOKEN.");
+        claim.EnsureSuccessStatusCode();
+        if (claim.StatusCode == HttpStatusCode.NoContent) return null;
+        return await claim.Content.ReadFromJsonAsync<AgentMission>(ct) ?? throw new AgentException("Mission vide.");
     }
 
     internal async Task ExecuteMissionAsync(AgentMission mission, CancellationToken ct)
@@ -76,18 +87,27 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                 throw new AgentException("Mission invalide.");
             if (mission.Action == "start")
             {
-                if (_currentSession is not null)
+                if (_current is not null)
                     throw new AgentException("Cet agent a déjà une mission. Vérifie le poste avant de continuer.");
                 var game = mission.IsTest ? null : new ActiveGame(mission.GameId, mission.PlatformId, mission.SpectatorKey, 0);
                 if (!Uri.TryCreate(mission.WhipUrl, UriKind.Absolute, out var target))
                     throw new AgentException("Destination vidéo absente.");
                 ObsController.ValidateWhip(target);
                 game?.EnsureEncryptionKey();
-                await obs.CheckReadyAsync(ct);
-                if (game is not null) await league.LaunchAsync(game, RiotId.Parse(mission.Player ?? ""), ct);
-                _currentSession = mission.SessionId;
-                _currentTarget = target;
-                _testStream = mission.IsTest;
+                var current = new AgentObservation(mission.SessionId, target, mission.IsTest);
+                _current = current;
+                try
+                {
+                    // The console must already be able to request a stop during preflight.
+                    await obs.CheckReadyAsync(ct);
+                    if (game is not null) await league.LaunchAsync(game, RiotId.Parse(mission.Player ?? ""), ct);
+                }
+                catch
+                {
+                    // Never retain authority to stop a game we have not launched.
+                    _current = null;
+                    throw;
+                }
                 if (game is not null)
                 {
                     var ready = false;
@@ -104,16 +124,18 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
                         throw new AgentException("Le mode spectateur n'est pas prêt après 90 secondes. Vérifie le client et arrête manuellement si nécessaire.");
                 }
                 await obs.StartAsync(target, mission.IsTest, ct);
-                _streaming = true;
+                current.Streaming = true;
             }
             else
             {
-                if (_currentSession != mission.SessionId)
+                if (Observation(mission.SessionId) is not { } current)
                     throw new AgentException("Cette observation n'appartient pas à la session courante de l'agent. Vérifie le poste.");
-                await obs.StopAsync(ct, _currentTarget);
-                if (!_testStream) await league.StopAsync(ct);
-                _streaming = false;
-                _currentSession = null;
+                current.SetStopping(true);
+                current.Streaming = false;
+                await current.CloseCameraAsync();
+                await obs.StopAsync(ct, current.Target);
+                if (!current.IsTest) await league.StopAsync(ct);
+                _current = null;
             }
             await ReportAsync(mission.SessionId, new MissionResult(mission.Action, true, null), ct);
             ConsoleUi.Current.Success($"Mission {mission.SessionId:N} : {mission.Action} acceptée.");

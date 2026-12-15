@@ -6,7 +6,7 @@ using NpgsqlTypes;
 namespace LoLWatch.Web.Sessions;
 
 /// <summary>
-/// Shared storage for several API pods (PDF infra 3, page 22). Every change runs in one transaction
+/// Shared storage for several API pods (PDF infra 3, page 22). Every session change runs in one transaction
 /// behind a PostgreSQL advisory lock, so two pods never deliver the same mission twice.
 /// A spectator key is stored only until the agent claims the mission, then erased.
 /// Unlike the file backend, a pod restart keeps active sessions: other pods still serve them.
@@ -15,6 +15,8 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
 {
     // Arbitrary application-wide lock identifier ("LoLWatch").
     private const long LockId = 0x4C6F4C5761746368;
+    private static readonly string[] ActiveStates = Enum.GetValues<SessionState>().Where(SessionStore.IsActive)
+        .Select(state => state.ToString()).ToArray();
     private readonly NpgsqlDataSource _dataSource;
 
     public PostgresSessionBackend(string connectionString)
@@ -42,8 +44,57 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             )
             """);
         Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS agent_id uuid");
+        Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS targeted boolean NOT NULL DEFAULT false");
         Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS camera jsonb");
+        Execute(connection, transaction, """
+            CREATE TABLE IF NOT EXISTS lol_agents (
+                id uuid PRIMARY KEY,
+                phase text,
+                obs_ready boolean NOT NULL,
+                camera_available boolean NOT NULL,
+                guest boolean NOT NULL,
+                expires_at timestamptz NOT NULL
+            )
+            """);
         transaction.Commit();
+    }
+
+    // Heartbeats never load session history or take the mission dispatch lock.
+    public void RecordAgent(AgentPresenceRecord agent, DateTimeOffset now)
+    {
+        using var connection = _dataSource.OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, transaction, "DELETE FROM lol_agents WHERE expires_at <= @now", ("now", now));
+        Execute(connection, transaction, """
+            INSERT INTO lol_agents (id, phase, obs_ready, camera_available, guest, expires_at)
+            VALUES (@id, @phase, @obs, @camera, @guest, @expiry)
+            ON CONFLICT (id) DO UPDATE SET phase = EXCLUDED.phase, obs_ready = EXCLUDED.obs_ready,
+                camera_available = EXCLUDED.camera_available, guest = EXCLUDED.guest, expires_at = EXCLUDED.expires_at
+            """, ("id", agent.Id), ("phase", (object?)agent.Status.Phase ?? DBNull.Value),
+            ("obs", agent.Status.ObsReady), ("camera", agent.Status.CameraAvailable),
+            ("guest", agent.Guest), ("expiry", agent.ExpiresAtUtc));
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<(AgentPresenceRecord Agent, Guid? SessionId)> ReadAgents(DateTimeOffset now)
+    {
+        using var command = _dataSource.CreateCommand("""
+            SELECT a.id, a.phase, a.obs_ready, a.camera_available, a.guest, a.expires_at, s.id
+            FROM lol_agents AS a
+            LEFT JOIN lol_sessions AS s ON s.agent_id = a.id AND s.state = ANY(@active)
+            WHERE a.expires_at > @now
+            """);
+        command.Parameters.AddWithValue("now", now);
+        command.Parameters.AddWithValue("active", ActiveStates);
+        using var reader = command.ExecuteReader();
+        var agents = new List<(AgentPresenceRecord, Guid?)>();
+        while (reader.Read())
+        {
+            var agent = new AgentPresenceRecord(reader.GetGuid(0), new(reader.IsDBNull(1) ? null : reader.GetString(1),
+                reader.GetBoolean(2), reader.GetBoolean(3)), reader.GetBoolean(4), reader.GetFieldValue<DateTimeOffset>(5));
+            agents.Add((agent, reader.IsDBNull(6) ? null : reader.GetGuid(6)));
+        }
+        return agents;
     }
 
     public T Read<T>(Func<SessionData, T> query)
@@ -86,7 +137,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
         var data = new SessionData();
         using var command = new NpgsqlCommand("""
             SELECT id, request_id, player, game_id, relay_base_url, state, created_at, updated_at, message,
-                   is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera
+                   is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera, targeted
             FROM lol_sessions
             """, connection, transaction);
         if (sessionId.HasValue)
@@ -105,6 +156,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             {
                 IsTest = reader.GetBoolean(9),
                 AgentId = reader.IsDBNull(14) ? null : reader.GetGuid(14),
+                Targeted = reader.GetBoolean(16),
                 Camera = reader.IsDBNull(15) ? null : JsonSerializer.Deserialize<SessionCamera>(reader.GetString(15))
             });
             if (!reader.IsDBNull(11))
@@ -122,9 +174,9 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             data.Games.TryGetValue(session.Id, out var game);
             using var upsert = new NpgsqlCommand("""
                 INSERT INTO lol_sessions (id, request_id, player, game_id, relay_base_url, state, created_at,
-                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera)
+                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera, targeted)
                 VALUES (@id, @request, @player, @game, @relay, @state, @created, @updated, @message, @test,
-                    @platform, @key, @length, @stop, @agent, @camera)
+                    @platform, @key, @length, @stop, @agent, @camera, @targeted)
                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at,
                     message = EXCLUDED.message, platform_id = EXCLUDED.platform_id,
                     spectator_key = EXCLUDED.spectator_key, game_length = EXCLUDED.game_length,
@@ -145,6 +197,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             upsert.Parameters.AddWithValue("length", game is null ? DBNull.Value : (object)game.LengthSeconds);
             upsert.Parameters.AddWithValue("stop", data.StopDelivered.Contains(session.Id));
             upsert.Parameters.AddWithValue("agent", (object?)session.AgentId ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("targeted", session.Targeted);
             upsert.Parameters.AddWithValue("camera", NpgsqlDbType.Jsonb,
                 session.Camera is null ? DBNull.Value : JsonSerializer.Serialize(session.Camera));
             upsert.ExecuteNonQuery();

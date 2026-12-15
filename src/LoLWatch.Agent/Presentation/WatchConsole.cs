@@ -5,15 +5,17 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using LoLWatch.Agent.Application;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Core.Domain;
 
 namespace LoLWatch.Agent.Presentation;
 
-internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraFactory = null)
+internal sealed class WatchConsole(HttpClient server, Func<ConsoleKeyInfo?>? readKey = null, ConsoleUi? output = null)
 {
     internal sealed record Session(Guid Id, string State);
+    private readonly ConsoleUi _ui = output ?? ConsoleUi.Current;
+    private readonly Func<ConsoleKeyInfo?> _readKey = readKey ?? (() =>
+        Console.KeyAvailable ? Console.ReadKey(intercept: true) : null);
     private (Guid Id, string Player)? _lastObservation;
 
     public async Task RunAsync(AgentWorker worker, CancellationToken ct)
@@ -21,9 +23,10 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
         if (Console.IsInputRedirected)
             throw new AgentException("Ouvre le lanceur dans un terminal interactif pour utiliser le mode observation.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var resume = worker.CurrentSession;
+        using var viewer = AgentHttpClients.CreatePublic();
+        viewer.BaseAddress = server.BaseAddress;
         var missions = worker.RunAsync(lifetime.Token, watch: true);
-        var prompt = PromptAsync(resume, lifetime.Token);
+        var prompt = PromptAsync(worker, viewer, lifetime.Token);
         await Task.WhenAny(missions, prompt);
         await lifetime.CancelAsync();
         try { await Task.WhenAll(missions, prompt); }
@@ -34,50 +37,56 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
     internal static bool IsStop(char key) => key is 's' or 'S';
 
     // A background Console.ReadLine would survive cancellation and could consume or echo the next masked code.
-    private static async Task<string> ReadPlayerLineAsync(CancellationToken ct)
+    private async Task<(string? Input, Guid? Claimed)> ReadPlayerLineAsync(AgentWorker worker,
+        Guid? failed, StringBuilder text, CancellationToken ct)
     {
-        var ui = ConsoleUi.Current;
-        using var input = ui.BeginInput(ui.Indent("\nRiot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : "));
-        var text = new StringBuilder();
+        using var input = _ui.BeginInput(_ui.Indent("\nRiot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : ") + text);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (!Console.KeyAvailable)
+            if (worker.CurrentSession is { } id && id != failed) return (null, id);
+            if (_readKey() is not { } key)
             {
                 await Task.Delay(60, ct);
                 continue;
             }
-            var key = Console.ReadKey(intercept: true);
-            if (key.Key == ConsoleKey.Enter) return text.ToString();
+            if (key.Key == ConsoleKey.Enter) return (text.ToString(), null);
             if (key.Key == ConsoleKey.Backspace && text.Length != 0)
             {
                 text.Length--;
-                ui.Echo('\b');
+                _ui.Echo('\b');
             }
             else if (!char.IsControl(key.KeyChar) && text.Length <= 200)
             {
                 text.Append(key.KeyChar);
-                ui.Echo(key.KeyChar);
+                _ui.Echo(key.KeyChar);
             }
         }
     }
 
-    private async Task PromptAsync(Guid? resume, CancellationToken ct)
+    internal async Task PromptAsync(AgentWorker worker, HttpClient viewer, CancellationToken ct)
     {
-        using var viewer = AgentHttpClients.CreatePublic();
-        viewer.BaseAddress = server.BaseAddress;
+        var text = new StringBuilder();
         string? pendingPlayer = null;
         Guid requestId = default;
-        Guid? failed = resume is { } id ? await FollowAsync(viewer, new Session(id, "Resuming"), ct) : null;
+        Guid? failed = null;
         while (!ct.IsCancellationRequested)
         {
-            var input = await ReadPlayerLineAsync(ct);
+            var (input, claimed) = await ReadPlayerLineAsync(worker, failed, text, ct);
             try
             {
+                if (claimed is { } id)
+                {
+                    // Preserve any partially typed Riot ID while this workstation is busy.
+                    var state = worker.Observation(id)?.Streaming == true ? "Streaming" : "Starting";
+                    failed = await FollowAsync(worker, viewer, new Session(id, state), ct);
+                    continue;
+                }
+                text.Clear();
                 if (failed is { } previous && input is { Length: 1 } && IsStop(input[0]))
                 {
                     await StopAsync(previous, ct);
-                    failed = await FollowAsync(viewer, new Session(previous, "Stopping"), ct);
+                    failed = await FollowAsync(worker, viewer, new Session(previous, "Stopping"), ct);
                     continue;
                 }
                 var player = ParsePlayer(input);
@@ -85,18 +94,21 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
                 // Keep the request ID across an uncertain response, never replay a game command.
                 if (pendingPlayer != player.ToString()) requestId = Guid.NewGuid();
                 pendingPlayer = player.ToString();
-                var ui = ConsoleUi.Current;
-                ui.WriteLine(ui.Indent("Recherche de la partie…"));
+                _ui.WriteLine(_ui.Indent("Recherche de la partie…"));
                 var session = await CreateAsync(requestId, player, ct);
                 _lastObservation = (session.Id, player.ToString());
                 pendingPlayer = null;
                 OpenPage(new Uri(server.BaseAddress!, $"/s/{session.Id:D}"));
-                failed = await FollowAsync(viewer, session, ct);
+                failed = await FollowAsync(worker, viewer, session, ct);
             }
-            catch (AgentException error) { ConsoleUi.Current.Error(error.Message); }
+            catch (AgentException error)
+            {
+                _ui.Error(error.Message);
+                if (claimed.HasValue) failed = claimed;
+            }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                ConsoleUi.Current.Error("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.");
+                _ui.Error("Réponse incertaine. Saisis à nouveau le même Riot ID pour retrouver la demande.");
             }
         }
     }
@@ -128,13 +140,11 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
             ? session : throw new JsonException();
     }
 
-    private async Task<Guid?> FollowAsync(HttpClient viewer, Session session, CancellationToken ct)
+    private async Task<Guid?> FollowAsync(AgentWorker worker, HttpClient viewer, Session session, CancellationToken ct)
     {
         var id = session.Id;
-        var ui = ConsoleUi.Current;
-        using var panel = ui.BeginObservation(_lastObservation is { } last && last.Id == id ? last.Player : "LoL Watch");
-        await using var controls = new CameraControls(cameraFactory?.Invoke(), ui, TimeProvider.System,
-            new CameraSessionClient(server, id));
+        using var panel = _ui.BeginObservation(_lastObservation is { } last && last.Id == id
+            ? last.Player : "Session lancée depuis le site");
         string? displayed = null;
         var stopRequested = false;
         while (true)
@@ -142,45 +152,73 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
             if (displayed != session.State)
             {
                 displayed = session.State;
-                ui.ShowStatus(displayed, stopRequested);
-                await controls.SetStateAsync(displayed, stopRequested, ct);
+                _ui.ShowStatus(displayed, stopRequested);
+                if (displayed is "Stopping" or "Completed" or "Failed") worker.Observation(id)?.SetStopping(true);
+                if (displayed == "Streaming" && !stopRequested && worker.Observation(id)?.CameraAvailable == true)
+                    _ui.SetCameraAvailable(true);
                 if (displayed == "Completed") return null;
                 if (displayed == "Failed") return id;
             }
             try
             {
-                for (var i = 0; i < 20; i++)
+                // Continue reading S even if the public session status is slow.
+                var refresh = RefreshAsync(viewer, id, ct);
+                while (!refresh.IsCompleted)
                 {
-                    // Drain repeats while the current request is still marked busy.
-                    var stop = false;
-                    for (var n = 0; n < 64 && Console.KeyAvailable && !stop; n++)
-                        stop = controls.HandleKey(Console.ReadKey(intercept: true));
-                    if (stop && displayed != "Stopping" && !stopRequested)
+                    if (!stopRequested && displayed != "Stopping" && await ReadControlsAsync(worker, id, ct))
                     {
-                        await StopAsync(id, ct);
                         stopRequested = true;
-                        await controls.StopAsync();
-                        ui.StopRequested();
-                        ui.Success("Demande envoyée. Attends la fin de l’observation.");
-                        break;
+                        _ui.StopRequested();
+                        _ui.Success("Demande envoyée. Attends la fin de l’observation.");
                     }
-                    await controls.PollAsync();
-                    await Task.Delay(100, ct);
+                    await Task.Delay(60, ct);
                 }
-                using var response = await viewer.GetAsync($"api/public/sessions/{id}", ct);
-                if (response.StatusCode == HttpStatusCode.NotFound)
-                    throw new AgentException("Session introuvable. Vérifie OBS et le jeu.");
-                response.EnsureSuccessStatusCode();
-                var current = await response.Content.ReadFromJsonAsync<Session>(ct);
-                if (current?.Id != id) throw new JsonException();
-                session = current;
+                session = await refresh;
             }
             catch (Exception error) when (IsTransient(error, ct))
             {
-                ui.Error("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.");
-                await Task.Delay(1000, ct);
+                _ui.Error("Réponse du site indisponible. Vérification en cours, S pour demander l’arrêt.");
             }
         }
+    }
+
+    private static async Task<Session> RefreshAsync(HttpClient viewer, Guid id, CancellationToken ct)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        using var response = await viewer.GetAsync($"api/public/sessions/{id}", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new AgentException("Session introuvable. Vérifie OBS et le jeu.");
+        response.EnsureSuccessStatusCode();
+        var current = await response.Content.ReadFromJsonAsync<Session>(ct);
+        return current?.Id == id ? current : throw new JsonException();
+    }
+
+    private async Task<bool> ReadControlsAsync(AgentWorker worker, Guid id, CancellationToken ct)
+    {
+        var observation = worker.Observation(id);
+        ConsoleKeyInfo? first = null;
+        for (var n = 0; n < 64 && _readKey() is { } key; n++)
+        {
+            if (!IsStop(key.KeyChar))
+            {
+                first ??= key;
+                continue;
+            }
+            observation?.SetStopping(true);
+            try
+            {
+                await StopAsync(id, ct);
+                return true;
+            }
+            catch (Exception error) when (IsTransient(error, ct) || error is AgentException)
+            {
+                observation?.SetStopping(false);
+                _ui.Error("Arrêt non confirmé. Vérifie le site ou appuie de nouveau sur S.");
+                return false;
+            }
+        }
+        if (first.HasValue) observation?.SubmitKey(first.Value);
+        return false;
     }
 
     internal async Task StopAsync(Guid id, CancellationToken ct)

@@ -37,15 +37,13 @@ internal static class ProfessorSetup
 
     internal static async Task<HttpClient?> PrepareCameraAsync(LockfileReader reader, ILeagueClient league, CancellationToken ct)
     {
-        if (Console.IsInputRedirected) return null;
         var ui = ConsoleUi.Current;
         GameConfigResult result;
         try
         {
-            // --watch can also start without the workstation checks performed by --prof.
-            if (reader.ConfigDirectory is not { } directory) return null;
+            // --server can start without the workstation checks performed by --prof.
             _ = reader.Read();
-            result = GameConfig.Enable(directory);
+            result = reader.ConfigDirectory is { } directory ? GameConfig.Enable(directory) : GameConfigResult.Unavailable;
         }
         catch (Exception error) when (error is AgentException or ArgumentException or IOException or NotSupportedException)
         {
@@ -53,10 +51,9 @@ internal static class ProfessorSetup
         }
         if (result == GameConfigResult.Unavailable)
         {
-            ui.WriteLine(ui.Indent("Contrôle de la caméra indisponible : configuration de LoL non modifiable."));
-            return null;
+            ui.WriteLine(ui.Indent("Configuration de LoL non modifiable. La caméra sera vérifiée pendant l’observation."));
         }
-        if (result != GameConfigResult.Unchanged)
+        else if (result != GameConfigResult.Unchanged)
         {
             var backup = result == GameConfigResult.PersistedOnly ? "PersistedSettings.json" : "game.cfg";
             var message = $"Contrôle de la caméra activé dans LoL (sauvegarde : {backup}.lolwatch-sauvegarde).";
@@ -80,9 +77,9 @@ internal static class ProfessorSetup
     }
 
     internal static async Task RunWatchAsync(HttpClient server, AgentWorker worker, Guid agentId, string publishToken,
-        bool usingSavedCode, Func<IGameCamera>? cameraFactory, CancellationToken ct)
+        bool usingSavedCode, CancellationToken ct)
     {
-        var console = new WatchConsole(server, cameraFactory);
+        var console = new WatchConsole(server);
         while (!ct.IsCancellationRequested)
         {
             try

@@ -2,16 +2,17 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Lancer une observation League of Legends et la regarder sur mobile.">
+  <meta name="description" content="Lancer une observation League of Legends et la regarder sur ordinateur ou mobile.">
   <meta name="theme-color" content="#010a13"><title>LoL Watch — Observations</title>
   <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
   <script src="/session-states.js" defer></script>
+  <script src="/camera.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a class="mobile-link" href="/player.html">Lecteur mobile</a></nav></header>
+  <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a class="mobile-link" href="/player.html">Lecteur</a></nav></header>
   <main class="dashboard">
-    <h1 id="page-title">Regarder une partie sur mobile</h1>
+    <h1 id="page-title">Regarder une partie</h1>
     <p id="intro" class="intro">Recherche un joueur sur EUW. Chaque poste peut diffuser une partie à la fois, en parallèle des autres postes.</p>
     <section id="login">
       <svg class="crest" viewBox="0 0 240 80" aria-hidden="true" focusable="false">
@@ -40,15 +41,22 @@
         <p id="capacity" role="status"></p>
         <meter aria-hidden="true" value="0"></meter>
       </div>
+      <h3>Postes connectés</h3>
+      <ul id="agents"></ul>
+      <p id="agents-status" role="status"></p>
+      <label for="agent">Poste <span class="help">(facultatif)</span></label>
+      <select id="agent" aria-describedby="agents-status" disabled>
+        <option value="">Premier poste libre</option>
+      </select>
       <form id="create-form"><label for="player">Riot ID du joueur</label>
         <p id="player-help" class="help">Pseudo et tag complets, par exemple Pseudo#EUW. Le joueur doit être en partie sur EUW.</p>
-        <div class="form-row"><input id="player" placeholder="Pseudo#TAG" required maxlength="200" aria-describedby="player-help"><button id="create">Observer</button></div>
+        <div class="form-row"><input id="player" placeholder="Pseudo#TAG" required maxlength="200" aria-describedby="player-help"><button id="create" aria-describedby="agents-status" disabled>Observer</button></div>
       </form>
       <div id="test-control" hidden>
         <h3>Tester la diffusion sans Riot</h3>
         <p>Ouvre ta fenêtre de test et sélectionne sa capture dans la scène LoL Watch d’OBS. Le jeu ne sera ni lancé ni arrêté.</p>
         <p><a href="/test-source.html" target="_blank" rel="noopener">Ouvrir la fenêtre de test</a></p>
-        <button id="start-test" type="button">Tester la diffusion</button>
+        <button id="start-test" type="button" aria-describedby="agents-status" disabled>Tester la diffusion</button>
       </div>
       <p id="setup-help" class="help">Avant de commencer, ouvre LoL et OBS sur le poste de diffusion, puis connecte l’agent au serveur.</p>
     </section>

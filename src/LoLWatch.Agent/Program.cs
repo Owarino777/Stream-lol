@@ -1,6 +1,7 @@
 using LoLWatch.Agent.Application;
 using LoLWatch.Agent.Infrastructure;
 using LoLWatch.Agent.Presentation;
+using LoLWatch.Core.Application;
 using LoLWatch.Core.Domain;
 
 var ui = ConsoleUi.Current;
@@ -122,14 +123,13 @@ try
             foreach (var name in new[] { "AGENT_TOKEN", "GUEST_AGENT_TOKEN", "MEDIAMTX_PUBLISH_TOKEN", "ADMIN_TOKEN", "RIOT_API_KEY" })
                 Environment.SetEnvironmentVariable(name, null);
             using var server = AgentWorker.CreateServerClient(code?.Server ?? serverAddress!, token, agentId);
+            ui.WriteLine(ui.Indent(AgentPresence.Label(agentId, code?.ExpiresAt is not null)));
             var obs = await ObsController.PrepareAsync(publishToken, ct, professor || watch);
-            var worker = new AgentWorker(server, league, obs);
+            using var cameraHttp = await ProfessorSetup.PrepareCameraAsync(lockfileReader, league, ct);
+            var worker = new AgentWorker(server, league, obs,
+                cameraHttp is null ? null : () => new GameCameraClient(cameraHttp));
             if (watch || professor)
-            {
-                using var cameraHttp = await ProfessorSetup.PrepareCameraAsync(lockfileReader, league, ct);
-                await ProfessorSetup.RunWatchAsync(server, worker, agentId, publishToken, professor,
-                    cameraHttp is null ? null : () => new GameCameraClient(cameraHttp), ct);
-            }
+                await ProfessorSetup.RunWatchAsync(server, worker, agentId, publishToken, professor, ct);
             else await worker.RunAsync(ct);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }

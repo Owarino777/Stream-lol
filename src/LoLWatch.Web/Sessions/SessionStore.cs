@@ -44,14 +44,31 @@ public sealed partial class SessionStore
 
     // Write takes the PostgreSQL advisory lock even for this check, without saving unchanged data.
     // Release it before calling Riot or discovering relays, then check again when inserting.
-    public SessionRecord? CheckCreation(Guid requestId, Guid? agentId) =>
-        _backend.Write(data => CheckCreation(data, requestId, agentId));
-
-    private SessionRecord? CheckCreation(SessionData data, Guid requestId, Guid? agentId)
+    public SessionRecord? CheckCreation(Guid requestId, Guid? agentId, Guid? targetAgentId = null)
     {
+        var existing = _backend.Write(data => CheckCreation(data, requestId, agentId, targetAgentId));
+        // Check presence only before lookup. If the selected agent disappears during startup,
+        // keep its reservation queued. Replays always find it even after the heartbeat expires.
+        if (existing is null && targetAgentId is { } target
+            && !_backend.ReadAgents(_clock.GetUtcNow()).Any(item => item.Agent.Id == target))
+            throw new AgentException("Ce poste n’est plus connecté. Choisis un autre poste.");
+        return existing;
+    }
+
+    private SessionRecord? CheckCreation(SessionData data, Guid requestId, Guid? agentId, Guid? targetAgentId)
+    {
+        if (targetAgentId == Guid.Empty || agentId.HasValue && targetAgentId.HasValue)
+            throw new AgentException("Choix de poste invalide.");
         var existing = FindRequest(data, requestId, agentId);
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            if (existing.Targeted != targetAgentId.HasValue || targetAgentId.HasValue && existing.AgentId != targetAgentId)
+                throw new AgentException("Cette demande correspond déjà à un autre choix de poste.");
+            return existing;
+        }
         EnsureCapacity(data);
+        if (ActiveSessionFor(data, targetAgentId) is not null)
+            throw new AgentException("Ce poste est déjà réservé. Choisis un autre poste.");
         if (ActiveSessionFor(data, agentId) is not null)
             throw new AgentException("Tu as déjà une observation en cours. Arrête-la (S) avant d'en lancer une autre.");
         return null;
@@ -74,7 +91,7 @@ public sealed partial class SessionStore
         _backend.Read(data => data.Sessions.OrderByDescending(s => s.CreatedAtUtc)
             .Where((session, index) => index < 50 || IsActive(session.State)).ToArray());
 
-    private static SessionRecord? ActiveSessionFor(SessionData data, Guid? agentId) =>
+    internal static SessionRecord? ActiveSessionFor(SessionData data, Guid? agentId) =>
         agentId.HasValue ? data.Sessions.Find(s => s.AgentId == agentId && IsActive(s.State)) : null;
 
     public IReadOnlyDictionary<string, int> ActiveCountsByRelay() =>
@@ -83,17 +100,17 @@ public sealed partial class SessionStore
             .ToDictionary(StringComparer.OrdinalIgnoreCase));
 
     public SessionRecord Create(Guid requestId, RiotId player, ActiveGame game, Uri relay, Guid? agentId = null,
-        DateTimeOffset? expiresAt = null)
+        DateTimeOffset? expiresAt = null, Guid? targetAgentId = null)
     {
         if (!game.CanSpectate) throw new AgentException("Aucune clé spectateur disponible pour cette partie.");
-        return CreateSession(requestId, player.ToString(), game, relay, agentId, expiresAt);
+        return CreateSession(requestId, player.ToString(), game, relay, agentId, expiresAt, targetAgentId);
     }
 
-    public SessionRecord CreateTest(Guid requestId, Uri relay) =>
-        CreateSession(requestId, "Test de diffusion", null, relay, null, null);
+    public SessionRecord CreateTest(Guid requestId, Uri relay, Guid? targetAgentId = null) =>
+        CreateSession(requestId, "Test de diffusion", null, relay, null, null, targetAgentId);
 
     private SessionRecord CreateSession(Guid requestId, string player, ActiveGame? game, Uri relay, Guid? agentId,
-        DateTimeOffset? expiresAt)
+        DateTimeOffset? expiresAt, Guid? targetAgentId)
     {
         if (requestId == Guid.Empty) throw new AgentException("Identifiant de demande requis.");
         return _backend.Write(data =>
@@ -102,7 +119,7 @@ public sealed partial class SessionStore
             var now = _clock.GetUtcNow();
             if (expiresAt <= now) throw new GuestExpiredException();
             // A concurrent creation or claim can have reserved this agent since the first check.
-            var existing = CheckCreation(data, requestId, agentId);
+            var existing = CheckCreation(data, requestId, agentId, targetAgentId);
             if (existing is not null)
             {
                 if (existing.Player != player || existing.IsTest != (game is null))
@@ -111,7 +128,7 @@ public sealed partial class SessionStore
             }
             var session = new SessionRecord(Guid.NewGuid(), requestId, player, game?.GameId ?? 0,
                 relay.AbsoluteUri.TrimEnd('/'), SessionState.Queued, now, now, null)
-            { IsTest = game is null, AgentId = agentId };
+            { IsTest = game is null, AgentId = agentId ?? targetAgentId, Targeted = targetAgentId.HasValue };
             data.Sessions.Add(session);
             if (game is not null) data.Games[session.Id] = game;
             // Bounded history; spectator keys are dropped as soon as the agent receives them.
@@ -157,7 +174,7 @@ public sealed partial class SessionStore
             data.Changed = true;
             return new AgentMission { SessionId = active.Id, Action = "stop" };
         }
-        // A reservation belongs to its creator. Only a free agent can take work from the admin queue.
+        // A reservation belongs to the creating or selected agent. Free agents take unassigned work only.
         var queued = active ?? data.Sessions.Where(s => s.AgentId is null && s.State == SessionState.Queued)
             .MinBy(s => s.CreatedAtUtc);
         if (queued is not { State: SessionState.Queued }) return null;
@@ -225,6 +242,8 @@ public sealed class SessionData
     public Dictionary<Guid, ActiveGame> Games { get; } = [];
     public HashSet<Guid> StopDelivered { get; } = [];
     public bool Changed { get; set; }
+    internal List<AgentPresenceRecord> Agents { get; } = [];
+    internal bool AgentsChanged { get; set; }
 
     public void Update(SessionRecord session)
     {
@@ -245,4 +264,17 @@ public interface ISessionBackend
 
     /// <summary>Same lock as Write, but the operation only reads and updates one existing session.</summary>
     T WriteSession<T>(Guid id, Func<SessionData, T> change) => Write(change);
+
+    // Occupancy follows the reservation, including Queued and Stopping, not the last heartbeat.
+    IReadOnlyList<(AgentPresenceRecord Agent, Guid? SessionId)> ReadAgents(DateTimeOffset now) =>
+        Read(data => data.Agents.Where(agent => agent.ExpiresAtUtc > now)
+            .Select(agent => (agent, SessionStore.ActiveSessionFor(data, agent.Id)?.Id)).ToArray());
+
+    void RecordAgent(AgentPresenceRecord agent, DateTimeOffset now) => Write(data =>
+    {
+        data.Agents.RemoveAll(item => item.Id == agent.Id || item.ExpiresAtUtc <= now);
+        data.Agents.Add(agent);
+        data.AgentsChanged = true;
+        return 0;
+    });
 }

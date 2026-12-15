@@ -17,6 +17,7 @@ internal static class SessionPage
           <link rel="stylesheet" href="/style.css">
           <link rel="stylesheet" href="/session.css">
           <script src="/session-states.js" defer></script>
+          <script src="/camera.js" defer></script>
           <script src="/session.js" defer></script>
         </head>
         <body>
@@ -31,11 +32,14 @@ internal static class SessionPage
                 <img src="{session.QrUrl}" width="280" height="280" alt="QR code vers la vidéo de cette partie">
               </div>
               <div class="session-actions">
-                <a href="{HtmlEncoder.Default.Encode(session.ReadUrl)}" class="button">Ouvrir la vidéo</a>
-                <a href="/player.html?session={session.Id}" class="button secondary">Lecteur mobile</a>
+                <a href="/player.html?session={session.Id}" class="button">Ouvrir le lecteur</a>
+                <a href="{HtmlEncoder.Default.Encode(session.ReadUrl)}" class="button secondary">Vidéo directe</a>
               </div>
             </section>
-            <p class="help">Toute personne disposant du lien peut regarder la partie pendant la diffusion.</p>
+            <p class="help">Toute personne disposant du lien peut suivre la partie et piloter la caméra pendant la diffusion.</p>
+            <section id="camera" class="camera" aria-labelledby="camera-title" hidden>
+              <h2 id="camera-title">Caméra</h2>
+            </section>
           </main>
         </body>
         </html>

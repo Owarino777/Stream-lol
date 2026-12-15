@@ -37,12 +37,12 @@ builder.Services.AddSingleton<IRiotApi>(services => new RiotApiClient(services.G
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    // Camera traffic must not consume the IP allowance needed for claim and stop.
+    // Periodic requests must not consume the IP allowance needed for stop.
     options.AddPolicy("api", context =>
     {
-        var channel = context.GetEndpoint()?.Metadata.GetMetadata<CameraQuota>()?.Channel;
-        // All agents can reach a pod through one proxy IP, each polling once a second.
-        var sessions = channel is "next" or "result"
+        var channel = context.GetEndpoint()?.Metadata.GetMetadata<ApiQuota>()?.Channel;
+        // All agents can reach a pod through one proxy IP.
+        var sessions = channel is "next" or "result" or "claim" or "presence"
             ? context.RequestServices.GetRequiredService<WebSettings>().MaxActiveSessions : 1;
         return RateLimitPartition.GetFixedWindowLimiter((context.Connection.RemoteIpAddress, channel),
             _ => new FixedWindowRateLimiterOptions
@@ -174,13 +174,21 @@ app.MapGet("/api/public/sessions/{id:guid}", (Guid id, SessionStore store) =>
 app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store) =>
 {
     if (store.Get(id) is not { } session) return Results.NotFound();
-    using var data = QRCodeGenerator.GenerateQrCode(session.ReadUrl, QRCodeGenerator.ECCLevel.M);
+    using var data = QRCodeGenerator.GenerateQrCode(settings.QrDestination(session), QRCodeGenerator.ECCLevel.M);
     using var svg = new SvgQRCode(data);
     return Results.Content(svg.GetGraphic(6), "image/svg+xml");
 });
 var adminApi = app.MapGroup("/api/admin").RequireRateLimiting("api");
 var agentApi = app.MapGroup("/api/agent").RequireRateLimiting("api");
 app.MapCamera(agentApi);
+agentApi.MapPost("/presence", (HttpContext context, AgentPresence presence, SessionStore store) =>
+{
+    var agent = context.Features.GetRequiredFeature<AgentIdentity>();
+    store.ReportPresence(agent.Id, presence, agent.ExpiresAt);
+    return Results.NoContent();
+}).WithMetadata(new ApiQuota("presence"));
+adminApi.MapGet("/agents", (SessionStore store) => Results.Ok(store.ListAgents()))
+    .WithMetadata(new ApiQuota("agents"));
 adminApi.MapGet("/sessions", (SessionStore store, bool? withCapacity) =>
 {
     var sessions = store.List();
@@ -188,7 +196,7 @@ adminApi.MapGet("/sessions", (SessionStore store, bool? withCapacity) =>
     // Keep the original array for existing clients. The admin view uses the same snapshot for its count.
     if (withCapacity != true) return Results.Ok(items);
     return Results.Ok(new { sessions = items, activeSessions = SessionStore.CountActive(sessions), store.MaxActiveSessions });
-});
+}).WithMetadata(new ApiQuota("sessions"));
 if (settings.TestStreamOnly)
 {
     // Test mode has no Riot key. Reject before binding IRiotApi.
@@ -200,10 +208,11 @@ if (settings.TestStreamOnly)
     adminApi.MapPost("/test-sessions", async (CreateTestSession request, SessionStore store, CancellationToken ct) =>
     {
         if (request.RequestId == Guid.Empty) return Results.BadRequest(new { title = "Identifiant de demande requis." });
+        if (request.AgentId == Guid.Empty) return Results.BadRequest(new { title = "Choix de poste invalide." });
         // On replay, let the store check the original request even if discovery is unavailable.
-        var relay = store.CheckCreation(request.RequestId, null) is { } existing
+        var relay = store.CheckCreation(request.RequestId, null, request.AgentId) is { } existing
             ? new Uri(existing.RelayBaseUrl) : await directory.ChooseAsync(store, ct);
-        return Results.Ok(AdminSession(store.CreateTest(request.RequestId, relay)));
+        return Results.Ok(AdminSession(store.CreateTest(request.RequestId, relay, request.AgentId)));
     });
 }
 else
@@ -218,7 +227,7 @@ agentApi.MapPost("/claim", (HttpContext context, SessionStore store) =>
 {
     var agent = context.Features.GetRequiredFeature<AgentIdentity>();
     return store.Claim(agent.Id, agent.ExpiresAt) is { } mission ? Results.Ok(mission) : Results.NoContent();
-}).WithMetadata(new AllowGuestStop());
+}).WithMetadata(new AllowGuestStop(), new ApiQuota("claim"));
 agentApi.MapPost("/sessions/{id:guid}/result", (HttpContext context, Guid id, MissionResult result, SessionStore store) =>
 {
     store.Report(id, result, context.Features.GetRequiredFeature<AgentIdentity>().Id);
@@ -252,6 +261,8 @@ static object AdminSession(SessionRecord s) => new
     s.UpdatedAtUtc,
     s.Message,
     s.IsTest,
+    s.AgentId,
+    Camera = s.Camera?.Result,
     s.StreamPath,
     s.ReadUrl,
     s.WhepUrl,
@@ -267,11 +278,14 @@ async Task<IResult> CreateSessionAsync(HttpContext context, CreateSession reques
     catch (AgentException error) { return Results.BadRequest(new { title = error.Message }); }
     var agent = context.Features.Get<AgentIdentity>();
     var agentId = agent?.Id;
-    var session = store.CheckCreation(request.RequestId, agentId);
+    if (request.AgentId == Guid.Empty || agent is not null && request.AgentId.HasValue)
+        return Results.BadRequest(new { title = "Choix de poste invalide." });
+    var session = store.CheckCreation(request.RequestId, agentId, request.AgentId);
     if (session is null)
     {
         var game = await riot.FindGameAsync(player, ct);
-        session = store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct), agentId, agent?.ExpiresAt);
+        session = store.Create(request.RequestId, player, game, await directory.ChooseAsync(store, ct),
+            agentId, agent?.ExpiresAt, request.AgentId);
     }
     else if (session.IsTest || session.Player != player.ToString())
         return Results.Conflict(new { title = "Cette demande correspond déjà à un autre joueur." });
@@ -303,11 +317,12 @@ static HttpClient CreateRiotHttpClient() => new(new HttpClientHandler
 { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1024 * 1024 };
 
 public static class LoadTest { public const int Rounds = 100_000; }
-public sealed record CreateSession(Guid RequestId, string? Player);
-public sealed record CreateTestSession(Guid RequestId);
+public sealed record CreateSession(Guid RequestId, string? Player, Guid? AgentId = null);
+public sealed record CreateTestSession(Guid RequestId, Guid? AgentId = null);
 public sealed record MediaAuth(string? Action, string? Path, string? Token);
 internal sealed record PublicSession(Guid Id, string Player, SessionState State, string ReadUrl, string WhepUrl, string QrUrl,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CameraStatus? Camera);
 internal sealed record AgentIdentity(Guid Id, DateTimeOffset? ExpiresAt);
+internal sealed record ApiQuota(string Channel);
 internal sealed class AllowGuestStop;
 public partial class Program;

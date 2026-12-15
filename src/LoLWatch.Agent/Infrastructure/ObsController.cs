@@ -48,6 +48,12 @@ public sealed class ObsController(string password, string? publishToken = null, 
         return true;
     }, cancellationToken);
 
+    public Task<bool> IsStreamingAsync(CancellationToken cancellationToken) => ExecuteAsync(async (rpc, ct) =>
+    {
+        var status = await rpc.RequestAsync("GetStreamStatus", null, ct);
+        return status.GetProperty("outputActive").GetBoolean() && status.GetProperty("outputBytes").GetInt64() > 0;
+    }, cancellationToken);
+
     public Task StartAsync(Uri whip, CancellationToken cancellationToken) => StartAsync(whip, true, cancellationToken);
 
     public Task StartAsync(Uri whip, bool isTest, CancellationToken cancellationToken)

@@ -7,17 +7,11 @@ const frame = document.getElementById("relay");
 const sound = document.getElementById("sound");
 const disconnect = document.getElementById("disconnect");
 const direct = document.getElementById("direct");
-const camera = document.getElementById("camera");
-const cameraStatus = document.getElementById("camera-status");
-const slots = [];
-for (const button of camera.querySelectorAll("button")) {
-  const command = {action:button.dataset.action};
-  if (command.action === "follow") {
-    command.player = Number(button.dataset.player);
-    slots.push({button, index:command.player - 1, fallback:button.textContent});
-  }
-  button.addEventListener("click", () => sendCommand(button, command));
-}
+const camera = window.createCamera?.(document.getElementById("camera"), {
+  status:document.getElementById("camera-status"),
+  help:document.getElementById("camera-help"),
+  onInactive:stopTracking
+});
 const allowedOrigins = new Set();
 const sessionPath = /^\/session-([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/;
 const fromQr = sessionPath.test(location.pathname);
@@ -39,34 +33,22 @@ async function getJson(path, request = new AbortController()) {
   } finally { clearTimeout(timer); }
 }
 
-function updateCamera(session, item) {
-  const result = item.camera;
-  camera.hidden = item.state !== "Streaming" || result?.available !== true;
-  if (camera.hidden) return;
-  for (const {button, index, fallback} of slots) {
-    const label = result.players?.[index] || fallback;
-    if (button.textContent !== label) button.textContent = label;
-  }
-  if (Date.now() >= session.errorUntil && cameraStatus.textContent !== result.message)
-    cameraStatus.textContent = result.message;
-}
-
 function stopTracking() {
   if (tracked) {
     clearTimeout(tracked.timer);
     tracked.request?.abort();
     tracked = null;
   }
-  camera.hidden = true;
+  camera?.clear();
 }
 
 function trackSession(path, initial) {
   if (tracked?.path === path) return;
   stopTracking();
   if (!path) return;
-  const session = {path, errorUntil:0};
+  const session = {path};
   tracked = session;
-  if (initial) updateCamera(session, initial);
+  if (initial) camera?.update(path, initial);
   // Same cadence as session.js. Keep the first QR request out of the WHEP handshake.
   async function refresh() {
     session.request = new AbortController();
@@ -77,42 +59,14 @@ function trackSession(path, initial) {
         stopTracking();
         return;
       }
-      updateCamera(session, item);
+      camera?.update(path, item);
     } catch {
       if (tracked !== session) return;
-      camera.hidden = true;
+      camera?.clear();
     }
     session.timer = setTimeout(refresh, 3000);
   }
   session.timer = setTimeout(refresh, 3000);
-}
-
-async function sendCommand(button, command) {
-  const session = tracked;
-  if (!session || camera.hidden || button.disabled) return;
-  button.disabled = true;
-  const request = new AbortController();
-  const timer = setTimeout(() => request.abort(), 3000);
-  let error;
-  try {
-    const response = await fetch(session.path + "/camera", {
-      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(command),
-      credentials:"omit", redirect:"error", signal:request.signal
-    });
-    if (tracked !== session) return;
-    if (response.status === 409) stopTracking();
-    else if (response.status === 429) error = "Trop de commandes, patiente un instant.";
-    else if (!response.ok) throw new Error();
-  } catch {
-    error = "Envoi de la commande incertain. Vérifie la vidéo.";
-  } finally {
-    clearTimeout(timer);
-    button.disabled = false;
-  }
-  if (error && tracked === session) {
-    session.errorUntil = Date.now() + 3000;
-    cameraStatus.textContent = error;
-  }
 }
 
 async function initialize() {
@@ -132,7 +86,8 @@ async function initialize() {
       showStatus("Aucun relais vidéo prêt. Recharge la page dans quelques secondes.", "error");
       return;
     }
-    const session = new URLSearchParams(location.search).get("session");
+    const query = new URLSearchParams(location.search);
+    const session = query.get("session");
     if (session) {
       if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(session)) throw new Error();
       const path = "/api/public/sessions/" + session.toLowerCase();
@@ -144,9 +99,10 @@ async function initialize() {
       }
       field.value = item.readUrl;
       trackSession(path, item);
+      if (item.state === "Streaming" && query.get("qr") === "1") return connect();
       if (item.state === "Streaming") showStatus("Le flux est disponible. Appuie sur Se connecter.", "success");
       else showStatus("La session n’est pas encore en diffusion. Vérifie son état avant de te connecter.");
-    } else showStatus("Ouvre le lien Lecteur mobile depuis une session en diffusion, ou saisis son adresse de lecture.");
+    } else showStatus("Choisis « Ouvrir le lecteur » sur une session en diffusion, ou saisis son adresse de lecture.");
   } catch { showStatus("Serveur inaccessible. Reconnecte-toi au réseau puis recharge la page.", "error"); }
 }
 

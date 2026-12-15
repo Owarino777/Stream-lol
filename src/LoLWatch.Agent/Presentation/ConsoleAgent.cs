@@ -119,17 +119,5 @@ public sealed class ConsoleAgent(HttpClient riotHttp, ILeagueClient league)
             : "Aucune clé de chiffrement Riot utilisable. Le lancement est impossible.");
     }
 
-    public static string SafePhase(string phase) => phase switch
-    {
-        "None" => "Accueil",
-        "Lobby" => "Salon",
-        "Matchmaking" => "Recherche de partie",
-        "ReadyCheck" => "Confirmation de partie",
-        "ChampSelect" => "Sélection des champions",
-        "GameStart" => "Démarrage du jeu",
-        "InProgress" => "Partie ou observation en cours",
-        "Reconnect" => "Reconnexion",
-        "WaitingForStats" or "PreEndOfGame" or "EndOfGame" => "Fin de partie",
-        _ => "État non reconnu"
-    };
+    public static string SafePhase(string phase) => AgentPresence.DescribePhase(phase);
 }

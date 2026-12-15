@@ -2,21 +2,22 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#010a13"><meta name="description" content="Lecteur mobile WebRTC LoL Watch.">
-  <title>LoL Watch — Lecteur mobile</title>
+  <meta name="theme-color" content="#010a13"><meta name="description" content="Lecteur WebRTC LoL Watch pour ordinateur et mobile.">
+  <title>LoL Watch — Lecteur</title>
   <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
+  <script src="/camera.js" defer></script>
   <script src="/player.js" defer></script>
 </head>
 <body>
   <header><a class="brand" href="/">LoL Watch</a><nav aria-label="Navigation"><a href="/">Observations</a></nav></header>
   <main class="player">
-    <h1>Ta partie, sur mobile</h1>
+    <h1>Ta partie en direct</h1>
     <p class="intro">La vidéo démarre sans son. Appuie sur « Activer le son » pour écouter la partie.</p>
     <section>
       <form id="connect-form">
         <label for="stream-url">Adresse de lecture MediaMTX</label>
         <div class="form-row"><input id="stream-url" type="url" required placeholder="https://video.example.com/session-…" aria-describedby="address-help"><button>Se connecter</button></div>
-        <p id="address-help" class="help">Utilise le lien « Ouvrir la vidéo » de ta session.</p>
+        <p id="address-help" class="help">Utilise l’adresse du lien « Vidéo directe » de ta session.</p>
       </form>
       <video id="video" class="player-frame" aria-label="Vidéo de la partie observée" controls playsinline muted autoplay hidden></video>
       <iframe id="relay" class="player-frame" title="Vidéo de la partie observée" allow="autoplay; fullscreen; picture-in-picture" referrerpolicy="no-referrer" hidden></iframe>
@@ -27,44 +28,16 @@
         <a id="direct" hidden>Ouvrir le lecteur MediaMTX</a>
       </div>
     </section>
-    <section id="camera" aria-labelledby="camera-title" hidden>
+    <section id="camera" class="camera" aria-labelledby="camera-title" hidden>
       <h2 id="camera-title">Caméra</h2>
       <p class="help">Toute personne qui a ce lien peut piloter la caméra.</p>
-      <p id="camera-status" role="status"></p>
-      <fieldset class="camera-blue">
-        <legend>Bleus</legend>
-        <div class="camera-team">
-          <button type="button" data-action="follow" data-player="1">Bleu 1</button>
-          <button type="button" data-action="follow" data-player="2">Bleu 2</button>
-          <button type="button" data-action="follow" data-player="3">Bleu 3</button>
-          <button type="button" data-action="follow" data-player="4">Bleu 4</button>
-          <button type="button" data-action="follow" data-player="5">Bleu 5</button>
-        </div>
-      </fieldset>
-      <fieldset class="camera-red">
-        <legend>Rouges</legend>
-        <div class="camera-team">
-          <button type="button" data-action="follow" data-player="6">Rouge 1</button>
-          <button type="button" data-action="follow" data-player="7">Rouge 2</button>
-          <button type="button" data-action="follow" data-player="8">Rouge 3</button>
-          <button type="button" data-action="follow" data-player="9">Rouge 4</button>
-          <button type="button" data-action="follow" data-player="10">Rouge 5</button>
-        </div>
-      </fieldset>
-      <div class="camera-actions">
-        <button type="button" data-action="mode">Mode caméra</button>
-        <button type="button" data-action="attach">Détacher/Rattacher</button>
-        <button type="button" data-action="back">−10 s</button>
-        <button type="button" data-action="forward">+10 s</button>
-        <button type="button" data-action="slower">Vitesse −</button>
-        <button type="button" data-action="faster">Vitesse +</button>
-        <button type="button" data-action="pause">Pause</button>
-        <button type="button" data-action="interface">Interface</button>
-        <button type="button" data-action="scoreboard">Scores</button>
-        <button type="button" data-action="minimap">Mini-carte</button>
-        <button type="button" data-action="healthbars">Vie</button>
-        <button type="button" data-action="fog">Brouillard</button>
-      </div>
+      <details id="camera-help">
+        <summary>[H] aide</summary>
+        <p>1 à 5 pour les bleus, 6 à 0 pour les rouges. C change le mode, L détache ou rattache la caméra.</p>
+        <p>Espace met en pause ou reprend la lecture. ← et → déplacent de 10 s. − et + règlent la vitesse.</p>
+        <p>I affiche ou masque l’interface, T les scores, M la mini-carte, B les barres de vie et F le brouillard.</p>
+      </details>
+      <p id="camera-status" role="status" class="camera-status"></p>
     </section>
     <p id="installation" class="help">Pour installer ce lecteur, utilise « Installer l’application » dans ton navigateur Android ou « Sur l’écran d’accueil » dans le menu Partager de Safari. L’installation nécessite HTTPS, ou localhost sur le PC.</p>
   </main>

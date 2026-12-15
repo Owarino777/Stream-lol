@@ -10,6 +10,9 @@ public sealed record SessionRecord(
 {
     public bool IsTest { get; init; }
     public Guid? AgentId { get; init; }
+    // AgentId also becomes populated on a free claim. Retain the original choice for request replays.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Targeted { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SessionCamera? Camera { get; init; }
     public string StreamPath => $"session-{Id:N}";

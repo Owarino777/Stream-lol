@@ -1,4 +1,10 @@
 services:
+  web:
+    environment:
+      PLAYER_PUBLIC_URL: "https://${APP_DOMAIN:?Configure APP_DOMAIN}"
+  mediamtx:
+    environment:
+      MTX_WEBRTCALLOWORIGINS: "https://${MEDIA_DOMAIN:?Configure MEDIA_DOMAIN},https://${APP_DOMAIN:?Configure APP_DOMAIN}"
   caddy:
     image: caddy:2.11.7
     restart: unless-stopped
