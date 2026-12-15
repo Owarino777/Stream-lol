@@ -2,7 +2,7 @@
 
 [Retour au README](../README.md) · [Déployer sur Scaleway](DEPLOYER-SUR-SCALEWAY.md) · [État du projet](AVANCEMENT.md)
 
-Pour lancer LoL Watch sous Windows, vérifiez les [prérequis](REPRENDRE-LE-PROJET.md), puis suivez le **[guide de déploiement](DEPLOYER-SUR-SCALEWAY.md)**.
+Vérifiez les [prérequis](REPRENDRE-LE-PROJET.md), puis suivez le guide de déploiement pour [Windows](DEPLOYER-SUR-SCALEWAY.md) ou [macOS et Linux](DEPLOYER-DEPUIS-MAC-LINUX.md).
 Vous trouverez ici le fonctionnement du cluster, les contrôles après démarrage et la procédure d’installation manuelle sur un cluster dédié. Les durées sont indicatives.
 
 - Comprendre la [persistance des sessions](#postgresql-et-sessions-partagées) et le [choix du relais](#un-relais-par-worker).
@@ -125,7 +125,7 @@ Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Ces 
 
 Choisissez un seul mode de création et de suppression.
 
-- **Déploiement automatique sous Windows.** Suivez le [guide de déploiement](DEPLOYER-SUR-SCALEWAY.md). Le démarrage installe déjà les deux HPA et la supervision, sans route de charge. Utilisez ensuite les étapes de lecture et les contrôles ci-dessous. Ne rejouez pas les commandes de création, de configuration ni d’installation. Une configuration manuelle peut changer les accès et retirer le HPA vidéo.
+- **Déploiement automatique.** Choisissez le [lanceur adapté au poste](REPRENDRE-LE-PROJET.md#commandes-selon-le-poste). Le démarrage installe déjà les deux HPA et la supervision, sans route de charge. Utilisez ensuite les étapes de lecture et les contrôles ci-dessous. Ne rejouez pas les commandes de création, de configuration ni d’installation. Une configuration manuelle peut changer les accès et retirer le HPA vidéo.
 - **Déploiement manuel.** Utilisez un cluster temporaire dédié. Suivez les étapes ci-dessous depuis la racine du dépôt, dans PowerShell sous Windows avec Docker Desktop en mode Linux. Conservez le même terminal pour les variables. Exécutez une ligne à la fois et arrêtez-vous à la première erreur.
 
 Dès le début d’une création, des ressources peuvent être facturées, même après un échec.
@@ -206,14 +206,14 @@ Après une reconfiguration, vérifiez les déploiements et l’état du site ava
 En mode normal, utilisez le site et les lanceurs de la même version. Pour un test sans LoL, passez directement au [parcours de test](#test-sans-jeu).
 
 Après un démarrage automatique, le code existe déjà. En mode manuel, ou pour renouveler un code, **arrêtez d’abord les observations**.
-Depuis Windows, lancez la commande suivante.
+Sur Mac ou Linux, lancez `pwsh -NoProfile -File ./scripts/access-code.ps1`. Depuis Windows, lancez la commande suivante.
 
 ```powershell
 .\scripts\access-code.ps1
 ```
 
 Transmettez le contenu du presse-papiers en privé dans les 120 s, avec le [guide du poste](OBSERVER-UNE-PARTIE.md).
-Le script demande à Windows d’exclure la copie de l’historique et de la synchronisation. Il tente de l’effacer au bout de 120 s si elle est encore en place.
+Le script demande à Windows d’exclure la copie de l’historique et de la synchronisation. Sur Mac ou Linux, [désactivez ces fonctions](DEPLOYER-DEPUIS-MAC-LINUX.md#préparer-le-poste-une-fois), notamment Handoff. Sur les trois systèmes, le script tente d’effacer le texte au bout de 120 s si la copie est encore en place.
 **Chaque renouvellement invalide l’ancien code pour tout le groupe après déploiement.** En cas d’interruption, vérifiez les pods API avant de relancer le script.
 
 - **Génération.** Le script lit le domaine dans `lol-config` et uniquement la clé de publication dans `lol-secrets`. Il génère une clé invitée aléatoire de 32 caractères. Il applique le Secret `lol-guest` par l’entrée standard de kubectl et attend le remplacement des pods API. En mode manuel, il déclenche leur redémarrage. À la fin du démarrage automatique, il actualise aussi leur empreinte de configuration.
@@ -684,7 +684,7 @@ Après vérification, effacez le kubeconfig et les plans de ce déploiement. Tra
 
 ## Mettre à jour le déploiement
 
-Utilisez le PC Windows qui a servi au déploiement et Docker Desktop en mode Linux.
+Utilisez le poste qui a servi au déploiement et son moteur Docker local. Sur Mac ou Linux, lancez `bash cloud/mettre-a-jour.sh` à la place du fichier Windows ci-dessous.
 Vérifiez le dépôt Git, le commit courant et le cluster désigné par `.tools\kubeconfig-lol.yaml`.
 Gardez les lanceurs, OBS et les lecteurs ouverts. Depuis la racine du dépôt, lancez la mise à jour.
 
@@ -721,7 +721,7 @@ Une diffusion commencée pendant la construction peut donc bloquer l’applicati
 
 - **Image.** Le [démarrage](../scripts/demarrer-deploiement.ps1) utilise les fichiers du dossier de travail. La mise à jour construit le web à partir des fichiers du **commit Git courant**. Les modifications locales du site en sont exclues. Les manifestes et valeurs Helm viennent du dossier de travail dans les deux cas.
 - **Étiquette.** Les deux commandes utilisent `sAAAAMMJJ-<identifiant court du commit>`. Un même commit le même jour donne la même étiquette. Des fichiers locaux différents au premier démarrage peuvent donc produire un contenu différent sous ce nom sans provoquer de remplacement du pod. Partez d’une copie propre.
-- **Registre.** L’adresse provient de l’image API en service. La clé de `lol/scw-registry` doit autoriser la publication. Elle passe par l’entrée standard de la connexion Docker. Le [gestionnaire d’identifiants dédié](../scripts/docker-credential-lolwatch.cmd) ignore le stockage et fournit la clé au seul registre concerné pendant la publication.
+- **Registre.** L’adresse provient de l’image API en service. La clé de `lol/scw-registry` doit autoriser la publication. Elle passe par l’entrée standard de la connexion Docker. Le [gestionnaire d’identifiants dédié](../scripts/docker-credential-lolwatch.ps1) ignore le stockage et fournit la clé au seul registre concerné pendant la publication, via un canal local limité au compte de l’utilisateur.
 - **Configuration.** Le script conserve les données de `lol-config`, `lol-secrets` et `scw-registry`, les deux modes HPA, le mode test, la route de charge et le plafond des sessions. Un HPA vidéo actif est réappliqué sans suppression ni redimensionnement manuel.
 - **Accès.** La mise à jour ne lance pas Terraform. Elle ne demande aucune clé, ne touche pas au presse-papiers et ne prolonge ni le code invité ni la clé Riot. Elle ne met pas à jour les agents déjà ouverts.
 - **Empreintes.** [Le calcul par composant](../scripts/k8s-components.ps1) prend en compte le modèle de pod, ses images, ses fichiers montés et les paramètres dont il dépend. L’annotation `lol-watch/config-hash` contient une empreinte globale. Les valeurs des Secrets et leurs empreintes individuelles ne sont pas affichées. Sur un ancien déploiement sans annotation, le script compare d’abord le modèle et les fichiers montés par une simulation côté serveur. Si rien ne change, il reporte l’ajout de l’annotation au prochain remplacement utile.
@@ -733,7 +733,7 @@ Un échec après application peut laisser un déploiement en cours. Contrôlez l
 ## Contrôles hors cluster
 
 Le [guide de développement](REPRENDRE-LE-PROJET.md) explique les prérequis et les contrôles généraux.
-Les scénarios suivants utilisent des données fictives sous Windows.
+Les scénarios suivants utilisent des données fictives. Sur Mac ou Linux, remplacez les commandes Windows par [leurs équivalents Bash](REPRENDRE-LE-PROJET.md#commandes-selon-le-poste) avec les mêmes options.
 Conservez l’option `-Simulation`. Elle évite les appels au fournisseur et au cluster, ainsi que l’écriture des plans, du kubeconfig et du presse-papiers.
 
 ```powershell

@@ -6,7 +6,7 @@
 
 Le cluster Kapsule héberge le site et les relais vidéo. Une base PostgreSQL managée conserve les sessions sur le réseau privé du cluster. Le jeu et OBS restent sur le poste de diffusion. Les ressources cloud peuvent être facturées dès leur création et jusqu’à leur [suppression](#supprimer-le-déploiement), même si le code invité expire.
 
-Gardez le même PC Windows et le même clone Git jusqu’à la suppression. Vérifiez [le projet, les quotas et le fichier `terraform.tfvars`](REPRENDRE-LE-PROJET.md#préparer-kapsule). Démarrez Docker Desktop en mode Linux. Ouvrez PowerShell à la racine du dépôt.
+Les commandes de cette page sont celles de Windows. Sur **Mac ou Linux**, suivez le [guide des lanceurs PowerShell 7](DEPLOYER-DEPUIS-MAC-LINUX.md). Gardez le même poste et le même clone Git jusqu’à la suppression. Vérifiez [le projet, les quotas et le fichier `terraform.tfvars`](REPRENDRE-LE-PROJET.md#préparer-kapsule). Démarrez Docker Desktop en mode Linux. Ouvrez PowerShell à la racine du dépôt.
 
 ## Démarrer
 

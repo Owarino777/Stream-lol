@@ -23,7 +23,8 @@ Consultez [l’architecture et le lexique](docs/ARCHITECTURE.md) ou [l’état d
 
 - **[Regarder une partie](docs/OBSERVER-UNE-PARTIE.md)** — Ouvrez le lien du direct dans un navigateur. Avec un code invité, lancez votre propre observation depuis la racine avec `lol-watch.cmd` sous Windows ou `lol-watch.command` sur Mac (`bash lol-watch.sh` dans le terminal).
 - **[Tester en local](docs/TEST-LOCAL.md)** — Sur un PC Windows, lancez `installer\1-Installer.cmd`, puis `installer\2-Demarrer.cmd` et choisissez **2** pour essayer la vidéo et le son sans compte Riot.
-- **[Déployer sur Scaleway](docs/DEPLOYER-SUR-SCALEWAY.md)** — Sous Windows, utilisez `cloud\demarrer.cmd` pour créer les ressources Kapsule, `cloud\mettre-a-jour.cmd` pour publier une mise à jour et `cloud\supprimer.cmd` pour retirer le déploiement.
+- **[Déployer depuis un Mac ou Linux](docs/DEPLOYER-DEPUIS-MAC-LINUX.md)** — Installez PowerShell 7 sur le poste. Sur Mac, ouvrez `cloud/demarrer.command`, `cloud/mettre-a-jour.command` ou `cloud/supprimer.command`. Les trois lanceurs `.sh` fonctionnent aussi dans le terminal sur les deux systèmes. Pour répéter sans créer de ressources, utilisez `bash cloud/demarrer.sh -Simulation`.
+- **[Déployer depuis Windows](docs/DEPLOYER-SUR-SCALEWAY.md)** — Utilisez `cloud\demarrer.cmd`, `cloud\mettre-a-jour.cmd` et `cloud\supprimer.cmd` pour les mêmes opérations sur Scaleway Kapsule.
 - **[Développer](docs/REPRENDRE-LE-PROJET.md)** — Pour démarrer les composants séparément, utilisez `dev\web.cmd` et `dev\agent.cmd`. Sans option, ce dernier ouvre le [menu local](docs/WEB-ET-OBS.md#diagnostiquer-lol-et-utiliser-le-menu-local).
 
 Les anciens raccourcis Windows à la racine redirigent vers les nouveaux chemins pendant une version.
@@ -33,5 +34,5 @@ Les anciens raccourcis Windows à la racine redirigent vers les nouveaux chemins
 - Le poste qui exécute LoL doit être sous Windows ou macOS. Un navigateur suffit pour regarder.
 - Depuis le patch 16.24, le joueur doit être en partie et dans la liste d’amis du compte connecté sur ce poste.
 - La clé de développement Riot est valable 24 h. Seul l’organisateur en a besoin pour une partie réelle via le site.
-- Les scripts d’installation locale et de déploiement sur Scaleway nécessitent Windows. L’expiration du code invité après 4 h ne supprime aucune ressource facturable.
+- L’installateur local reste réservé à Windows. Conservez le clone Git du déploiement jusqu’à la suppression. L’expiration du code invité après 4 h ne supprime aucune ressource facturable.
 - LoL Watch n’est pas approuvé par Riot Games et ne reflète pas les opinions de Riot Games. League of Legends et les propriétés associées appartiennent à Riot Games.

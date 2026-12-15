@@ -6,6 +6,13 @@ Cet historique suit les changements du dépôt. Les dates ne désignent pas des 
 
 ## 15 décembre 2026
 
+### Déploiement depuis macOS et Linux
+
+- Les [lanceurs Mac et Linux](docs/DEPLOYER-DEPUIS-MAC-LINUX.md) utilisent PowerShell 7 installé sur le poste. Les commandes Windows restent compatibles avec Windows PowerShell 5.1. La construction du site cible `linux/amd64`, y compris sur Apple Silicon.
+- Le code invité et le jeton admin passent par le presse-papiers du système avec effacement conditionnel après 120 s. Sur Mac, désactivez Handoff avant de commencer. Le navigateur ouvre les deux adresses de supervision et les tunnels locaux restent disponibles.
+- La publication Docker transmet la clé du registre par un canal local réservé au compte. Pour Kapsule, Terraform reçoit les deux clés et le mot de passe PostgreSQL sur son entrée standard comme variables éphémères. Refaites le plan avant toute application avec ces nouveaux scripts.
+- Les simulations sont indépendantes de Git et du réseau. Les contrôles hors ligne couvrent les lanceurs, le presse-papiers, le gestionnaire Docker et la compatibilité des empreintes de déploiement entre les éditions de PowerShell.
+
 ### Fiabilité et lanceurs
 
 - Caddy [sauvegarde ses certificats et ses comptes ACME](docs/DEPLOIEMENT-KUBERNETES.md#certificats-https) par IPv4 dans `lol/caddy-storage`. Un nouveau pod retrouve les fichiers de sa machine pendant la vie du cluster. La suppression du déploiement retire le Secret après confirmation.

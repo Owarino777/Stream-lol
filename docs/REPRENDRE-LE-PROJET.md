@@ -30,7 +30,7 @@ Cochez uniquement les lignes de votre parcours. Exécutez les commandes depuis l
 
 ### Pour déployer sur Scaleway
 
-- [ ] Utilisez un PC Windows avec [Git](https://git-scm.com/downloads), Windows PowerShell et Docker Desktop en mode Linux. Le poste de diffusion peut être distinct.
+- [ ] Utilisez un clone [Git](https://git-scm.com/downloads) privé et Docker Desktop en mode Linux ou Docker Engine local sous Linux. Sur Windows, utilisez Windows PowerShell 5.1. Pour un Mac Apple Silicon ou Intel et pour Linux, suivez le [guide de préparation avec PowerShell 7](DEPLOYER-DEPUIS-MAC-LINUX.md#préparer-le-poste-une-fois). Le poste de diffusion peut être distinct.
 - [ ] Choisissez votre propre projet Scaleway. Relevez son identifiant. Préparez la clé d’accès et la clé secrète d’une même paire de clés API. Vérifiez les droits de gestion des ressources ci-dessous, y compris leur suppression.
 - [ ] Vérifiez les quotas et la disponibilité dans la région et la zone visées. Prévoyez un réseau privé, un cluster Kapsule, un groupe de **1 à 3 machines DEV1-M** avec disque local et IPv4 publique, les règles de pare-feu, une base privée **DB-DEV-S** et un registre privé d’images.
 - [ ] Vérifiez les droits de publication et de lecture du registre, ainsi que l’administration du cluster pour les rôles et les définitions de ressources de supervision.
@@ -42,7 +42,7 @@ Cochez uniquement les lignes de votre parcours. Exécutez les commandes depuis l
 
 - [ ] Installez le kit de développement (SDK) .NET indiqué dans [global.json](../global.json). Prévoyez un accès à NuGet pour télécharger les dépendances.
 - [ ] Pour le lecteur, installez Node.js avec son lanceur de tests intégré. Pour les essais de persistance, préparez un serveur PostgreSQL local et une base jetable.
-- [ ] Pour simuler le déploiement, utilisez le clone Git et Windows PowerShell. Le test local de restauration des certificats utilise aussi Python 3.10+ et OpenSSL (inclus avec Git pour Windows à son emplacement standard). Les contrôles de rendu des manifestes nécessitent Docker.
+- [ ] Pour simuler le déploiement, utilisez Windows PowerShell 5.1 ou PowerShell 7 et les fichiers du dépôt. Le test local de restauration des certificats utilise aussi Python 3.10+ et OpenSSL (inclus avec Git pour Windows à son emplacement standard). Les contrôles de rendu des manifestes nécessitent Docker.
 
 ## 1. Essai local sur un seul PC
 
@@ -82,7 +82,7 @@ Après une modification du code, relancez l’installation à l’arrêt. Le dé
 
 ### Si vous utilisez macOS ou Linux
 
-Les fichiers `.cmd` de l’installateur et du dossier [cloud](../cloud/) sont réservés à Windows. Sur **macOS 13 ou plus récent**, utilisez [le lanceur Mac](OBSERVER-UNE-PARTIE.md) avec le code invité fourni par la personne qui gère le déploiement depuis Windows. Sur **Linux**, utilisez le navigateur ou développez le site. LoL ne fournit pas de client Linux pour cette observation.
+Pour piloter un déploiement, suivez le [parcours Mac ou Linux](DEPLOYER-DEPUIS-MAC-LINUX.md). Pour diffuser avec un code invité sur **macOS 13 ou plus récent**, utilisez [le lanceur Mac](OBSERVER-UNE-PARTIE.md). Sur **Linux**, vous pouvez administrer le site et regarder le direct. LoL ne fournit pas de client Linux pour cette observation.
 
 Pour un essai manuel sur le même ordinateur, utilisez le SDK, OBS et Compose. Dans une copie locale de [l’exemple](../.env.example) nommée `.env`, remplacez les trois jetons par des valeurs différentes (16 à 256 lettres ASCII, chiffres, `-` ou `_`). Pour l’horloge, ajoutez `TEST_STREAM_ONLY=true` et laissez `RIOT_API_KEY` vide. Gardez les adresses de boucle locale. Le port média 8189 est publié sur toutes les interfaces par [Compose](../compose.yaml). Limitez-le au réseau de confiance.
 
@@ -97,13 +97,25 @@ Saisissez les jetons d’agent et de publication à l’invite. Ouvrez `http://l
 docker compose down
 ```
 
-Gardez `.env` privé. Retirez les valeurs sensibles après usage. Pour administrer Kapsule depuis un Mac, utilisez un poste Windows dédié. La [procédure technique](DEPLOIEMENT-KUBERNETES.md) explique les étapes manuelles avec les outils PowerShell du dépôt.
+Gardez `.env` privé. Retirez les valeurs sensibles après usage. Le déploiement Kapsule utilise des invites masquées indépendantes de ce fichier.
 
 ## 2. Déploiement Kapsule de bout en bout
 
 Kapsule héberge le site et le relais sur un groupe de machines, le **cluster**. Le jeu et OBS restent sur le poste de diffusion. Une fois le premier déploiement terminé, vous pouvez suivre le [guide rapide Scaleway](DEPLOYER-SUR-SCALEWAY.md) pour les suivants.
 
 Les scripts fournissent trois outils dans des conteneurs. Terraform crée et supprime les ressources. Son fichier d’état les associe au projet. Le client Kubernetes, kubectl, communique avec le cluster. Helm installe la supervision. **Conservez le même dossier privé jusqu’au contrôle final**, y compris après un échec.
+
+### Commandes selon le poste
+
+Les étapes ci-dessous présentent les commandes Windows. Sur Mac ou Linux, [préparez PowerShell 7 et le presse-papiers](DEPLOYER-DEPUIS-MAC-LINUX.md) avant de poursuivre. Sur Mac, désactivez Handoff et les gestionnaires d’historique avant toute copie de code. Les lanceurs acceptent les mêmes options, dont `-Simulation` et, pour les deux premières commandes, `-Domaine live`.
+
+| Action | Windows | Finder sur Mac | Terminal sur Mac ou Linux |
+| --- | --- | --- | --- |
+| Démarrer | `.\cloud\demarrer.cmd` | `cloud/demarrer.command` | `bash cloud/demarrer.sh` |
+| Mettre à jour | `.\cloud\mettre-a-jour.cmd` | `cloud/mettre-a-jour.command` | `bash cloud/mettre-a-jour.sh` |
+| Supprimer | `.\cloud\supprimer.cmd` | `cloud/supprimer.command` | `bash cloud/supprimer.sh` |
+
+Pour les blocs PowerShell et les fichiers `.ps1`, ouvrez `pwsh -NoProfile` à la racine du dépôt. Depuis Bash ou zsh, vous pouvez aussi utiliser `pwsh -NoProfile -File ./scripts/access-code.ps1` pour renouveler un code hors diffusion, ou [ouvrir les tunnels de supervision](DEPLOYER-DEPUIS-MAC-LINUX.md#tunnels-facultatifs).
 
 ### Préparer Kapsule
 
@@ -141,7 +153,7 @@ Ne placez aucun secret dans ce fichier. Le moteur par défaut est `PostgreSQL-16
 4. Le script publie le site depuis le dossier local, déploie le relais et la supervision, puis vérifie `/health` en HTTPS. Attendez la copie du code invité. Si le script échoue après le début de la création, passez à [la reprise après échec](#reprendre-après-un-échec).
 5. Transmettez uniquement le **code invité** aux postes concernés, en privé. Si vous êtes seul, conservez-le dans votre gestionnaire de mots de passe. La copie s’efface après 120 s si elle est encore en place.
 6. Si vous avez choisi **O** pour les jetons, appuyez ensuite sur Entrée pour copier le **jeton admin**. Gardez-le en privé et collez-le sous 120 s dans le site affiché. Avec **N**, utilisez le jeton admin choisi à l’étape 2.
-7. Ouvrez les adresses HTTPS affichées. Vérifiez l’administration du site, le tableau **LoL Watch — API et relais** de Grafana et les cibles de Prometheus. Les deux outils de supervision utilisent `admin` et le même mot de passe Grafana.
+7. Ouvrez le site affiché en HTTPS. Les deux adresses de supervision s’ouvrent dans le navigateur par défaut. Ouvrez-les manuellement si nécessaire. Vérifiez l’administration du site, le tableau **LoL Watch — API et relais** de Grafana et les cibles de Prometheus. Les deux outils de supervision utilisent `admin` et le même mot de passe Grafana.
 
 **Quels accès transmettre ?** Le code invité permet de diffuser depuis le lanceur. Il contient le jeton de publication. Sa durée limitée ne protège pas ce jeton en cas de fuite. Pour regarder uniquement, transmettez le lien du lecteur ou le QR au groupe concerné. Le jeton admin reste sur le poste de commande.
 
@@ -212,7 +224,7 @@ Les guides [machine virtuelle](DEPLOIEMENT-SCALEWAY.md) et [Serverless](DEPLOIEM
 | [Web](../src/LoLWatch.Web/) | API ASP.NET Core, sessions, choix du relais, génération des QR et pages du navigateur. |
 | [Tests](../tests/) | Tests .NET xUnit et simulation JavaScript du lecteur. |
 | [dev](../dev/) | `dev\web.cmd` démarre le site. `dev\agent.cmd` ouvre le menu local sans option ou lance l’agent avec les options indiquées. |
-| [cloud](../cloud/) et [scripts](../scripts/) | Commandes Windows de déploiement et scripts PowerShell associés. |
+| [cloud](../cloud/) et [scripts](../scripts/) | Lanceurs de déploiement Windows, macOS et Linux et scripts PowerShell communs. |
 | [installer](../installer/) | Installation locale et préparation du lanceur invité sous Windows. |
 | [Infra Kapsule](../infra-kapsule/), [Kubernetes](../k8s/) et [k6](../k6/) | Ressources cloud, déploiement des services et scénario de charge. |
 | [Variantes](../infra/) et [configuration du relais](../deploy/) | Machine virtuelle, conteneur Serverless et configuration Compose. |
@@ -271,7 +283,16 @@ finally {
 
 ### Contrôles hors ligne et hors cluster
 
-Sous Windows, faites une répétition sans compte, sans Docker et sans réseau. Les scénarios utilisent des données fictives. Conservez l’option `-Simulation` sur chacune des trois commandes de déploiement.
+Faites une répétition sans compte, sans Docker et sans réseau. Les scénarios utilisent des données fictives. Conservez l’option `-Simulation` sur chacune des trois commandes de déploiement. Sur Mac ou Linux, utilisez Bash.
+
+```bash
+bash cloud/demarrer.sh -Simulation
+bash cloud/mettre-a-jour.sh -Simulation
+bash cloud/supprimer.sh -Simulation
+pwsh -NoProfile -File ./scripts/test-fiabilite.ps1
+```
+
+Sous Windows, utilisez les commandes suivantes.
 
 ```powershell
 .\cloud\demarrer.cmd -Simulation
@@ -280,7 +301,7 @@ Sous Windows, faites une répétition sans compte, sans Docker et sans réseau. 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-fiabilite.ps1
 ```
 
-Le [contrôle de fiabilité](../scripts/test-fiabilite.ps1) vérifie les redirections, les codes invités et la suite `test-kapsule-offline.ps1 -Check Simulation`, dont [les scénarios de mise à jour](../scripts/test-k8s-update.ps1), les préfixes et le retrait du Secret après confirmation. Le [test du stockage](../scripts/test-caddy-storage.py) génère une paire TLS éphémère dans un répertoire temporaire, restaure une copie sur un nouveau pod simulé et vérifie l’absence de clés dans les sorties. Recherchez les messages `[OK]` et un code de sortie nul. Les simulations ne prouvent ni l’accès au compte, ni l’obtention des certificats, ni la continuité du direct.
+Le [contrôle de fiabilité](../scripts/test-fiabilite.ps1) vérifie les lanceurs du système, les codes invités, le [presse-papiers simulé](../scripts/test-clipboard.ps1), le [canal du registre](../scripts/test-registry.ps1) et la suite `test-kapsule-offline.ps1 -Check Simulation`, dont [les scénarios de mise à jour](../scripts/test-k8s-update.ps1), les préfixes et le retrait du Secret après confirmation. Le [test du stockage](../scripts/test-caddy-storage.py) génère une paire TLS éphémère dans un répertoire temporaire, restaure une copie sur un nouveau pod simulé et vérifie l’absence de clés dans les sorties. Recherchez les messages `[OK]` et un code de sortie nul. Les simulations ne prouvent ni l’accès au compte, ni l’obtention des certificats, ni la continuité du direct.
 
 Pour les vérifications **hors cluster avec Docker**, prévoyez le téléchargement des images, schémas et paquets Helm. Le contrôle Terraform exige le fournisseur Linux déjà installé dans `infra-kapsule/.terraform/providers`. Si le cache manque, initialisez le module une fois avec la première commande. Cette initialisation utilise le réseau pour récupérer le fournisseur.
 
