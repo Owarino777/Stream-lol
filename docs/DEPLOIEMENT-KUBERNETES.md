@@ -99,7 +99,7 @@ En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (
 
 1. [configure-k8s.ps1](../scripts/configure-k8s.ps1) compte les workers non cordonnés, hors plan de contrôle. Il retient l'IPv4 publique du plus ancien pour `APP_DOMAIN`. Sans `-WithVideoAutoscaling`, il ajuste le nombre de relais au nombre de workers. Avec cette option, seul le HPA vidéo pilote les réplicas. L'anti-affinité interdit deux relais sur le même worker. Le DaemonSet place un Caddy sur chaque worker.
 2. Dans les deux pods, la Downward API fournit `spec.nodeName` à un conteneur d'initialisation. Celui-ci lit le nœud avec `kubectl get node`, prend sa première `ExternalIP` IPv4 et écrit la configuration dans un `emptyDir`. Sans cette adresse, l'initialisation échoue. MediaMTX annonce cette IP dans `webrtcAdditionalHosts` et accepte l'origine HTTPS du nœud dans `webrtcAllowOrigins`.
-3. Le modèle commun `RELAY_URL_TEMPLATE=https://video.{ip}.sslip.io` donne à Caddy, MediaMTX et l'API la même origine. Chaque Caddy transmet la signalisation vidéo au Service `mediamtx`, en `internalTrafficPolicy: Local` : il atteint uniquement le relais de son propre worker. Le média WebRTC passe directement par 8189 UDP ou TCP. Seul le Caddy du worker du site demande également le certificat de `APP_DOMAIN` et relaie le web au Service `api`.
+3. Le modèle commun `RELAY_URL_TEMPLATE=https://video-{ip}.sslip.io` donne à Caddy, MediaMTX et l'API la même origine. Chaque Caddy transmet la signalisation vidéo au Service `mediamtx`, en `internalTrafficPolicy: Local` : il atteint uniquement le relais de son propre worker. Le média WebRTC passe directement par 8189 UDP ou TCP. Seul le Caddy du worker du site demande également le certificat de `APP_DOMAIN` et relaie le web au Service `api`.
 4. Avec `RELAY_DISCOVERY=kubernetes`, [l'annuaire](../src/LoLWatch.Web/Relays/) interroge `https://kubernetes.default.svc` avec le namespace, le jeton et l'autorité du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`, puis retrouve chaque origine via `spec.nodeName` et l'IPv4 externe. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement dispose de 3 s et relit le jeton. L'attente d'un rafraîchissement concurrent est également limitée à 3 s.
 5. Pour chaque création normale ou de test, l'API compte les sessions `Queued`, `Starting`, `Streaming` et `Stopping` par relais dans le stockage partagé. Elle choisit le minimum, puis la première adresse par ordre alphabétique en cas d'égalité. Avec deux relais prêts et une seule session active, la suivante est donc dirigée vers le relais libre.
 
@@ -183,7 +183,7 @@ docker push $image
 
 ### Donner l'accès à l'enseignant
 
-Après `configure-k8s.ps1` et les trois contrôles de déploiement, vérifier `https://app.IP.sslip.io/health` et la présence d’un relais prêt dans `/api/public/config`. Pour observer un ami, utiliser le mode normal avec une clé Riot valide. Déployer l’image et les lanceurs de la même version.
+Après `configure-k8s.ps1` et les trois contrôles de déploiement, vérifier `https://app-IP.sslip.io/health` et la présence d’un relais prêt dans `/api/public/config`. Pour observer un ami, utiliser le mode normal avec une clé Riot valide. Déployer l’image et les lanceurs de la même version.
 
 ```powershell
 .\scripts\access-code.ps1
@@ -201,8 +201,8 @@ La clé de publication reste commune. Pour `session-…`, MediaMTX exige égalem
 
 **Durée estimée de 3 à 5 min.** Refaire la lecture sur téléphone hors HPA vidéo, avant de reconfigurer le site.
 
-1. Comparer les sorties de `get nodes -o wide` et `get pods -n lol -o wide`. Attendre un MediaMTX prêt par worker et un Caddy sur chacun. Vérifier les origines de `https://app.IP.sslip.io/api/public/config` et le certificat de chaque domaine vidéo.
-2. Lancer le mode enseignant et saisir le Riot ID d’un ami en partie. En mode test sans jeu, utiliser `--server https://app.IP.sslip.io` et créer la session depuis l’administration. Attendre « Diffusion en cours ». Comparer l’hôte et le chemin OBS à `readUrl` et `whepUrl` sans recopier la clé de publication.
+1. Comparer les sorties de `get nodes -o wide` et `get pods -n lol -o wide`. Attendre un MediaMTX prêt par worker et un Caddy sur chacun. Vérifier les origines de `https://app-IP.sslip.io/api/public/config` et le certificat de chaque domaine vidéo.
+2. Lancer le mode enseignant et saisir le Riot ID d’un ami en partie. En mode test sans jeu, utiliser `--server https://app-IP.sslip.io` et créer la session depuis l’administration. Attendre « Diffusion en cours ». Comparer l’hôte et le chemin OBS à `readUrl` et `whepUrl` sans recopier la clé de publication.
 3. Scanner le QR en 4G. Vérifier dans Safari la lecture intégrée muette, le bouton **Activer le son**, la carte et le son du jeu seul. Essayer aussi **Lecteur mobile** et le lien de secours. Arrêter avec **S** dans le lanceur ou avec **Arrêter** sur le site. Vérifier la fermeture du spectateur, le retour à l’accueil, l’arrêt OBS et l’état **Terminée**.
 4. Avec deux workers mais un seul poste disponible, vérifier aussi le second relais. Sur le cluster de TP, hors diffusion, on peut temporairement limiter le Deployment MediaMTX à un réplica sur le second worker avec un `nodeSelector` sur `kubernetes.io/hostname`. Attendre l'expiration du cache et vérifier que seule son origine est proposée. Refaire le parcours, arrêter, puis retirer le sélecteur temporaire et rétablir les deux réplicas. Consigner le worker, l'origine, l'heure et le résultat.
 
@@ -294,7 +294,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -D
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watch-hpa.ps1 -Minutes 12
 
 # 4. Terminal 1, Grafana ouvert, charge k6 (1 min à 5, 3 min à 20 utilisateurs, puis arrêt)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app.IP.sslip.io/api/public/load
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app-IP.sslip.io/api/public/load
 
 # 5. Après observation du retour à 1 pod, désactiver la route de charge (le HPA reste)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling
@@ -369,10 +369,10 @@ while ($true) {
 Dans un autre terminal, connecter l'agent au site du worker initial.
 
 ```powershell
-.\agent.cmd --server https://app.IP.sslip.io
+.\agent.cmd --server https://app-IP.sslip.io
 ```
 
-1. Le mode `TEST_STREAM_ONLY=true` permet de diffuser sans lancer LoL. Suivre la [préparation de la fenêtre OBS](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée) avec `https://app.IP.sslip.io/test-source.html`. Capturer uniquement cette fenêtre dans la scène et le profil **LoL Watch**. Garder la fenêtre visible.
+1. Le mode `TEST_STREAM_ONLY=true` permet de diffuser sans lancer LoL. Suivre la [préparation de la fenêtre OBS](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée) avec `https://app-IP.sslip.io/test-source.html`. Capturer uniquement cette fenêtre dans la scène et le profil **LoL Watch**. Garder la fenêtre visible.
 2. Sur le site, choisir **Tester la diffusion** et attendre **Diffusion en cours**. Ouvrir le QR ou le lien de la **même session** sur plusieurs téléphones ou onglets. Démarrer effectivement la lecture dans chacun. Noter l'heure et l'origine du relais initial, sans clé.
 3. Une lecture 720p représente environ 2 à 4 Mbit/s. Prévoir deux ou trois lecteurs et laisser se remplir la fenêtre d'une minute. Ajuster progressivement pour viser **5 à 7 Mbit/s au total**. Un débit proche de 4 Mbit/s peut rester dans la tolérance du HPA. Au-delà de 8 Mbit/s, il peut demander directement trois relais.
 4. Si le débit reste insuffisant, baisser temporairement `averageValue` d'après la mesure, par exemple `2M` pour environ 3 Mbit/s. Réappliquer uniquement le HPA avec la commande ci-dessous. Consigner ce seuil, puis restaurer `4M` et réappliquer le fichier. Le seuil Grafana reste celui du support.
@@ -394,7 +394,7 @@ Get-Content -Raw -Encoding UTF8 k8s\hpa-video.yaml | .\scripts\kubectl.ps1 apply
 .\scripts\kubectl.ps1 get events -n lol '--sort-by=.metadata.creationTimestamp'
 .\scripts\kubectl.ps1 get hpa mediamtx -n lol
 .\scripts\custom-metrics.ps1
-Invoke-RestMethod https://app.IP.sslip.io/api/public/config
+Invoke-RestMethod https://app-IP.sslip.io/api/public/config
 ```
 
 **À valider.** Deux relais `Ready` sur deux workers distincts, chacun avec Caddy et une IPv4 publique. Contrôler les deux cibles **UP**, les deux valeurs de débit et, après le cache de 15 s, les deux origines dans `relays`. Le second relais peut rester à zéro. Vérifier la continuité de la lecture initiale et l'origine inchangée de `readUrl`, `whepUrl` et du QR.

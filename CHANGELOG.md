@@ -2,6 +2,10 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Domaines Kapsule avec tiret
+
+- Le site et les relais Kapsule utilisent `app-IP.sslip.io` et `video-IP.sslip.io`. Scaleway réattribue souvent la même IP au worker, et Let’s Encrypt délivre au plus 5 certificats par nom et par semaine. Le 15 décembre, `app.IP.sslip.io` avait atteint cette limite (erreur HTTP 429 dans les journaux de Caddy) et le contrôle HTTPS du démarrage échouait. Le code invité et le contrôle du démarrage acceptent la nouvelle forme.
+
 ## 2026-12-14 — Panneau d’observation dans le terminal
 
 - En mode `--prof` ou `--watch`, le lanceur affiche le Riot ID, l’état de l’observation et la touche d’arrêt. L’animation accompagne l’attente et le démarrage. Les messages des missions restent lisibles pendant le suivi.
