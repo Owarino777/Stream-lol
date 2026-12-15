@@ -30,7 +30,7 @@ Pour les termes propres au projet, consultez le [lexique de l’architecture](AR
 | 20 à 37 | [Configuration](../scripts/configure-k8s.ps1) | Sélection de l’adresse du site, configuration des accès et application des manifestes. Les secrets passent par l’entrée standard de kubectl. |
 | 21–22 | [API](../k8s/api.yaml) | Application sur 8080, sondes `/health`, demande de 100 millièmes de processeur (100 mCPU) et 128 Mio de mémoire. Service interne sur 80, accessible sur chaque nœud via le port 30080 (NodePort). |
 | 23–24 | [MediaMTX](../k8s/mediamtx.yaml) | Au plus un relais par nœud. Ports hôte 8889 en TCP et 8189 en UDP et TCP. Mesures sur le port interne 9998. |
-| 24 | [Caddy](../k8s/caddy.yaml) et [permissions](../k8s/rbac.yaml) | HTTPS sur chaque nœud. Comptes de service `relay` et `api` pour la découverte des adresses. |
+| 24 | [Caddy](../k8s/caddy.yaml) et [permissions](../k8s/rbac.yaml) | HTTPS sur chaque nœud. Comptes de service distincts `caddy`, `relay` et `api`. |
 | 26–27 | [HPA de l’API](../k8s/hpa-api.yaml) et [charge k6](../k6/charge.js) | Entre un et six pods. Cible moyenne de 60 % de la demande de processeur. |
 | 28–36 | [Installation](../scripts/install-monitoring.ps1) et [valeurs Helm](../k8s/monitoring/) | Prometheus collecte les mesures, Grafana les affiche, Prometheus Adapter les fournit à Kubernetes. |
 | 30–34 | [PodMonitor](../k8s/podmonitor.yaml) et [PrometheusRule](../k8s/debit.yaml) | Collecte sur chaque relais et calcul du débit sortant en bit/s par pod. |
@@ -95,19 +95,33 @@ Le champ historique `relay` contient la première origine ou `null`. MediaMTX ac
 
 **Gardez les liens de lecture et les QR privés.** Toute personne qui les obtient peut voir la partie et demander un changement de cadrage lorsque les commandes sont disponibles.
 
+### Certificats HTTPS
+
+Le [répertoire de données de Caddy](https://caddyserver.com/docs/conventions#data-directory) contient les certificats, les clés privées et les comptes ACME utilisés pour les obtenir. Le cluster conserve ces fichiers dans le Secret `lol/caddy-storage`. Un répertoire `hostPath` dépendrait du disque du nœud, que le pool peut remplacer. Le Secret reste disponible sur un nouveau nœud qui reprend **la même IPv4**. Il ne nécessite aucun disque Block Storage.
+
+1. Le déploiement crée le Secret sans déclarer son champ `data`. Les applications suivantes préservent les entrées. Le [script de construction des manifestes](../scripts/k8s-components.ps1) insère le [programme de stockage](../k8s/caddy-storage.py) dans la ConfigMap et le prend en compte dans l’empreinte du pod.
+2. Le [conteneur annexe natif](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/) lit l’IPv4 du nœud et restaure son entrée dans `/data/caddy`, un volume de travail en mémoire. La sonde de démarrage attend la fin de la restauration et la préparation du Caddyfile. Une adresse encore inconnue commence à vide. Une lecture refusée ou une sauvegarde invalide bloque le démarrage.
+3. Toutes les trois secondes et à l’arrêt normal, le conteneur vérifie les changements. Il écarte les verrous, vérifie les paires TLS et relit les fichiers avant l’envoi. Un `PATCH` HTTPS limité à l’entrée de cette IPv4 préserve les autres workers. Le pod devient prêt après la restauration ou la sauvegarde d’au moins un certificat. Le contrôle HTTPS du site reste indispensable. Les arguments, le manifeste de déploiement et les journaux du programme ne contiennent aucune clé.
+4. En fin de séance, la confirmation de suppression entraîne le retrait du Secret si le cluster répond. La suppression du namespace `lol` ou du cluster efface également la sauvegarde. Un autre cluster doit obtenir ses propres certificats. Le premier remplacement d’un ancien pod sans sauvegarde peut encore nécessiter une émission.
+
+**Contrôle sur le terrain.** À la première émission, vérifiez le message `Stockage Caddy sauvegardé.` dans les journaux de `caddy-storage`. Si le déploiement reste en attente, vérifiez les erreurs d’émission dans `caddy` et de sauvegarde dans `caddy-storage`. Hors renouvellement et hors diffusion, comparez le numéro de série du certificat public avant et après le remplacement du pod sur la même IP, puis testez `/health` et la vidéo. Ne demandez jamais les données du Secret. Une panne brutale avant la première écriture ou un échec persistant du `PATCH` peut perdre les dernières modifications. Surveillez aussi la [limite de 1 Mio par Secret](https://kubernetes.io/docs/concepts/configuration/secret/#size-limit) pour l’ensemble des adresses. L’encodage base64 est réversible. Limitez les accès administratifs et vérifiez le chiffrement au repos du cluster.
+
+**En cas de refus d’émission pour le site**, respectez le délai indiqué par [Let’s Encrypt](https://letsencrypt.org/docs/rate-limits/#new-certificates-per-exact-set-of-identifiers) ou [choisissez un autre nom](REPRENDRE-LE-PROJET.md#changer-le-nom-du-site). Les autres quotas restent applicables.
+
 ### Permissions et incidents
 
 | Compte dans `lol` | Droits accordés par les [rôles Kubernetes](../k8s/rbac.yaml) |
 | --- | --- |
-| `relay` | Le rôle de cluster `lol-node-reader` autorise la lecture (`get`) d’un nœud nommé. Le jeton et le certificat sont montés uniquement dans les conteneurs d’initialisation de MediaMTX et de Caddy. |
+| `relay` | Le rôle de cluster `lol-node-reader` autorise la lecture (`get`) d’un nœud nommé. Seul le conteneur d’initialisation de MediaMTX reçoit le jeton du compte. |
+| `caddy` | Même lecture des nœuds. Le rôle `caddy-storage` autorise uniquement `get` et `patch` sur le Secret nommé `caddy-storage` de `lol`. Seul le conteneur annexe reçoit le jeton. |
 | `api` | Même droit sur les nœuds. Le rôle `pod-reader` ajoute la lecture et la liste (`get` et `list`) des pods dans `lol`. |
 
-Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Ces rôles n’autorisent aucun des deux comptes à lister les nœuds ou à lire les Secrets.
+Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Ces rôles ne permettent de lister ni les nœuds ni les Secrets. Les comptes `relay` et `api` ne peuvent lire aucun Secret via l’API Kubernetes. Le [contrôle d’accès par nom](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources) porte sur le Secret entier. Les conteneurs de stockage partagent cette permission entre workers.
 
 - **Aucun relais prêt.** La création renvoie HTTP 409 sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Vérifiez les permissions et la couverture du [nom interne de l’API Kubernetes](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/#directly-accessing-the-rest-api) par son certificat. Les missions enregistrées et les demandes d’arrêt restent accessibles. Aucune migration automatique de session n’est prévue.
 - **Relais prêt mais vidéo absente.** La sonde TCP 8889 vérifie uniquement l’écoute du port. Sur chaque nouveau nœud, contrôlez le certificat, le routage local par Cilium et le passage du média en 8189.
 - **Nombre de relais.** Le déploiement initial sans HPA vidéo crée par défaut une réplique. La règle d’anti-affinité interdit deux relais sur le même worker. À mode constant, la configuration conserve le nombre de répliques. En mode manuel, ajustez-le hors diffusion si la taille du pool change. Seul le retour du mode HPA au mode manuel retire le HPA vidéo du projet et ajuste les répliques au nombre de workers. Un HPA tiers en conflit bloque l’opération.
-- **Ancien déploiement.** Si un ancien `Deployment` Caddy occupe encore les ports 80 et 443, retirez-le hors diffusion avant d’appliquer le `DaemonSet`. Le remplacement de MediaMTX en mode `Recreate` coupe ses flux. Le remplacement d’un pod Caddy perd ses certificats en `emptyDir`. Évitez les redémarrages en boucle en cas de refus de Let’s Encrypt.
+- **Ancien déploiement.** Si un ancien `Deployment` Caddy occupe encore les ports 80 et 443, retirez-le hors diffusion avant d’appliquer le `DaemonSet`. Le remplacement de MediaMTX en mode `Recreate` coupe ses flux. Évitez les redémarrages en boucle en cas de refus de Let’s Encrypt.
 - **Nœud du site disparu.** Arrêtez les essais et vérifiez l’inventaire. Une ancienne adresse peut déjà appartenir à un autre serveur. N’y envoyez aucun jeton. La vérification des sessions peut bloquer la reconfiguration si l’ancienne adresse ne figure plus dans le cluster. Pour un environnement jetable, préparez une nouvelle séance après suppression contrôlée de l’ancienne.
 
 ## Procédure
@@ -179,7 +193,7 @@ docker push $image
 .\scripts\kubectl.ps1 get pods -n lol -o wide
 ```
 
-10. Vérifiez que les trois composants sont prêts. Dans la suite, remplacez `IP` par l’IPv4 affichée par le script pour le site. Gardez les points de l’adresse et le tiret après le nom du service. Contrôlez séparément la réponse du port de cours, puis le certificat et la découverte du relais en HTTPS.
+10. Vérifiez que les trois composants sont prêts. Dans la suite, remplacez `IP` par l’IPv4 affichée par le script pour le site. Si vous avez ajouté `-Domaine tp2` à `configure-k8s.ps1`, utilisez `apptp2-IP.sslip.io` à la place de `app-IP.sslip.io`. Une reconfiguration sans préfixe conserve le nom existant sur la même IP. Contrôlez séparément la réponse du port de cours, puis le certificat et la découverte du relais en HTTPS.
 
 ```powershell
 Invoke-RestMethod http://IP:30080/health -TimeoutSec 10
@@ -291,7 +305,7 @@ Il autorise `GET`, `HEAD` et les requêtes `POST` sur `/api/v1/query*`. Il bloqu
 L’API d’administration de Prometheus est désactivée. Le rechargement par signal (`ProcessSignal`) évite le [rechargement HTTP de l’opérateur](https://github.com/prometheus-operator/prometheus-operator/blob/v0.95.2/pkg/prometheus/promcfg.go#L1177-L1179).
 
 **Changement d’accès.** Hors diffusion, relancez l’installation avec le nouveau mot de passe pour renouveler les deux accès.
-Un changement dans Grafana seul laisse l’ancien mot de passe sur Prometheus. Le remplacement de Caddy recharge le Secret et peut entraîner une nouvelle émission des certificats.
+Un changement dans Grafana seul laisse l’ancien mot de passe sur Prometheus. Le remplacement de Caddy recharge le Secret d’authentification et restaure les certificats sauvegardés sur cette IP.
 Si la configuration du domaine a changé, vérifiez d’abord les adresses dans `lol-config`. Relancez ensuite l’installation pour actualiser les adresses de Helm.
 
 **Tunnel local facultatif.** Dans un autre terminal, lancez la redirection vers Prometheus, puis ouvrez `http://localhost:9090/targets`.
@@ -527,7 +541,7 @@ Si vous arrivez ici depuis le [guide du test de diffusion](TEST-DIFFUSION.md), c
 3. Depuis la racine du dépôt, lancez l’agent. Saisissez les mêmes `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` que lors de la configuration.
 
 ```powershell
-.\agent.cmd --server https://app-IP.sslip.io
+.\dev\agent.cmd --server https://app-IP.sslip.io
 ```
 
 4. Connectez-vous à l’administration avec `ADMIN_TOKEN`. Attendez l’apparition du poste et sélectionnez-le. Cliquez sur **Tester la diffusion** et attendez **Diffusion en cours**.
@@ -665,19 +679,20 @@ Vérifiez le dépôt Git, le commit courant et le cluster désigné par `.tools\
 Gardez les lanceurs, OBS et les lecteurs ouverts. Depuis la racine du dépôt, lancez la mise à jour.
 
 ```powershell
-.\mettre-a-jour.cmd
+.\seance\mettre-a-jour.cmd
 ```
 
 Le [script de mise à jour](../scripts/mettre-a-jour.ps1) examine les déploiements, la configuration, les deux HPA et les accès déjà en place.
 Il indique les composants à remplacer et les états des diffusions.
 Il vérifie que l’adresse du site appartient encore au cluster avant de consulter `GET /api/admin/sessions` en HTTPS avec le jeton de `lol-secrets`.
-Si la lecture échoue, l’opération s’arrête. Vérifiez le kubeconfig, le domaine, le certificat et la disponibilité du site.
+En cas d’indisponibilité de l’ancien site lors d’un **changement de nom explicite** (`-Domaine tp2`), le script tente la même lecture dans le pod API. Cette solution de secours nécessite le droit `pods/exec` du compte de déploiement et les commandes `timeout`, `bash` et `cat` dans l’image API. La requête authentifiée reste sur `127.0.0.1:8080`. Si le contrôle échoue, l’opération s’arrête. Vérifiez le kubeconfig, le domaine, le certificat et la disponibilité du site.
 
 | Changement détecté | Effet attendu |
 | --- | --- |
 | Aucun changement des modèles de pods | « Aucun redémarrage nécessaire ». La construction et la publication de l’image ont quand même lieu. Les pods existants sont conservés. |
 | Site ou API | Kubernetes prépare un nouveau pod, attend la sonde `/health` puis retire l’ancien. Prévoyez la capacité d’un pod supplémentaire (`maxSurge: 1`, `maxUnavailable: 0`). PostgreSQL conserve les sessions. |
-| Caddy | Les lecteurs déjà connectés échangent directement avec le relais sur 8189. Les nouveaux chargements et les échanges de connexion peuvent attendre quelques secondes, davantage si la réémission du certificat tarde. |
+| Caddy | Les lecteurs déjà connectés échangent directement avec le relais sur 8189. Les nouveaux chargements et les échanges de connexion peuvent attendre pendant la restauration ou la première émission. |
+| Changement de `APP_DOMAIN` par `-Domaine` | MediaMTX doit autoriser la nouvelle origine. Le relais et Caddy sont remplacés. Arrêtez les directs avant la commande, puis [renouvelez le code invité](#donner-laccès-au-poste-de-diffusion) pour distribuer la nouvelle adresse. |
 | Supervision | Le tableau de bord est comparé séparément. Helm compare les valeurs de `mon` et `adapt` et met à jour uniquement les releases concernées. Grafana réutilise `obs/grafana-admin`. L’empreinte de Prometheus est conservée. Si `obs` est absent, la supervision reste absente. |
 | MediaMTX | Un remplacement des relais coupe les flux. En présence d’une session `Starting`, `Streaming` ou `Stopping`, le script sort avec le code 1 avant construction, publication ou écriture dans le cluster. Une session `Queued` seule ne bloque pas. |
 
@@ -685,7 +700,7 @@ Si la lecture échoue, l’opération s’arrête. Vérifiez le kubeconfig, le d
 Évitez toute nouvelle observation pendant l’intervention. Si vous acceptez explicitement la coupure de tous les flux concernés, utilisez l’option suivante.
 
 ```powershell
-.\mettre-a-jour.cmd -AccepterCoupure
+.\seance\mettre-a-jour.cmd -AccepterCoupure
 ```
 
 Cette option ne contourne pas un échec de lecture des sessions.
@@ -712,30 +727,30 @@ Les scénarios suivants utilisent des données fictives sous Windows.
 Conservez l’option `-Simulation`. Elle évite les appels au fournisseur et au cluster, ainsi que l’écriture des plans, du kubeconfig et du presse-papiers.
 
 ```powershell
-.\demarrer-seance.cmd -Simulation
-.\demarrer-seance.cmd -Simulation -GenerationSimulation N
-.\demarrer-seance.cmd -Simulation -ReponseSimulation N
-.\demarrer-seance.cmd -Simulation -ClusterPresentSimulation
-.\mettre-a-jour.cmd -Simulation
-.\mettre-a-jour.cmd -Simulation -ApiModifieeSimulation -CaddyModifieSimulation
-.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation -AccepterCoupure
-.\terminer-seance.cmd -Simulation
-.\terminer-seance.cmd -Simulation -ClusterAbsentSimulation
+.\seance\demarrer.cmd -Simulation
+.\seance\demarrer.cmd -Simulation -GenerationSimulation N
+.\seance\demarrer.cmd -Simulation -ReponseSimulation N
+.\seance\demarrer.cmd -Simulation -ClusterPresentSimulation
+.\seance\mettre-a-jour.cmd -Simulation
+.\seance\mettre-a-jour.cmd -Simulation -ApiModifieeSimulation -CaddyModifieSimulation
+.\seance\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation -AccepterCoupure
+.\seance\terminer.cmd -Simulation
+.\seance\terminer.cmd -Simulation -ClusterAbsentSimulation
 ```
 
 Trois scénarios supplémentaires doivent s’arrêter avec le code 1. Vérifiez successivement le rappel de suppression après un échec de création, le blocage d’un remplacement de relais avec trois diffusions actives et la suspension du nettoyage quand l’état contient encore des ressources.
 
 ```powershell
-.\demarrer-seance.cmd -Simulation -EchecApplySimulation
-.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation
-.\terminer-seance.cmd -Simulation -StateNonVideSimulation
+.\seance\demarrer.cmd -Simulation -EchecApplySimulation
+.\seance\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation
+.\seance\terminer.cmd -Simulation -StateNonVideSimulation
 ```
 
 Le [script de contrôle](../scripts/test-kapsule-offline.ps1) propose plusieurs niveaux.
 
 | Option de `-Check` | Contrôle |
 | --- | --- |
-| `Simulation` | Scénarios de mise à jour, lancement, retrait de la supervision et examen du texte des règles Caddy. Sans Docker. |
+| `Simulation` | Scénarios de mise à jour et de lancement, préfixes, retrait des Secrets, examen du script injecté et des règles Caddy. Sans Docker. Le [test de restauration TLS](REPRENDRE-LE-PROJET.md#contrôles-hors-ligne-et-hors-cluster) se lance séparément. |
 | `Manifests` | Validation kubeconform des manifestes et validation par Caddy de trois configurations. |
 | `Helm` | Rendu des deux charts et contrôle des paramètres et des schémas disponibles. Relevez les ressources ignorées. |
 | `MediaMTX` | Présence du compteur de débit sur un relais local temporaire. |

@@ -9,8 +9,8 @@ Repérez la dernière étape réussie. Une recherche peut aboutir sans que le cl
 Sur Windows, ouvrez PowerShell à la racine du projet. Utilisez la première commande pour le client LoL et la seconde pour OBS ouvert. Elles ne démarrent aucune diffusion.
 
 ```powershell
-.\agent.cmd --diagnostic
-.\agent.cmd --obs-diagnostic
+.\dev\agent.cmd --diagnostic
+.\dev\agent.cmd --obs-diagnostic
 ```
 
 | Symptôme | Action |

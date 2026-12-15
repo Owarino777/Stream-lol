@@ -21,7 +21,7 @@ Ce parcours suppose un relais qui accepte la publication et la lecture des chemi
 3. Depuis la racine du dépôt, lancez le site. L’adresse d’écoute ci-dessous couvre toutes les interfaces. Utilisez-la uniquement sur un réseau privé de confiance avec pare-feu adapté.
 
 ```powershell
-.\web.cmd -TestStreamOnly -ListenAddress 0.0.0.0
+.\dev\web.cmd -TestStreamOnly -ListenAddress 0.0.0.0
 ```
 
 4. Saisissez les [trois jetons distincts](WEB-ET-OBS.md#démarrer-le-site-et-connecter-un-agent) dans les champs masqués. Aucune clé Riot n’est requise.
@@ -29,7 +29,7 @@ Ce parcours suppose un relais qui accepte la publication et la lecture des chemi
 6. Dans un deuxième terminal à la racine, connectez l’agent. Utilisez les mêmes jetons d’agent et de publication que sur le site.
 
 ```powershell
-.\agent.cmd --server http://localhost:5080
+.\dev\agent.cmd --server http://localhost:5080
 ```
 
 7. Ouvrez `http://localhost:5080` sur le PC. Connectez-vous avec le jeton administrateur. Attendez l’apparition du poste. **LoL non prêt** est normal pour ce test.

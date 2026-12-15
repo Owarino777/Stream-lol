@@ -21,9 +21,11 @@ Consultez [l’architecture et le lexique](docs/ARCHITECTURE.md) ou [les validat
 
 ## Par où commencer ?
 
-- **[Regarder une partie](docs/INSTALLATION-PROF.md)** — Ouvrez un direct ou utilisez le code invité pour lancer votre propre observation.
-- **[Organiser une séance](docs/GUIDE-SEANCE.md)** — Préparez votre première installation, démarrez Kapsule et supprimez les ressources après usage.
-- **[Développer](docs/REPRENDRE-LE-PROJET.md)** — Repartez d’un dépôt neuf, essayez le projet en local, puis compilez et testez.
+- **[Regarder une partie](docs/INSTALLATION-PROF.md)** — Ouvrez le lien du direct dans un navigateur. Avec un code invité, lancez votre propre observation depuis la racine avec `lol-watch.cmd` sous Windows ou `lol-watch.command` sur Mac (`bash lol-watch.sh` dans le terminal).
+- **[Organiser une séance](docs/GUIDE-SEANCE.md)** — Sous Windows, utilisez `seance\demarrer.cmd`, `seance\mettre-a-jour.cmd` et `seance\terminer.cmd` pour créer, mettre à jour et supprimer les ressources Kapsule.
+- **[Développer](docs/REPRENDRE-LE-PROJET.md)** — Pour un [essai local complet](docs/TEST-LOCAL.md), suivez les étapes du dossier [installer](installer/). Pour démarrer les composants séparément, utilisez `dev\web.cmd` et `dev\agent.cmd`. Sans option, ce dernier ouvre le [menu local](docs/WEB-ET-OBS.md#diagnostiquer-lol-et-utiliser-le-menu-local).
+
+Les anciens raccourcis Windows à la racine redirigent vers les nouveaux chemins pendant une version.
 
 ## Limites à connaître
 

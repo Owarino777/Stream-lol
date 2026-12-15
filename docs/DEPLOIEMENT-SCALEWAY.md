@@ -135,7 +135,7 @@ ssh -i .tools\ssh\lol-watch deployer@IP "cd /opt/lol-watch && docker compose --e
 3. Ouvrez LoL à l’accueil et activez le serveur WebSocket authentifié d’OBS. Connectez l’agent dans un deuxième terminal.
 
    ```powershell
-   .\agent.cmd --server WEB_URL
+   .\dev\agent.cmd --server WEB_URL
    ```
 
 4. Saisissez les jetons agent et publication aux invites masquées. Le mot de passe OBS vient de sa configuration locale.

@@ -6,6 +6,12 @@ Cet historique suit les changements du dépôt. Les dates ne désignent pas des 
 
 ## 15 décembre 2026
 
+### Fiabilité et lanceurs
+
+- Caddy [sauvegarde ses certificats et ses comptes ACME](docs/DEPLOIEMENT-KUBERNETES.md#certificats-https) par IPv4 dans `lol/caddy-storage`. Un nouveau pod retrouve les fichiers de sa machine pendant la vie du cluster. La fin de séance retire le Secret après confirmation.
+- [Le préfixe facultatif](docs/REPRENDRE-LE-PROJET.md#changer-le-nom-du-site) `-Domaine` permet de changer le nom du site au démarrage, à la configuration et à la mise à jour. Le remplacement du relais reste soumis au contrôle des directs.
+- Les trois lanceurs `lol-watch.*` restent à la racine. Les commandes de [séance](docs/GUIDE-SEANCE.md) passent dans `seance/`. Le [menu local et les outils de développement](docs/WEB-ET-OBS.md) passent dans `dev/`. Les cinq anciens noms Windows redirigent pendant une version.
+
 ### Caméra et postes de diffusion
 
 - Le [lanceur](docs/INSTALLATION-PROF.md#piloter-la-caméra) propose le suivi d’un champion, le cadrage, l’affichage et la lecture selon les fonctions disponibles dans le jeu. **H** affiche l’aide. **S** garde la priorité pour arrêter l’observation.

@@ -6,7 +6,7 @@ Les séances du cours sont terminées. Ce document centralise les validations. C
 
 **Le parcours le mieux documenté pour reprendre le projet est l’essai local sous Windows.** Le 14 décembre, un téléphone a lu la partie d’un ami sur le même Wi-Fi. Le 4 décembre, l’enseignant a aussi validé une lecture mobile sur la machine virtuelle puis sur Kapsule avec un relais fixe.
 
-**La chaîne Kapsule actuelle reste à valider de bout en bout.** Le 15 décembre, la délivrance d’un certificat a échoué. Les changements de domaines, les commandes caméra et la mise à jour en cours de diffusion sont présents dans le dépôt. Leur intégration dans le code ne démontre pas leur fonctionnement en situation réelle.
+**La chaîne Kapsule actuelle reste à valider de bout en bout.** Le 15 décembre, la délivrance d’un certificat a échoué. La [restauration du stockage HTTPS](DEPLOIEMENT-KUBERNETES.md#certificats-https) et le changement de domaine ont été testés hors ligne. Leur fonctionnement sur le cluster, les commandes caméra et la mise à jour en cours de diffusion restent à vérifier en séance.
 
 ## Résultats sur le poste et sur téléphone
 

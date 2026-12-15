@@ -121,7 +121,7 @@ Ouvrez `web_url` en HTTPS. Vérifiez la réponse HTTP 200 sur `/health` et conne
 Pour contrôler la présence d’un [poste de diffusion](INSTALLATION-PROF.md), ouvrez LoL et OBS puis remplacez `WEB_URL` par la valeur de `web_url`.
 
 ```powershell
-.\agent.cmd --server WEB_URL
+.\dev\agent.cmd --server WEB_URL
 ```
 
 Saisissez les jetons agent et publication. Vérifiez que le poste apparaît dans **Postes connectés**.

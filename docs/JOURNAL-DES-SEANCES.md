@@ -97,7 +97,7 @@ Ces contrôles s’appliquent aux fichiers de cette date. La supervision des pag
 
 D’après l’[historique des changements](../CHANGELOG.md), le contrôle HTTPS du démarrage échouait. Caddy recevait une réponse HTTP 429 de Let’s Encrypt pour `app.IP.sslip.io`. Des créations successives avaient réutilisé la même adresse publique. Le journal de l’époque indique une limite atteinte de cinq certificats pour le même nom sur sept jours.
 
-Les noms du site et de la vidéo sont passés à `app-IP.sslip.io` et `video-IP.sslip.io`. Les points entre les quatre nombres de l’adresse restent en place. Le changement de nom ne protège pas des réémissions ultérieures. Les certificats stockés dans les pods Caddy sont perdus au remplacement de ces pods.
+Les noms du site et de la vidéo sont passés à `app-IP.sslip.io` et `video-IP.sslip.io`. Les points entre les quatre nombres de l’adresse restent en place. Lors de cet essai, le remplacement d’un pod Caddy effaçait ses certificats. La [sauvegarde dans le cluster](DEPLOIEMENT-KUBERNETES.md#certificats-https) a été ajoutée depuis. Sa validation en séance reste à faire.
 
 ### Modifications enregistrées dans Git
 

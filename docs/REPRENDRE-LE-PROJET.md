@@ -42,7 +42,7 @@ Cochez uniquement les lignes de votre parcours. Exécutez les commandes depuis l
 
 - [ ] Installez le kit de développement (SDK) .NET indiqué dans [global.json](../global.json). Prévoyez un accès à NuGet pour télécharger les dépendances.
 - [ ] Pour le lecteur, installez Node.js avec son lanceur de tests intégré. Pour les essais de persistance, préparez un serveur PostgreSQL local et une base jetable.
-- [ ] Pour les simulations de séance, utilisez le clone Git et Windows PowerShell. Les contrôles de rendu des manifestes nécessitent aussi Docker.
+- [ ] Pour les simulations de séance, utilisez le clone Git et Windows PowerShell. Le test local de restauration des certificats utilise aussi Python 3.10+ et OpenSSL (inclus avec Git pour Windows à son emplacement standard). Les contrôles de rendu des manifestes nécessitent Docker.
 
 ## 1. Essai local sur un seul PC
 
@@ -132,7 +132,7 @@ Ne placez aucun secret dans ce fichier. Le moteur par défaut est `PostgreSQL-16
 ### Créer et ouvrir les accès
 
 ```powershell
-.\demarrer-seance.cmd
+.\seance\demarrer.cmd
 ```
 
 1. Prévoyez environ 20 minutes. Saisissez les deux clés Scaleway et le mot de passe PostgreSQL. Conservez-les pour la suppression. Le script demande ensuite si vous souhaitez générer les jetons.
@@ -154,12 +154,20 @@ Le script de séance ne propose pas de mode sans Riot. Pour un cluster de test a
 3. Pour publier une nouvelle version, vérifiez le commit courant et le fichier de connexion `.tools/kubeconfig-lol.yaml`. Gardez le direct ouvert et lancez la mise à jour depuis le PC organisateur.
 
 ```powershell
-.\mettre-a-jour.cmd
+.\seance\mettre-a-jour.cmd
 ```
 
 L’image du site provient du **commit courant**. Les modifications locales du site en sont exclues. Les manifestes et les réglages de supervision proviennent du dossier de travail. Cette commande conserve les jetons et l’échéance du code. Elle ne renouvelle pas la clé Riot et ne met pas à jour les agents déjà ouverts.
 
 Si le remplacement de MediaMTX est bloqué, attendez la fin des directs. Un changement de Caddy peut retarder les nouvelles connexions. Après **Mise à jour terminée**, vérifiez la continuité sur la même session et l’ouverture d’un autre lecteur. Consultez [les effets par composant](DEPLOIEMENT-KUBERNETES.md#mettre-à-jour-pendant-une-séance).
+
+### Changer le nom du site
+
+Le [stockage de Caddy](DEPLOIEMENT-KUBERNETES.md#certificats-https) survit aux remplacements de pods dans le même cluster. Un cluster recréé repart à vide, même si le fournisseur réattribue l’IP. Si le quota touche le nom du site, respectez le délai indiqué ou choisissez un préfixe court, par exemple `tp2`. Seuls les caractères `a` à `z` et `0` à `9` sont admis, de 1 à 8 caractères. Le nom devient `apptp2-IP.sslip.io`.
+
+- **Avant la création**, vous pouvez lancer `.\seance\demarrer.cmd -Domaine tp2`. Si le démarrage précédent s’est arrêté avant la remise des accès, gardez le même état Terraform. Hors diffusion, réutilisez cette commande, choisissez **N** à la proposition de mise à jour pour refaire le démarrage complet et relisez le plan. Conservez les mêmes accès à l’infrastructure. Ce parcours renouvelle les accès applicatifs si vous les régénérez.
+- **En séance**, arrêtez les directs avant `.\seance\mettre-a-jour.cmd -Domaine tp2`. Le changement d’origine remplace MediaMTX et Caddy. Attendez la vérification HTTPS de la nouvelle adresse puis lancez `.\scripts\access-code.ps1`. Le code précédent contient l’ancienne adresse. Partagez le nouveau code en privé et rouvrez chaque lanceur avec `.\lol-watch.cmd -NouveauCode` ou `bash lol-watch.command --nouveau-code` sur Mac. Le site conserve le jeton admin.
+- **Ensuite**, une mise à jour sans `-Domaine` conserve le nom en service. Les domaines vidéo, Grafana et Prometheus sont indépendants. Si l’un d’eux est limité, attendez le délai communiqué pour ce nom.
 
 ### Terminer et supprimer les ressources
 
@@ -167,11 +175,11 @@ Si le remplacement de MediaMTX est bloqué, attendez la fin des directs. Un chan
 2. Lancez la commande suivante, y compris si la création a échoué après confirmation.
 
 ```powershell
-.\terminer-seance.cmd
+.\seance\terminer.cmd
 ```
 
 3. Saisissez les deux clés Scaleway et le mot de passe PostgreSQL. Si le cluster répond, le script tente de retirer la supervision **avant** de demander la confirmation Terraform.
-4. Relisez le plan de suppression. Un déploiement complet compte six ressources gérées. Un démarrage partiel peut en laisser moins. Confirmez par **O** uniquement pour les ressources de cette séance. **N** laisse l’infrastructure en place.
+4. Relisez le plan de suppression. Un déploiement complet compte six ressources gérées. Un démarrage partiel peut en laisser moins. Confirmez par **O** uniquement pour les ressources de cette séance. Si le cluster répond, le script retire alors `lol/caddy-storage` avant la destruction. **N** laisse la sauvegarde et l’infrastructure en place.
 5. Attendez **State Terraform vide** et **Séance terminée**. Le script conserve le fichier d’état courant et retire les deux plans de séance, la sauvegarde d’état et le fichier de connexion au cluster.
 
 ### Contrôler la facturation
@@ -187,7 +195,7 @@ Si le remplacement de MediaMTX est bloqué, attendez la fin des directs. Un chan
 | --- | --- |
 | Le démarrage détecte une séance active | Choisissez **O** pour la mise à jour. **N** poursuit le démarrage complet avec risque de coupure et renouvellement du code. |
 | Erreur de version ou de quota après confirmation | Gardez le dossier. Vérifiez les ressources déjà créées. Si vous abandonnez l’essai, exécutez la procédure de fin immédiatement. |
-| Certificat ou contrôle HTTPS en échec | Contrôlez les domaines avec tiret, la résolution des noms et les ports 80 et 443. En cas de quota de certificats atteint, évitez les recréations en boucle. Consultez le [journal](JOURNAL-DES-SEANCES.md). |
+| Certificat ou contrôle HTTPS en échec | Contrôlez les domaines, la résolution des noms et les ports 80 et 443. En cas de quota confirmé, évitez les recréations en boucle. Suivez la procédure pour [changer le nom du site](#changer-le-nom-du-site). |
 | Code invité perdu ou expiré | Arrêtez les directs avant de [renouveler le code](DEPLOIEMENT-KUBERNETES.md#donner-laccès-au-poste-de-diffusion). Le nouveau code remplace l’ancien pour tout le groupe. L’expiration seule laisse au titulaire 30 min pour demander l’arrêt dans le même lanceur. |
 | Cluster inaccessible ou suppression interrompue | Gardez les fichiers. Relancez la procédure de fin depuis le même dossier après correction. Terraform peut continuer si le cluster ne répond plus. Si l’état manque ou ne correspond pas au projet, identifiez d’abord les ressources dans la console. Ne recréez pas un cluster pour les supprimer. |
 
@@ -203,7 +211,9 @@ Les guides [machine virtuelle](DEPLOIEMENT-SCALEWAY.md) et [Serverless](DEPLOIEM
 | [Agent](../src/LoLWatch.Agent/) | Console, interface du client LoL, caméra, OBS et traitement des missions. |
 | [Web](../src/LoLWatch.Web/) | API ASP.NET Core, sessions, choix du relais, génération des QR et pages du navigateur. |
 | [Tests](../tests/) | Tests .NET xUnit et simulation JavaScript du lecteur. |
-| [Installer](../installer/) et [scripts](../scripts/) | Installation locale, lanceurs et opérations de séance. |
+| [dev](../dev/) | `dev\web.cmd` démarre le site. `dev\agent.cmd` ouvre le menu local sans option ou lance l’agent avec les options indiquées. |
+| [seance](../seance/) et [scripts](../scripts/) | Commandes Windows de séance et scripts PowerShell associés. |
+| [installer](../installer/) | Installation locale et préparation du lanceur invité sous Windows. |
 | [Infra Kapsule](../infra-kapsule/), [Kubernetes](../k8s/) et [k6](../k6/) | Ressources cloud, déploiement des services et scénario de charge. |
 | [Variantes](../infra/) et [configuration du relais](../deploy/) | Machine virtuelle, conteneur Serverless et configuration Compose. |
 
@@ -264,14 +274,13 @@ finally {
 Sous Windows, faites une répétition sans compte, sans Docker et sans réseau. Les scénarios utilisent des données fictives. Conservez l’option `-Simulation` sur chacune des trois commandes de séance.
 
 ```powershell
-.\demarrer-seance.cmd -Simulation
-.\mettre-a-jour.cmd -Simulation
-.\terminer-seance.cmd -Simulation
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-access-code.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-kapsule-offline.ps1 -Check Simulation
+.\seance\demarrer.cmd -Simulation
+.\seance\mettre-a-jour.cmd -Simulation
+.\seance\terminer.cmd -Simulation
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-fiabilite.ps1
 ```
 
-Le dernier contrôle inclut [les scénarios de mise à jour](../scripts/test-k8s-update.ps1). Recherchez les messages `[OK]` et un code de sortie nul. Les simulations ne prouvent ni l’accès au compte, ni l’obtention des certificats, ni la continuité du direct.
+Le [contrôle de fiabilité](../scripts/test-fiabilite.ps1) vérifie les redirections, les codes invités et la suite `test-kapsule-offline.ps1 -Check Simulation`, dont [les scénarios de mise à jour](../scripts/test-k8s-update.ps1), les préfixes et le retrait du Secret après confirmation. Le [test du stockage](../scripts/test-caddy-storage.py) génère une paire TLS éphémère dans un répertoire temporaire, restaure une copie sur un nouveau pod simulé et vérifie l’absence de clés dans les sorties. Recherchez les messages `[OK]` et un code de sortie nul. Les simulations ne prouvent ni l’accès au compte, ni l’obtention des certificats, ni la continuité du direct.
 
 Pour les vérifications **hors cluster avec Docker**, prévoyez le téléchargement des images, schémas et paquets Helm. Le contrôle Terraform exige le fournisseur Linux déjà installé dans `infra-kapsule/.terraform/providers`. Si le cache manque, initialisez le module une fois avec la première commande. Cette initialisation utilise le réseau pour récupérer le fournisseur.
 

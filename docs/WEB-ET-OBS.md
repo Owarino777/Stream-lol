@@ -15,7 +15,7 @@ Pour une première partie, suivez le [guide du spectateur](INSTALLATION-PROF.md)
 
 Les trois modes connectés partagent un verrou par compte utilisateur sur le poste. Une seule instance peut recevoir des missions. **Ctrl+C** déconnecte l’agent et peut laisser ouverts le jeu et la diffusion. Terminez toujours la session avant de fermer le terminal.
 
-Les exemples utilisent PowerShell à la racine du dépôt. Les fichiers `.cmd` sont propres à Windows. Les lanceurs de développement `agent.cmd` et `web.cmd` cherchent d’abord `.tools\dotnet\dotnet.exe`, puis la commande `dotnet`. Sur Mac, utilisez le [lanceur invité](INSTALLATION-PROF.md) ou le SDK .NET indiqué dans [global.json](../global.json) pour appeler directement le projet de l’agent.
+Les exemples utilisent PowerShell à la racine du dépôt. Les fichiers `.cmd` sont propres à Windows. Les lanceurs de développement `dev\agent.cmd` et `dev\web.cmd` cherchent d’abord `.tools\dotnet\dotnet.exe`, puis la commande `dotnet`. Sur Mac, utilisez le [lanceur invité](INSTALLATION-PROF.md) ou le SDK .NET indiqué dans [global.json](../global.json) pour appeler directement le projet de l’agent.
 
 ```bash
 dotnet run --project src/LoLWatch.Agent -c Release -- --help
@@ -27,7 +27,7 @@ dotnet run --project src/LoLWatch.Agent -c Release -- --help
 2. Vérifiez la connexion à la LCU, l’interface locale du client LoL. Le diagnostic ne demande aucune clé Riot et ne lance ni ne ferme de partie.
 
 ```powershell
-.\agent.cmd --diagnostic
+.\dev\agent.cmd --diagnostic
 ```
 
 À l’accueil, vérifiez que le diagnostic affiche `LCU joignable. État : Accueil.` Le client crée un fichier nommé `lockfile` contenant son port et ses identifiants locaux. Ne le fabriquez pas et ne le partagez pas. L’agent le relit pour obtenir les paramètres de connexion à jour.
@@ -40,14 +40,14 @@ dotnet run --project src/LoLWatch.Agent -c Release -- --help
 Pour une autre installation, indiquez le fichier complet. Ajoutez la même option pour utiliser le menu. Le lanceur Windows avec code invité accepte `-Lockfile`.
 
 ```powershell
-.\agent.cmd --diagnostic --lockfile "D:\Riot Games\League of Legends\lockfile"
-.\agent.cmd --lockfile "D:\Riot Games\League of Legends\lockfile"
+.\dev\agent.cmd --diagnostic --lockfile "D:\Riot Games\League of Legends\lockfile"
+.\dev\agent.cmd --lockfile "D:\Riot Games\League of Legends\lockfile"
 ```
 
 3. Pour une installation standard, ouvrez le menu sans option.
 
 ```powershell
-.\agent.cmd
+.\dev\agent.cmd
 ```
 
 | Choix | Action |
@@ -111,19 +111,19 @@ Même en mode serveur sans invite, l’agent tente de préparer la caméra dès 
 Ouvrez OBS puis contrôlez la connexion sans lancer de partie ni de diffusion.
 
 ```powershell
-.\agent.cmd --obs-diagnostic
+.\dev\agent.cmd --obs-diagnostic
 ```
 
 Pour une publication manuelle, sélectionnez vous-même le profil `LoL Watch` et préparez la scène du même nom. Ajoutez directement une **Capture de fenêtre** ou une **Capture de jeu** ciblant la fenêtre précise. Ajustez-la à l’écran et désactivez les autres sources. Le relais doit accepter le chemin `/test`. Avec le relais sécurisé de Compose, fournissez `MEDIAMTX_PUBLISH_TOKEN` dans l’environnement de l’agent.
 
 ```powershell
-.\agent.cmd --obs-start http://localhost:8889/test/whip
+.\dev\agent.cmd --obs-start http://localhost:8889/test/whip
 ```
 
 Cette commande modifie la destination du profil dédié. Le protocole WHIP sert à publier vers le relais. Vérifiez l’envoi puis, **uniquement si le flux actif est toujours le vôtre**, arrêtez cet essai.
 
 ```powershell
-.\agent.cmd --obs-stop
+.\dev\agent.cmd --obs-stop
 ```
 
 L’arrêt manuel ne vérifie pas la destination. Pour une session web, utilisez **Arrêter** sur sa carte. L’agent compare alors la destination active à celle de la mission avant de couper le flux.
@@ -133,7 +133,7 @@ L’arrêt manuel ne vérifie pas la destination. Pour une session web, utilisez
 Depuis la racine du projet, démarrez le serveur web de développement. Préparez séparément un relais MediaMTX compatible, ou utilisez la [pile Compose](#docker-compose) pour lancer les deux services ensemble. N’exécutez pas deux serveurs sur le même port.
 
 ```powershell
-.\web.cmd
+.\dev\web.cmd
 ```
 
 Le script lit les variables disponibles ou demande les valeurs manquantes en saisie masquée. Gardez les jetons dans un gestionnaire de mots de passe. Choisissez trois jetons distincts de 16 à 256 caractères parmi les lettres ASCII, les chiffres, le tiret et le tiret bas.
@@ -150,7 +150,7 @@ Indiquez comme `MEDIAMTX_PUBLIC_URL` l’origine du relais accessible au lecteur
 Dans un deuxième terminal, connectez l’agent au site. Saisissez les mêmes jetons d’agent et de publication. Pour une invite de joueur en mode réel, ajoutez `--watch`.
 
 ```powershell
-.\agent.cmd --server http://localhost:5080
+.\dev\agent.cmd --server http://localhost:5080
 ```
 
 Ouvrez `http://localhost:5080` sur le PC. Collez le jeton administrateur dans **Clé d’accès administrateur** puis cliquez sur **Se connecter**. Refusez son enregistrement et utilisez **Se déconnecter** après l’essai. La déconnexion ne termine aucune observation.
