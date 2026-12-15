@@ -2,6 +2,8 @@
 
 Le site fonctionne **uniquement pendant la séance**. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
 
+Pour consulter Grafana et Prometheus depuis un ordinateur ou un téléphone, demandez les deux adresses HTTPS au responsable de la séance et les identifiants par un canal privé.
+
 Le **code invité est valable 4 heures par défaut** à partir de sa création par l’organisateur. Gardez-le confidentiel. Collez-le uniquement dans la saisie masquée du lanceur et ne le montrez jamais dans une capture d’écran. Si l’organisateur génère un nouveau code, le précédent cesse de fonctionner pour tout le groupe.
 
 Le site accepte **6 observations simultanées par défaut**, à raison d’une par poste. Chaque personne utilise son lanceur et son propre QR.

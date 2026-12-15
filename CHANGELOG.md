@@ -2,6 +2,11 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Grafana et Prometheus sur le web
+
+- Le démarrage de séance affiche les [adresses HTTPS de Grafana et Prometheus](docs/DEPLOIEMENT-KUBERNETES.md#supervision-et-débit-des-relais), accessibles aussi sur téléphone. Les tunnels locaux restent disponibles.
+- Grafana conserve son formulaire de connexion. Caddy protège l’accès web à Prometheus avec les mêmes identifiants et le limite à la consultation. La désinstallation de la supervision retire le Secret contenant le hachage bcrypt.
+
 ## 2026-12-15 — Caméra depuis le téléphone
 
 - Le QR de la diffusion et le lien **Lecteur mobile** donnent accès aux [commandes caméra](docs/INSTALLATION-PROF.md#piloter-la-caméra) quand le jeu les accepte. **Toute personne qui a ce lien peut piloter la caméra.** Les spectateurs partagent le cadrage et le dernier résultat.

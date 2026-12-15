@@ -132,13 +132,13 @@ Sur Windows, utiliser une copie Git du projet avec Docker Desktop en mode Linux 
 2. Relire le plan affiché. Sur un état initial vide, attendre six créations pour la bonne équipe et aucune suppression. À « Créer ces ressources ? (O/N) », seul **O** applique `creation.tfplan`. **N** arrête le lancement avant la création.
 3. Le script extrait le kubeconfig du state local, attend les workers prêts et publie l’image `lol-watch-web:sAAAAMMJJ-<sha court>` du répertoire de travail. Le tag identifie le commit courant, y compris si des modifications locales restent à intégrer. La connexion au registre passe par un [gestionnaire d’identifiants Docker](https://docs.docker.com/reference/cli/docker/login/#credential-helper-protocol) dédié. Il ignore la demande de stockage et fournit la clé au seul registre de cette séance pendant le push.
 4. Le script active le HPA de l’API sans route de charge, attend les déploiements, installe la supervision, active le HPA vidéo, puis vérifie `/health` en HTTPS. Après renouvellement de l’accès invité et déploiement de l’API, transmettre **le code invité** en privé dans les 120 secondes. Si les jetons ont été générés, appuyer ensuite sur Entrée pour copier **le jeton administrateur** et le coller sur le site. Ne jamais le transmettre au groupe. Chaque copie est exclue de l’historique et de la synchronisation Windows et s’efface après 120 secondes si elle est encore en place.
-5. Ouvrir le site affiché. Dans deux terminaux distincts, lancer `.\scripts\grafana.ps1` et `.\scripts\prometheus.ps1`. Vérifier [Grafana](http://localhost:3000) avec le compte `admin`, [les cibles Prometheus](http://127.0.0.1:9090/targets) et le compteur de l’administration. Suivre ensuite les essais du cours ci-dessous.
+5. Ouvrir les trois adresses HTTPS affichées. Vérifier le compteur de l’administration du site, le tableau de bord Grafana et les cibles Prometheus. Les deux outils de supervision utilisent `admin` et le mot de passe Grafana. Les tunnels locaux restent facultatifs (pages 29 et 32).
 
 **Fin de séance.** Arrêter les observations avec **S**, fermer les redirections et lancer [terminer-seance.cmd](../terminer-seance.cmd) ou `.\terminer-seance.cmd`. Le faire aussi après une création interrompue, même si le site ne répond pas. Les deux clés Scaleway et le mot de passe PostgreSQL sont demandés une fois.
 
 Le lanceur retire la supervision **avant** le plan de suppression si le cluster du state répond. Si le cluster manque ou ne répond plus, il poursuit avec Terraform. Relire `suppression.tfplan` puis répondre à « Supprimer ces ressources ? (O/N) ». **N** conserve les ressources Terraform et leur facturation éventuelle. La supervision peut déjà être retirée. **O** applique le plan. Attendre « State Terraform vide » et « Séance terminée ». Le nettoyage retire le kubeconfig, les deux plans de la séance et `terraform.tfstate.backup`, puis déconnecte le registre. Il conserve le state courant. En cas d’alerte, garder tous les fichiers, vérifier l’inventaire et relancer la suppression. Si la supervision n’a pas pu être retirée, contrôler aussi les volumes Helm locaux.
 
-**Répétition hors ligne.** Les commandes suivantes emploient des données factices et vérifient les arguments sans écrire le kubeconfig, les plans ou le presse-papiers. Ajouter `-ReponseSimulation N` pour contrôler un refus.
+**Répétition hors ligne.** Les commandes suivantes emploient des données factices et vérifient les arguments sans écrire le kubeconfig, les plans ou le presse-papiers. Ajouter `-ReponseSimulation N` pour contrôler un refus. Pour vérifier ensemble le démarrage, le retrait du Secret et les règles de Caddy sans Docker, utiliser `.\scripts\test-kapsule-offline.ps1 -Check Simulation`. La validation par Caddy lui-même fait partie de `-Check Manifests` et utilise Docker.
 
 ```powershell
 .\scripts\demarrer-seance.ps1 -Simulation
@@ -216,16 +216,29 @@ La clé de publication reste commune. Pour `session-…`, MediaMTX exige égalem
 
 ### Page 29 · Installer la supervision et ouvrir Prometheus · 3 à 10 min par chart
 
-Utiliser le kubeconfig du TP avec des droits sur les rôles de cluster et les définitions de ressources personnalisées (CRD). Éviter toute installation concurrente de l'opérateur pendant l'inventaire des [dix CRD du chart](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-96.2.1/charts/kube-prometheus-stack/README.md#uninstall-helm-chart). Le script crée le namespace dédié `obs` avec le label `lol-watch-monitoring=true`. Un namespace préexistant sans ce label provoque un refus. Le mot de passe Grafana (16 caractères minimum) est saisi masqué. Le Secret `grafana-admin` passe sur l'entrée standard de kubectl. Seul son numéro de version est transmis à Helm pour renouveler le pod Grafana si les identifiants changent.
+Après le déploiement de la page 28, utiliser le kubeconfig du TP avec des droits sur les rôles de cluster et les définitions de ressources personnalisées (CRD). Éviter toute installation concurrente de l'opérateur pendant l'inventaire des [dix CRD du chart](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-96.2.1/charts/kube-prometheus-stack/README.md#uninstall-helm-chart). Le script crée le namespace dédié `obs` avec le label `lol-watch-monitoring=true`. Un namespace préexistant sans ce label provoque un refus.
+
+Choisir un **mot de passe réservé à la séance** (16 caractères minimum, [72 octets UTF-8 maximum pour bcrypt](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword)). La saisie est masquée. Le script fournit le mot de passe à Caddy par l’entrée standard pour calculer le hachage bcrypt. Il transmet à kubectl les Secrets `obs/grafana-admin` et `lol/prometheus-auth` par l’entrée standard. Le second contient uniquement le hachage. Helm reçoit le numéro de version du premier pour renouveler le pod Grafana en cas de changement.
 
 ```powershell
 .\scripts\install-monitoring.ps1
 .\scripts\helm.ps1 list -n obs
 .\scripts\kubectl.ps1 get pods,svc,pvc -n obs
 .\scripts\kubectl.ps1 wait --for=condition=Ready pod -l app.kubernetes.io/name=prometheus -n obs --timeout=3m
-# Dans un autre terminal
-.\scripts\prometheus.ps1
 ```
+
+**Accès web depuis un ordinateur ou un téléphone.** Reprendre les adresses affichées en fin de démarrage. Dans les exemples, remplacer `IP` par l’IPv4 du site `app-IP.sslip.io`, en gardant les points de l’adresse et le tiret après le nom du service. Le Caddy de ce seul worker sert les deux domaines définis dans `lol-config`.
+
+| Adresse | Connexion | Service interne dans `obs` |
+| --- | --- | --- |
+| `https://prometheus-IP.sslip.io/targets` | Fenêtre d’authentification HTTP du navigateur, gérée par Caddy | `prometheus-operated:9090` |
+| `https://grafana-IP.sslip.io` | Formulaire de connexion de Grafana | `mon-grafana:80` |
+
+Utiliser **`admin` et le même mot de passe Grafana** pour les deux adresses. Ce compte donne des droits d’administration dans Grafana. Transmettre le mot de passe à l’enseignant en privé, séparément des liens. Garder le code invité et les jetons du site pour leurs usages respectifs.
+
+Prometheus ne vérifie pas lui-même les identifiants. Caddy impose [`basic_auth`](https://caddyserver.com/docs/caddyfile/directives/basic_auth) sur le domaine public, retire l’en-tête `Authorization` avant transmission et limite la consultation à `GET`, `HEAD` et aux requêtes `POST` sur `/api/v1/query*`. Il bloque `/api/v1/admin` et ses sous-chemins. L’API d’administration est désactivée. Le rechargement par signal (`ProcessSignal`) évite que [l’opérateur active le rechargement HTTP](https://github.com/prometheus-operator/prometheus-operator/blob/v0.95.2/pkg/prometheus/promcfg.go#L1177-L1179).
+
+**Changement d’adresse ou de mot de passe.** Si le worker du site change, relancer `configure-k8s.ps1` avec les options de la séance, puis `install-monitoring.ps1` pour actualiser les URL de Helm. Pour renouveler les deux accès, relancer l’installation avec le nouveau mot de passe. Un changement dans Grafana seul laisse l’ancien mot de passe sur Prometheus. Effectuer ces opérations hors diffusion. Le redémarrage de Caddy recharge le Secret et renouvelle les certificats éphémères. Sans le Secret, Caddy renvoie HTTP 503 sur les deux domaines. Un service indisponible derrière le proxy peut aussi donner HTTP 502. Le site et les relais gardent leurs propres routes.
 
 [Helm 3.22.2](../scripts/helm.ps1) installe dans cet ordre les deux releases du [dépôt Prometheus Community](https://prometheus-community.github.io/helm-charts), avec `--wait --timeout 10m` chacune. L'adaptateur est installé dès cette étape. Il découvrira la série après le premier calcul de la règle, vérifié pages 34 à 36.
 
@@ -234,7 +247,9 @@ Utiliser le kubeconfig du TP avec des droits sur les rôles de cluster et les d�
 | `mon` | [kube-prometheus-stack 96.2.1](../k8s/monitoring/kps-values.yaml) | Opérateur, Prometheus, Grafana, kube-state-metrics et node-exporter. Alertmanager, règles et tableaux de bord génériques désactivés. |
 | `adapt` | [prometheus-adapter 5.4.4](../k8s/monitoring/adapter-values.yaml) | Exposition de `lol_relay_bps` par pod via l'API des métriques personnalisées. |
 
-**À valider.** Les deux releases sont déployées, aucun PVC dans `obs`. [Prometheus répond et sa page Targets](http://127.0.0.1:9090/targets) montre au moins une cible Kubernetes **UP**. Vérifier notamment kubelet et kube-state-metrics. Le script redirige `svc/prometheus-operated` sur 9090. Les redirections Docker n'écoutent que sur `127.0.0.1` du poste. L'adresse `0.0.0.0` est interne au conteneur de redirection. Fermer avec Ctrl+C ou relancer si le pod est remplacé.
+**À valider.** Vérifier les deux releases et l’absence de PVC dans `obs`. Dans une fenêtre privée, ouvrir la page HTTPS **Targets**. Sans identifiants, vérifier la demande de connexion (HTTP 401). Après connexion, vérifier qu’au moins une cible Kubernetes est **UP**, notamment parmi kubelet et kube-state-metrics. Tester la requête PromQL `up` sur le téléphone. Si un service prêt reste inaccessible, vérifier les éventuelles NetworkPolicy de la séance en sortie de `lol` et en entrée de `obs`. Les seuls services publiés par Caddy dans `obs` sont ceux du tableau.
+
+**Tunnel local facultatif.** Dans un autre terminal, lancer `.\scripts\prometheus.ps1` puis ouvrir [Targets en local](http://127.0.0.1:9090/targets). La redirection rejoint directement `svc/prometheus-operated` sur 9090, sans passer par l’authentification de Caddy. Les deux tunnels n’écoutent que sur `127.0.0.1` du poste. L’adresse `0.0.0.0` est interne au conteneur de redirection. Fermer avec Ctrl+C ou relancer si le pod est remplacé.
 
 Le kubelet conserve cAdvisor pour le CPU du conteneur `api` de `lol`. kube-state-metrics suit les Deployments et les HPA de ce namespace. Le chart ignore les cibles inaccessibles du plan de contrôle managé (controller-manager, scheduler, etcd) et kube-proxy remplacé par Cilium. Sur 3 vCPU et 4 Go, surveiller les redémarrages et `.\scripts\kubectl.ps1 top pods -n obs` si Metrics Server est disponible. La rétention de **6 h** est une limite haute. Prometheus et Grafana utilisent un stockage éphémère, perdu au remplacement des pods.
 
@@ -249,19 +264,21 @@ Get-Content -Raw -Encoding UTF8 k8s\podmonitor.yaml | .\scripts\kubectl.ps1 appl
 .\scripts\kubectl.ps1 get pods -n lol -l app=mediamtx -o wide
 ```
 
-**À valider.** Dans Targets, chaque relais apparaît **UP**. Comparer les noms des pods à la requête PromQL `up{namespace="lol",pod=~"mediamtx-.*"}`. Une valeur de 1 indique une collecte réussie. Une cible absente de la découverte ne produit aucune série.
+**À valider.** Ouvrir **Targets** sur le domaine HTTPS de Prometheus ou par le tunnel local de la page 29. Vérifier que chaque relais apparaît **UP**. Comparer les noms des pods à la requête PromQL `up{namespace="lol",pod=~"mediamtx-.*"}`. Une valeur de 1 indique une collecte réussie. Une cible absente de la découverte ne produit aucune série.
 
 Le [PodMonitor](../k8s/podmonitor.yaml) porte `release: mon` et sélectionne `app: mediamtx` dans `lol`. Prometheus lit `/metrics` toutes les 15 s sur le port nommé `metrics` (9998), sans `hostPort`, Service public ni règle de pare-feu. Seule l'action `metrics` est exclue de l'authentification HTTP. Les actions `publish` et `read` passent par `/api/media/auth` de l'API. Une collecte réussie ne valide pas la lecture WebRTC.
 
 ### Page 32 · Ouvrir Grafana et exporter le tableau de bord · 2 à 3 min
 
+Ouvrir `https://grafana-IP.sslip.io` puis se connecter avec `admin` et le mot de passe de la page 29. Dans **Tableaux de bord**, ouvrir **LoL Watch — API et relais**. Grafana utilise cette adresse HTTPS comme URL racine. L’inscription, l’accès anonyme et l’intégration dans une iframe sont désactivés.
+
 ```powershell
 .\scripts\kubectl.ps1 get configmap -n obs -l grafana_dashboard=1
-# Dans un terminal dedie
-.\scripts\grafana.ps1
 ```
 
-Ouvrir [LoL Watch — API et relais](http://127.0.0.1:3000/d/lol-watch/lol-watch-api-et-relais) avec `admin` et le mot de passe choisi. Le port 3000 du poste rejoint le port 80 de `svc/mon-grafana` dans `obs`. Les Services de consultation restent internes, sans Ingress. Le sidecar Grafana charge le [JSON versionné](../k8s/monitoring/dashboard-lol-watch.json) depuis la ConfigMap `dashboard-lol-watch` marquée `grafana_dashboard=1`. La source Prometheus a pour UID `prometheus`.
+**Tunnel local facultatif.** Lancer `.\scripts\grafana.ps1` dans un terminal dédié et ouvrir [le tableau sur localhost](http://localhost:3000/d/lol-watch/lol-watch-api-et-relais). Le port 3000 du poste rejoint le port 80 de `svc/mon-grafana`. Si le navigateur refuse le cookie de session `Secure` sur HTTP local ou revient à l’écran de connexion, utiliser l’adresse HTTPS. Conserver les réglages `Secure` et `SameSite=Strict`.
+
+Les Services de consultation restent internes, sans Ingress. Le sidecar Grafana charge le [JSON versionné](../k8s/monitoring/dashboard-lol-watch.json) depuis la ConfigMap `dashboard-lol-watch` marquée `grafana_dashboard=1`. La source Prometheus a pour UID `prometheus`.
 
 **À valider.** Six panneaux Time series, dix dernières minutes, actualisation toutes les 15 s. Attendre plusieurs collectes. Les panneaux HPA et débit enregistré se remplissent aux étapes suivantes. Depuis le menu de partage du tableau, exporter le JSON en gardant la source locale. Conserver aussi des captures datées, car le JSON ne contient pas les mesures.
 
@@ -276,7 +293,7 @@ Ouvrir [LoL Watch — API et relais](http://127.0.0.1:3000/d/lol-watch/lol-watch
 
 ### Essai CPU facultatif des pages 26 et 27
 
-Garder Grafana ouvert dans le navigateur et la redirection active dans le terminal Grafana. Le HPA reçoit le CPU de **Metrics Server**. Prometheus sert à comparer les mesures et les réplicas pendant le test.
+Garder Grafana ouvert dans le navigateur et, si le tunnel local est utilisé, laisser la redirection active. Le HPA reçoit le CPU de **Metrics Server**. Prometheus sert à comparer les mesures et les réplicas pendant le test.
 
 ```powershell
 # 1. Terminal 1, métriques (page 26). Kapsule fournit normalement Metrics Server.
@@ -423,7 +440,7 @@ Après le test, choisir **Arrêter** pour la seconde session et fermer les deux 
 
 ### Page 40 · Retirer les composants puis détruire l'infrastructure · 5 à 15 min
 
-Arrêter les diffusions, les relevés et les deux redirections. Vérifier le contexte et les noms avant de supprimer les ressources du seul cluster de TP.
+Arrêter les diffusions, les relevés et les éventuelles redirections. Vérifier le contexte et les noms avant de supprimer les ressources du seul cluster de TP. Le retrait de la supervision supprime aussi le Secret `lol/prometheus-auth`.
 
 ```powershell
 .\scripts\kubectl.ps1 config current-context
