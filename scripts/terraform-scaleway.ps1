@@ -1,15 +1,15 @@
 <#
-Runs Terraform for infra/scaleway (VM, default) or infra/scaleway-serverless inside Docker,
+Runs Terraform for the VM (default), Serverless or Kapsule inside Docker,
 because Smart App Control blocks the Windows provider binary.
 
 Secrets handling:
 - Scaleway keys (and the app secrets for a Serverless phase 2 plan) are typed in masked prompts.
 - They travel on the container's standard input, never in command arguments, Docker environment
   (not visible with docker inspect), files or PowerShell history.
-- Only the commands of the course are allowed. apply needs a reviewed plan file, so Terraform
+- The script restricts commands and requires a reviewed plan file for apply, so Terraform
   never asks a question on standard input.
 
-Course order (PDF pages 14, 17 and 18):
+Create, inspect and remove the VM:
   .\scripts\terraform-scaleway.ps1 init
   .\scripts\terraform-scaleway.ps1 fmt
   .\scripts\terraform-scaleway.ps1 validate
@@ -22,7 +22,7 @@ Course order (PDF pages 14, 17 and 18):
   .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
   .\scripts\terraform-scaleway.ps1 state list                # attendu : liste vide
 Serverless variant: add -Module serverless (and -WithAppSecrets for a phase 2 plan).
-Kubernetes cluster (infra 3, pages 19-22): add -Module kapsule. plan and apply then also ask for the
+Kubernetes cluster: add -Module kapsule. plan and apply then also ask for the
 PostgreSQL password: an ephemeral variable, written neither to the state nor to the plan file.
 #>
 param(
@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\seance-tools.ps1"
+. "$PSScriptRoot\deploiement-tools.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $command = $TerraformArguments[0]
 $arguments = @()

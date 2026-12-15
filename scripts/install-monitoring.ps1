@@ -1,10 +1,10 @@
-# Installation, mise a jour en seance ou retrait de la supervision du TP Kapsule.
+# Installation, mise a jour ou retrait de la supervision du cluster Kapsule.
 param([switch]$Uninstall, [switch]$DeferCaddyRestart, [switch]$UpdateExisting)
 $ErrorActionPreference = 'Stop'
 if ($UpdateExisting -and $Uninstall) { throw 'Choisir entre mise a jour et retrait de la supervision.' }
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-. "$scripts\seance-tools.ps1"
+. "$scripts\deploiement-tools.ps1"
 $kubectl = Get-WatchTool kubectl
 $helm = Get-WatchTool helm
 $dashboard = Join-Path (Split-Path -Parent $scripts) 'k8s\monitoring\dashboard-lol-watch.json'

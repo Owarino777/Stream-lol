@@ -6,7 +6,7 @@ namespace LoLWatch.Web.Sessions;
 /// <summary>
 /// Session rules, independent of storage. Every operation runs as one unit of work on an
 /// <see cref="ISessionBackend"/>: a JSON file for the single VM, PostgreSQL when several API pods
-/// share the sessions (Kubernetes, PDF infra 3 page 22).
+/// share the sessions (Kubernetes).
 /// </summary>
 public sealed partial class SessionStore
 {

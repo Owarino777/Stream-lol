@@ -1,5 +1,5 @@
 <#
-Runs the k6 load test of PDF infra 3, page 27, inside Docker (Smart App Control blocks unsigned binaries).
+Runs the API load test with k6 inside Docker.
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app-IP.sslip.io/api/public/load
 The route exists only when configure-k8s.ps1 was run with -WithLoadTest.
 #>

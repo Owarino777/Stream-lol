@@ -1,6 +1,6 @@
 <#
 Runs kubectl inside Docker (Smart App Control blocks unsigned binaries on this PC).
-The kubeconfig downloaded from the Scaleway console (PDF infra 3, page 20) stays in .tools\ (ignored by Git)
+The kubeconfig for the Kapsule cluster stays in .tools\ (ignored by Git)
 and is mounted read-only. Standard input is forwarded, so manifests and secrets can be piped:
   .\scripts\kubectl.ps1 get nodes -o wide
   Get-Content k8s\api.yaml | .\scripts\kubectl.ps1 apply -n lol -f -

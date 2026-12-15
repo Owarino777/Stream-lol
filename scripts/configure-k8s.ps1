@@ -1,5 +1,5 @@
 ﻿<#
-Configuration initiale ou manuelle par -DatabaseHost. En séance, mettre-a-jour.ps1
+Configuration initiale ou manuelle par -DatabaseHost. Sur un déploiement existant, mettre-a-jour.ps1
 réutilise les données déployées et publie l'image uniquement après les contrôles.
 Les Secrets passent par stdin en base64, sans copie dans les annotations.
 #>
@@ -21,7 +21,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-. "$PSScriptRoot\seance-tools.ps1"
+. "$PSScriptRoot\deploiement-tools.ps1"
 . "$PSScriptRoot\k8s-components.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $kubectl = Get-WatchTool kubectl
@@ -60,15 +60,15 @@ foreach ($hpa in $hpas.items) {
 }
 
 if ($update) {
-    if (-not ($live.api -and $live.mediamtx -and $live.caddy)) { throw 'Déploiement de séance incomplet dans lol.' }
+    if (-not ($live.api -and $live.mediamtx -and $live.caddy)) { throw 'Déploiement incomplet dans lol.' }
     # Garder l'ancienne origine pour les deux contrôles des diffusions avant application.
-    if (-not $configMap.data) { throw 'Configuration de séance absente dans lol-config.' }
+    if (-not $configMap.data) { throw 'Configuration du déploiement absente dans lol-config.' }
     $config = $configMap.data.PSObject.Copy()
     Assert-WatchDomains $config
     if ($Domaine) { $config.APP_DOMAIN = "app$Domaine-$($config.PUBLIC_IP).sslip.io" }
     if ($config.TEST_STREAM_ONLY -cnotin 'true','false' -or $config.LOAD_TEST_ROUTE -cnotin 'true','false' -or
         $config.MAX_ACTIVE_SESSIONS -notmatch '\A([1-9]|[1-4][0-9]|50)\z' -or -not $config.RELAY_URL_TEMPLATE) {
-        throw 'Configuration de séance incomplète dans lol-config.'
+        throw 'Configuration du déploiement incomplète dans lol-config.'
     }
     $secrets = $appSecret.data
     $pull = $pullSecret.data
@@ -78,7 +78,7 @@ if ($update) {
     }
     $deployed = ($live.api.spec.template.spec.containers | Where-Object name -eq 'api').image
     if ($ImageTag -cnotmatch '\As[0-9]{8}-[a-f0-9]{4,64}\z' -or
-        $deployed -cnotmatch '\A([^/]+/[^/]+)/lol-watch-web:[a-zA-Z0-9._-]+\z') { throw 'Image de séance invalide.' }
+        $deployed -cnotmatch '\A([^/]+/[^/]+)/lol-watch-web:[a-zA-Z0-9._-]+\z') { throw 'Image du déploiement invalide.' }
     $endpoint = $Matches[1]
     $registry = Get-WatchRegistry $endpoint
     $Image = "$endpoint/lol-watch-web:$ImageTag"

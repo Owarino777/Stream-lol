@@ -98,7 +98,7 @@ try {
         if (-not $sdk) { throw "SDK .NET $version indisponible après installation." }
     }
     $dll = Build-TeacherAgent $sdk
-    $arguments = '"{0}" --prof' -f $dll
+    $arguments = '"{0}" --invite' -f $dll
     if ($NouveauCode) { $arguments += ' --nouveau-code' }
     if ($Lockfile) { $arguments += ' --lockfile "{0}"' -f [IO.Path]::GetFullPath($Lockfile) }
     $info = New-LocalProcessInfo $sdk $arguments

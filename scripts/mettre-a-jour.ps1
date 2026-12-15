@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and ($PSBoundParameters.Keys | Where-Object { $_ -ne 'Simulation' -and $_ -like '*Simulation' })) {
     throw 'Les options de simulation nécessitent -Simulation.'
 }
-. "$PSScriptRoot\seance.ps1"
+. "$PSScriptRoot\deploiement.ps1"
 $etape = 'prérequis de mise à jour'
 try {
     $dockerEndpoint = Test-WatchPrerequisites -UpdateExisting

@@ -1,12 +1,12 @@
 ﻿# Commun aux lanceurs Windows. Les sous-scripts héritent de cette portée
 # PowerShell, sans exporter les clés vers les autres processus du poste.
-. "$PSScriptRoot\seance-tools.ps1"
+. "$PSScriptRoot\deploiement-tools.ps1"
 $watchRoot = Split-Path -Parent $PSScriptRoot
 $modulePath = Join-Path $watchRoot 'infra-kapsule'
 $kubeconfig = Join-Path $watchRoot '.tools\kubeconfig-lol.yaml'
 $LoLWatchSecrets = @{}
 $LoLWatchSimulation = $Simulation.IsPresent
-if ($LoLWatchSimulation) { . "$PSScriptRoot\seance-simulation.ps1" }
+if ($LoLWatchSimulation) { . "$PSScriptRoot\deploiement-simulation.ps1" }
 $kubectl = Get-WatchTool kubectl
 $docker = Get-WatchTool Docker
 
@@ -24,7 +24,7 @@ function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
             if (-not $Creation) { $required += 'infra-kapsule\terraform.tfstate' }
         }
     }
-    if ($Creation) { $required += 'scripts\access-code.ps1', 'scripts\copy-seance.ps1' }
+    if ($Creation) { $required += 'scripts\access-code.ps1', 'scripts\copy-deploiement.ps1' }
     if ($Creation -or $UpdateExisting) {
         $required += 'Dockerfile', '.dockerignore', 'global.json', 'Directory.Build.props', 'NuGet.Config',
             'src\LoLWatch.Core\LoLWatch.Core.csproj', 'src\LoLWatch.Core\packages.lock.json',
@@ -37,7 +37,7 @@ function Test-WatchPrerequisites([switch]$Creation, [switch]$UpdateExisting) {
     }
     foreach ($file in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $watchRoot $file) -PathType Leaf)) {
-            throw "Fichier absent : $file. Vérifier le dossier du TP et son état local."
+            throw "Fichier absent : $file. Vérifier le dossier du projet et son état local."
         }
     }
     $os = & $docker info --format '{{.OSType}}'

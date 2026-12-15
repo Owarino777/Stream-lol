@@ -24,7 +24,7 @@ try
                 ui.WriteLine("""
                     LoL Watch — agent local EUW
 
-                    --prof [--nouveau-code]   Observer un ami avec le code de la séance.
+                    --invite [--nouveau-code] Observer un ami avec le code invité.
                     --server URL [--watch]    Recevoir les missions du site, avec invite si --watch.
                     --lockfile CHEMIN         Utiliser un autre fichier d’accès LCU.
                     --diagnostic              Tester la connexion LCU sans clé API Riot.
@@ -38,7 +38,8 @@ try
             case "--diagnostic":
                 diagnostic = true;
                 break;
-            case "--prof":
+            case "--invite":
+            case "--prof": // Compatibilité avec les anciens lanceurs.
                 professor = true;
                 break;
             case "--nouveau-code":
@@ -71,7 +72,7 @@ try
 
     if (replaceCode && !professor || professor && (serverAddress is not null || diagnostic || obsAction is not null)
         || watch && (serverAddress is null || diagnostic || obsAction is not null))
-        throw new AgentException("Utilise --prof [--nouveau-code] ou --server URL --watch. Tu peux ajouter --lockfile CHEMIN.");
+        throw new AgentException("Utilise --invite [--nouveau-code] ou --server URL --watch. Tu peux ajouter --lockfile CHEMIN.");
 
     if (obsAction is not null)
     {

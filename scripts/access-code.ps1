@@ -3,7 +3,7 @@
     [switch]$PassThru,
     [hashtable]$ApiContext
 )
-. "$PSScriptRoot\seance-tools.ps1"
+. "$PSScriptRoot\deploiement-tools.ps1"
 
 function New-WatchAccessCode([string]$Domain, [string]$Guest, [string]$EncodedPublish, [DateTimeOffset]$ExpiresAt) {
     if (-not (Test-WatchAppDomain $Domain)) { throw 'Domaine Kapsule invalide.' }

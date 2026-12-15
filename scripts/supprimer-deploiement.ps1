@@ -6,7 +6,7 @@
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and $PSBoundParameters.Count) { throw 'Les options de simulation nécessitent -Simulation.' }
-. "$PSScriptRoot\seance.ps1"
+. "$PSScriptRoot\deploiement.ps1"
 $etape = 'prérequis'
 try {
     $dockerEndpoint = Test-WatchPrerequisites
@@ -45,7 +45,7 @@ try {
     $etape = 'plan de suppression'
     Invoke-WatchTerraform plan -destroy '-out=suppression.tfplan'
     Invoke-WatchTerraform show suppression.tfplan
-    if ((Read-Host 'Supprimer ces ressources ? (O/N)') -ne 'O') {
+    if ((Read-Host 'Supprimer le déploiement ? (O/N)') -ne 'O') {
         Write-Warning 'Suppression Terraform annulée. La supervision a pu être retirée. Ressources potentiellement facturées.'
         return
     }
@@ -78,11 +78,11 @@ try {
         catch { $failures += 'docker logout' }
     }
     if ($failures.Count) { throw "Nettoyage incomplet : $($failures -join ', ')." }
-    Write-Host 'Séance terminée.'
+    Write-Host 'Déploiement terminé.'
 }
 catch {
     Write-Host "Échec à l'étape $etape. $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host 'Vérifier les ressources et relancer .\seance\terminer.cmd.' -ForegroundColor Red
+    Write-Host 'Vérifier les ressources et relancer .\cloud\supprimer.cmd.' -ForegroundColor Red
     exit 1
 }
 finally { $LoLWatchSecrets.Clear() }

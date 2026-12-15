@@ -1,4 +1,4 @@
-# Page 36. La decouverte des series peut prendre une minute apres le premier calcul.
+# La decouverte des series peut prendre une minute apres le premier calcul.
 $ErrorActionPreference = 'Stop'
 $kubectl = Join-Path $PSScriptRoot 'kubectl.ps1'
 & $kubectl wait --for=condition=Available apiservice/v1beta1.custom.metrics.k8s.io --timeout=90s

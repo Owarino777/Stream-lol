@@ -28,7 +28,7 @@ public sealed class WebSettings
         AgentToken = Required(configuration, "AGENT_TOKEN", 16);
         PublishToken = Required(configuration, "MEDIAMTX_PUBLISH_TOKEN", 16);
         TestStreamOnly = configuration.GetValue<bool>("TEST_STREAM_ONLY");
-        // PDF infra 3, page 27: bounded local computation, only while measuring the HPA.
+        // Bounded local computation, only while measuring the HPA.
         LoadTestRoute = configuration.GetValue<bool>("LOAD_TEST_ROUTE");
         if (configuration["MAX_ACTIVE_SESSIONS"] is { } rawLimit)
         {

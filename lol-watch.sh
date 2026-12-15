@@ -58,4 +58,4 @@ if [[ ! -f "$bin/LoLWatch.Agent.dll" || ! -f "$bin/LoLWatch.Core.dll" || ! -f "$
         -p:UseAppHost=false -p:RestoreLockedMode=true -p:UseSharedCompilation=false -nodeReuse:false
     printf '%s\n' "$inputs" > "$build/inputs"
 fi
-exec "$dotnet" "$bin/LoLWatch.Agent.dll" --prof "$@"
+exec "$dotnet" "$bin/LoLWatch.Agent.dll" --invite "$@"

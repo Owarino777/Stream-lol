@@ -92,7 +92,7 @@ function Copy-WatchSecret {
     $worker = $null
     try {
         $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe")
-        $start.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}\copy-seance.ps1" -CopyId {1}' -f $PSScriptRoot, $copyId
+        $start.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "{0}\copy-deploiement.ps1" -CopyId {1}' -f $PSScriptRoot, $copyId
         $start.UseShellExecute = $false
         $start.CreateNoWindow = $true
         $start.RedirectStandardInput = $true

@@ -30,7 +30,7 @@ internal sealed class AccessCodeStore(string directory)
             || new DirectoryInfo(directory).LinkTarget is not null
             || (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(_file) != PrivateFile
                 || File.GetUnixFileMode(directory) != PrivateDirectory)))
-            throw new AgentException("Fichier d’accès non conforme. Remplace le code de la séance.");
+            throw new AgentException("Fichier d’accès non conforme. Remplace le code invité.");
         var bytes = File.ReadAllBytes(_file);
         if (OperatingSystem.IsWindows()) bytes = Transform(bytes, protect: false);
         try { return Encoding.UTF8.GetString(bytes); }

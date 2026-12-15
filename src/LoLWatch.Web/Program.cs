@@ -150,7 +150,7 @@ app.UseStaticFiles();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 if (settings.LoadTestRoute)
 {
-    // Load test (PDF infra 3, page 27): fixed, bounded CPU work, no Riot call, no input, no storage.
+    // Load test: fixed, bounded CPU work, no Riot call, no input, no storage.
     // Not rate limited on purpose (k6 runs from a single address); disabled unless LOAD_TEST_ROUTE=true.
     app.MapGet("/api/public/load", () =>
     {

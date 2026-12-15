@@ -1,7 +1,7 @@
 <#
-Timestamped observations of the HPA (PDF infra 3, page 27: "deux observations datées").
+Tracks API scaling while the load changes.
 Prints every 15 s the HPA line (CPU measured / target, desired replicas) and the API pods Ready,
-and appends the same lines to .tools\hpa-observations.log (ignored by Git) for the report.
+and appends the same lines to .tools\hpa-observations.log (ignored by Git).
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watch-hpa.ps1 -Minutes 10
 #>
 param([int]$Minutes = 10)

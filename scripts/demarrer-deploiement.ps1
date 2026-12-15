@@ -11,17 +11,17 @@ $ErrorActionPreference = 'Stop'
 if (-not $Simulation -and ($PSBoundParameters.Keys -like '*Simulation')) { throw 'Les options de simulation nécessitent -Simulation.' }
 $siteOptions = @{}
 if ($Domaine) { $siteOptions.Domaine = $Domaine }
-. "$PSScriptRoot\seance.ps1"
+. "$PSScriptRoot\deploiement.ps1"
 $creationLancee = $false
 $etape = 'prérequis'
 try {
     if ($ClusterPresentSimulation -or (-not $Simulation -and (Test-Path -LiteralPath "$modulePath\terraform.tfstate"))) {
-        $etape = 'détection de la séance'
+        $etape = 'détection du déploiement existant'
         if (Export-WatchKubeconfig (Get-WatchState)) {
             $app = Invoke-WatchKubectl get deployment api -n lol --ignore-not-found --request-timeout=20s -o name
             if ($app) {
                 do {
-                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser .\seance\mettre-a-jour.cmd (avec contrôle des diffusions) ? (O/N)'
+                    $choice = Read-Host 'Le cluster tourne déjà. Utiliser .\cloud\mettre-a-jour.cmd (avec contrôle des diffusions) ? (O/N)'
                 } until ($choice -in 'O','N')
                 if ($choice -eq 'O') {
                     & "$PSScriptRoot\mettre-a-jour.ps1" @siteOptions -Simulation:$Simulation
@@ -97,8 +97,8 @@ try {
     }
     Write-Host "Site : $site"
     Show-WatchMonitoring $domains
-    Write-Host ("Expiration du code invité à {0:HH:mm} (heure locale)." -f $expires.ToLocalTime())
-    Write-Host 'Fin de séance : .\seance\terminer.cmd'
+    Write-Host ("Code invité valable 4 h. Expiration à {0:HH:mm} (heure locale)." -f $expires.ToLocalTime())
+    Write-Host 'Pour supprimer le déploiement, lancer .\cloud\supprimer.cmd.'
     $creationLancee = $false
 }
 catch {
@@ -108,6 +108,6 @@ catch {
 finally {
     $LoLWatchSecrets.Clear()
     if ($creationLancee) {
-        Write-Host 'Des ressources peuvent être facturées. Pour les supprimer, lancer .\seance\terminer.cmd.' -ForegroundColor Red
+        Write-Host 'Des ressources peuvent être facturées. Pour les supprimer, lancer .\cloud\supprimer.cmd.' -ForegroundColor Red
     }
 }

@@ -6,7 +6,7 @@ using NpgsqlTypes;
 namespace LoLWatch.Web.Sessions;
 
 /// <summary>
-/// Shared storage for several API pods (PDF infra 3, page 22). Every session change runs in one transaction
+/// Shared storage for several API pods. Every session change runs in one transaction
 /// behind a PostgreSQL advisory lock, so two pods never deliver the same mission twice.
 /// A spectator key is stored only until the agent claims the mission, then erased.
 /// Unlike the file backend, a pod restart keeps active sessions: other pods still serve them.

@@ -41,7 +41,7 @@ internal static class ProfessorSetup
         GameConfigResult result;
         try
         {
-            // --server can start without the workstation checks performed by --prof.
+            // --server can start without the workstation checks performed by --invite.
             _ = reader.Read();
             result = reader.ConfigDirectory is { } directory ? GameConfig.Enable(directory) : GameConfigResult.Unavailable;
         }
@@ -96,7 +96,7 @@ internal static class ProfessorSetup
                 var access = await GetAccessAsync(true, agentId, ct);
                 // Both loops have stopped. Keep ownership of the current OBS output, game and pending result.
                 if (access.Server != server.BaseAddress || access.PublishToken != publishToken)
-                    throw new AgentException("Le nouveau code correspond à une autre séance. Vérifie OBS et le jeu, puis rouvre le lanceur.");
+                    throw new AgentException("Le nouveau code correspond à un autre déploiement. Vérifie OBS et le jeu, puis rouvre le lanceur.");
                 server.DefaultRequestHeaders.Authorization = new("Bearer", access.AgentToken);
                 usingSavedCode = true;
             }
@@ -123,7 +123,7 @@ internal static class ProfessorSetup
             try { saved = store.Read(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or AgentException)
             {
-                ui.Error("Lecture du code enregistré impossible. Colle à nouveau le code de la séance.");
+                ui.Error("Lecture du code enregistré impossible. Colle à nouveau le code invité.");
             }
         }
 
@@ -131,7 +131,7 @@ internal static class ProfessorSetup
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var code = saved ?? ConsoleAgent.ReadSecret("Code d’accès de la séance (saisie masquée, Échap pour annuler) : ",
+            var code = saved ?? ConsoleAgent.ReadSecret("Code invité (saisie masquée, Échap pour annuler) : ",
                 AccessCode.MaximumLength, ct);
             try
             {
@@ -147,7 +147,7 @@ internal static class ProfessorSetup
             catch (AgentException error) { ui.Error(error.Message); }
             catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
             {
-                ui.Error("Site de la séance inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.");
+                ui.Error("Site inaccessible. Vérifie le réseau, l’ouverture du site et le code reçu.");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -161,19 +161,19 @@ internal static class ProfessorSetup
     {
         using var site = await health.GetAsync(new Uri(server.BaseAddress!, "/health"), ct);
         if (site.StatusCode != HttpStatusCode.OK)
-            throw new AgentException("Le site ne répond pas correctement. Vérifie la séance et le code reçu.");
+            throw new AgentException("Le site ne répond pas correctement. Vérifie que le déploiement est actif et que le code est à jour.");
         // A claim would consume a pending mission before OBS has been prepared.
         using var agent = await server.GetAsync("api/agent/health", ct);
         await AgentHttpClients.ThrowIfGuestExpiredAsync(agent, ct);
         if (agent.StatusCode == HttpStatusCode.Unauthorized)
-            throw new AgentException("Code refusé. Colle le nouveau code de la séance.");
+            throw new AgentException("Code refusé. Colle le nouveau code invité.");
         if (agent.StatusCode != HttpStatusCode.NoContent)
             throw new AgentException("Impossible de vérifier l’accès. Vérifie la version et la disponibilité du site.");
         // The existing MediaMTX authorization hook checks the token without starting a publication.
         using var publish = await health.PostAsJsonAsync(new Uri(server.BaseAddress!, "/api/media/auth"),
             new { action = "publish", path = "test", token = publishToken }, ct);
         if (publish.StatusCode == HttpStatusCode.Unauthorized)
-            throw new AgentException("Code refusé pour la diffusion. Colle le nouveau code de la séance.");
+            throw new AgentException("Code refusé pour la diffusion. Colle le nouveau code invité.");
         if (publish.StatusCode != HttpStatusCode.OK)
             throw new AgentException("Impossible de vérifier l’accès au relais. Vérifie la disponibilité du site.");
     }
