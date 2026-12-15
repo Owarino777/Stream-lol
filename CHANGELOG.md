@@ -2,6 +2,12 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Caméra partagée et postes de diffusion
+
+- Le poste exécute les commandes de [caméra](docs/INSTALLATION-PROF.md#piloter-la-caméra) pour les observations lancées depuis le site ou le lanceur, y compris en mode serveur sans invite. Le clavier du lanceur suit la session du poste et **S** garde la priorité.
+- L’administration affiche les [postes connectés](docs/WEB-ET-OBS.md#postes-connectés), leur occupation et l’état de LoL, d’OBS et de la caméra. Un poste choisi garde sa réservation en cas de déconnexion.
+- Chaque carte en diffusion, la page du QR et le lecteur mobile ou ordinateur partagent les mêmes commandes. **H** affiche les raccourcis du lecteur. Toute personne disposant du lien peut piloter la caméra.
+
 ## 2026-12-15 — Mise à jour pendant une séance Kapsule
 
 - [mettre-a-jour.cmd](docs/DEPLOIEMENT-KUBERNETES.md#mettre-à-jour-pendant-une-séance) publie le site du commit courant en conservant les diffusions, les jetons et le code invité. Le démarrage propose cette commande quand la séance existe déjà.

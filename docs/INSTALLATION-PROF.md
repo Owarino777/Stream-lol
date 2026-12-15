@@ -1,4 +1,4 @@
-# Regarder la partie d’un ami sur iPhone
+# Regarder une partie sur téléphone ou ordinateur
 
 Le site fonctionne **uniquement pendant la séance**. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
 
@@ -18,13 +18,21 @@ Le site accepte **6 observations simultanées par défaut**, à raison d’une p
 
 1. Extrayez tout le projet. Double-cliquez sur **`lol-watch.command`** sur Mac ou **`lol-watch.cmd`** sur Windows. Si le SDK .NET manque, tapez **O** pour l’installer dans ce dossier.
 2. À la première demande, collez le code reçu et appuyez sur Entrée. Le lanceur le conserve pour votre compte et affiche « Code valable jusqu'à HH:MM » à l’heure locale de votre ordinateur.
-3. Saisissez le Riot ID **`Pseudo#TAG`** et validez. Gardez la fenêtre du lanceur ouverte. OBS sélectionne le profil et la collection `LoL Watch` et le navigateur affiche le QR.
-4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR avec l’iPhone en 4G. Dans Safari, touchez **Activer le son**. Toute personne disposant du lien peut voir la partie.
+3. Gardez le lanceur ouvert. Pour démarrer vous-même, saisissez le Riot ID **`Pseudo#TAG`** et validez. Votre navigateur affiche le QR. Si l’organisateur démarre la partie depuis le site, laissez l’invite ouverte sans appuyer sur Entrée. Le panneau **Session lancée depuis le site** apparaît dès que votre poste prend la demande.
+4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR du lanceur ou de la carte d’administration. Sur ordinateur, utilisez **Ouvrir le lecteur** puis **Se connecter**. La vidéo démarre sans son. Utilisez **Activer le son** pour écouter la partie.
 5. Pour arrêter, appuyez sur **S** dans le lanceur et attendez **Observation terminée**. Saisissez un autre Riot ID ou appuyez sur Entrée pour quitter. Fermer Safari ne coupe pas la diffusion.
 
 **Si le code expire pendant la partie**, la diffusion continue. Gardez le même lanceur ouvert et appuyez sur **S** dans les **30 minutes** qui suivent l’expiration pour arrêter l’observation ou annuler une demande encore en attente. Passé ce délai, si la diffusion continue, arrêtez-la dans OBS et quittez le mode spectateur dans LoL. Pour démarrer une autre observation, il faut un nouveau code, même si le site reste accessible.
 
-**Essai à deux postes.** Lancez une observation sur le premier poste, puis une autre sur le second sans fermer la première. Scannez chaque QR et vérifiez les deux vidéos. Arrêtez la première avec **S** et vérifiez que la seconde continue avant de l’arrêter à son tour.
+## Choisir un poste dans l’administration
+
+Le poste de diffusion est l’ordinateur qui exécute LoL, OBS et le lanceur. Le lanceur affiche un libellé court comme **Poste a7c2**. Communiquez ces quatre caractères à l’organisateur pour qu’il choisisse le bon ordinateur. Le site ajoute **(invité)** pour les codes temporaires.
+
+Dans **Postes connectés**, l’organisateur voit les postes libres ou occupés, la phase de LoL et l’état d’OBS et de la caméra. Il peut garder **Premier poste libre** ou choisir un poste libre dans **Poste** avant de cliquer sur **Observer**. Le même choix existe pour **Tester la diffusion**. Sans poste connecté, les deux actions sont désactivées. Ouvrez le lanceur et attendez quelques secondes.
+
+Après 30 secondes sans nouvelles, le poste disparaît de la liste. Une demande déjà réservée reste en attente pour ce poste. Si le lanceur a été fermé puis rouvert, son identifiant change. L’organisateur peut annuler la demande en attente avec **Arrêter**, puis en créer une pour le nouveau poste.
+
+**Essai à deux postes.** Depuis le site, choisissez le premier poste et démarrez une observation. Sur le second, lancez-en une autre au clavier. Vérifiez que chaque QR commande uniquement sa propre vidéo. Appuyez sur **S** sur le premier poste et vérifiez que le second continue à diffuser.
 
 ## Lire le panneau du lanceur
 
@@ -56,9 +64,13 @@ Exemple avec un code déjà enregistré et l’adresse du QR masquée.
 
 ## Piloter la caméra
 
-**Depuis le téléphone**, scannez le QR de la diffusion ou ouvrez le lien **Lecteur mobile**. Le bloc **Caméra** apparaît sous la vidéo dès que le lanceur confirme que le jeu accepte les commandes. Touchez un champion dans la rangée **Bleus** ou **Rouges** pour le suivre. Si son nom est inconnu, utilisez son numéro dans l’équipe. Les autres boutons reprennent les réglages du tableau ci-dessous.
+**Depuis l’administration**, dépliez **Caméra** dans la carte de la diffusion en cours. Chaque carte garde son panneau ouvert ou fermé lors des actualisations. Le même bloc est accessible sur la page qui affiche le QR.
 
-**Toute personne qui a ce lien peut piloter la caméra.** Aucun code n’est demandé sur le téléphone. Tous les spectateurs de cette session voient le même cadrage et le dernier résultat. Attendez quelques secondes pour lire ce résultat avant de renvoyer une commande. Le panneau du lanceur signale les actions du téléphone. L’arrêt de la diffusion reste accessible avec **S** dans le lanceur ou depuis l’administration.
+**Sur téléphone ou ordinateur**, scannez le QR ou choisissez **Ouvrir le lecteur**. Le bloc **Caméra** apparaît sous la vidéo ou à sa droite dès que le jeu répond. Choisissez un champion dans **Bleus** ou **Rouges** pour le suivre. Si son nom est inconnu, utilisez son numéro dans l’équipe. La **Vidéo directe** de secours peut ouvrir uniquement le lecteur MediaMTX.
+
+**Au clavier dans le lecteur**, quittez le champ d’adresse, puis appuyez sur **H** pour afficher ou masquer l’aide. Les touches de caméra du tableau fonctionnent aussi dans le lecteur. La touche **S** reste réservée au lanceur.
+
+**Toute personne qui a ce lien peut piloter la caméra.** Partagez-le uniquement avec le groupe concerné. Tous les spectateurs de cette session voient le même cadrage et le dernier résultat. Le poste traite une seule commande à la fois. Attendez quelques secondes avant de renvoyer une commande. L’arrêt reste accessible avec **S** dans le lanceur ou **Arrêter** dans l’administration.
 
 Quand **Diffusion en cours** apparaît, cliquez dans la fenêtre du lanceur (`--prof` ou `--watch`). Si le jeu accepte les commandes, le rappel **[1-0] joueurs  [C] caméra  [H] aide** s’affiche sous **[S]**. Appuyez directement sur les touches, sans valider par Entrée.
 
@@ -81,7 +93,7 @@ Quand **Diffusion en cours** apparaît, cliquez dans la fenêtre du lanceur (`--
 
 Vous pouvez utiliser le pavé numérique. Sur un clavier AZERTY, la rangée de chiffres permet de sélectionner un joueur sans Majuscule, sur Mac comme sur Windows. Sous Windows, la touche **6** sélectionne un joueur même si elle porte aussi **−** : utilisez **−** du pavé numérique pour ralentir.
 
-**En direct**, le jeu peut refuser certaines commandes ou ne proposer aucun contrôle. La caméra se règle toujours aussi dans la fenêtre du jeu. Si les commandes sont indisponibles, attendez 10 secondes puis appuyez sur **H** pour réessayer. Attendez la réponse à une commande avant d’en envoyer une autre.
+**En direct**, le jeu peut refuser certaines commandes ou ne proposer aucun contrôle. Le lanceur réessaie automatiquement la détection toutes les dix secondes pendant la diffusion. Vous pouvez continuer à regarder et régler la caméra dans la fenêtre du jeu. Un test de diffusion sans partie ne propose aucune commande du jeu.
 
 **Activation automatique.** Au démarrage, le lanceur active si nécessaire `EnableReplayApi=1` dans la section `[General]` de `Config/game.cfg`. Il met aussi à jour le réglage synchronisé dans `Config/PersistedSettings.json` si la section correspondante existe. Avant la première modification de chaque fichier, il en conserve une copie dans le même dossier avec le suffixe `.lolwatch-sauvegarde`. Si le spectateur est déjà ouvert, le changement prendra effet à sa prochaine ouverture.
 
