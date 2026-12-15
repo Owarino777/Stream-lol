@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 . "$PSScriptRoot\access-code.ps1"
 
-$domain = 'app.192.0.2.10.sslip.io'
+$domain = 'app-192.0.2.10.sslip.io'
 $expires = [DateTimeOffset]::Parse('2026-12-14T20:00:00+01:00')
 $agent = New-WatchToken
 if ($agent -cnotmatch '^[A-Za-z0-9_-]{32}$' -or $agent -ceq (New-WatchToken)) { throw 'Génération incorrecte.' }
@@ -20,7 +20,7 @@ if ($agent -cnotmatch '^[A-Za-z0-9_-]{32}$' -or $agent -ceq (New-WatchToken)) { 
             $json.expiresAt -ne '2026-12-14T19:00:00.0000000Z' -or
             $json.publishToken -cne ('_' * $length)) { throw 'Contenu incorrect ou donnée supplémentaire.' }
     }
-    foreach ($badDomain in 'app.300.0.2.10.sslip.io',"$domain/page","$domain@host.invalid",'http://127.0.0.1') {
+    foreach ($badDomain in 'app-300.0.2.10.sslip.io','app.192.0.2.10.sslip.io',"$domain/page","$domain@host.invalid",'http://127.0.0.1') {
         $rejected = $false
         try { $null = New-WatchAccessCode $badDomain $agent $publish $expires } catch { $rejected = $true }
         if (-not $rejected) { throw 'Domaine invalide accepté.' }

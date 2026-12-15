@@ -1,7 +1,7 @@
 ﻿# Chargé uniquement dans la portée du lanceur -Simulation. Les vrais sous-scripts
 # construisent leurs manifests et transportent leurs entrées standard habituelles.
 Write-Host '[Simulation] Aucun appel externe, aucun fichier de séance, aucun accès au presse-papiers.'
-$simulationData = @{ prompts = @{}; monitoring = $false; domain = 'app.192.0.2.10.sslip.io' }
+$simulationData = @{ prompts = @{}; monitoring = $false; domain = 'app-192.0.2.10.sslip.io' }
 
 function Read-Host([string]$Prompt, [switch]$AsSecureString) {
     if ($AsSecureString) {
