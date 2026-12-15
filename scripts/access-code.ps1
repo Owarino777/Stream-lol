@@ -6,7 +6,7 @@
 
 function New-WatchAccessCode([string]$Domain, [string]$Guest, [string]$EncodedPublish, [DateTimeOffset]$ExpiresAt) {
     $ip = $null
-    if ($Domain -cnotmatch '\Aapp\.([0-9.]+)\.sslip\.io\z' -or
+    if ($Domain -cnotmatch '\Aapp-([0-9.]+)\.sslip\.io\z' -or
         -not [Net.IPAddress]::TryParse($Matches[1], [ref]$ip) -or
         $ip.AddressFamily -ne 'InterNetwork' -or $ip.ToString() -cne $Matches[1]) {
         throw 'Domaine Kapsule invalide.'

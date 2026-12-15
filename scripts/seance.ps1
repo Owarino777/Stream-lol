@@ -154,7 +154,7 @@ function Wait-WatchDeployment {
 
 function Wait-WatchSite {
     $domain = Invoke-WatchKubectl get configmap lol-config -n lol -o 'jsonpath={.data.APP_DOMAIN}'
-    if ($domain -cnotmatch '\Aapp\.(?:[0-9]{1,3}\.){3}[0-9]{1,3}\.sslip\.io\z') { throw 'Domaine du site invalide.' }
+    if ($domain -cnotmatch '\Aapp-(?:[0-9]{1,3}\.){3}[0-9]{1,3}\.sslip\.io\z') { throw 'Domaine du site invalide.' }
     $site = "https://$domain"
     if ($LoLWatchSimulation) { Write-Host "[Simulation] GET $site/health"; return $site }
     Write-Host "Vérification du certificat et de $site/health…"

@@ -1,6 +1,6 @@
 <#
 Runs the k6 load test of PDF infra 3, page 27, inside Docker (Smart App Control blocks unsigned binaries).
-  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app.IP.sslip.io/api/public/load
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app-IP.sslip.io/api/public/load
 The route exists only when configure-k8s.ps1 was run with -WithLoadTest.
 #>
 param(
@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Url -notmatch '^https?://[a-z0-9.-]+(:[0-9]{1,5})?/api/public/load$') {
-    throw 'Url : https://app.IP.sslip.io/api/public/load (ou http://IP:30080/api/public/load).'
+    throw 'Url : https://app-IP.sslip.io/api/public/load (ou http://IP:30080/api/public/load).'
 }
 $scripts = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $k6Directory = Join-Path (Split-Path -Parent $scripts) 'k6'

@@ -74,8 +74,10 @@ $workerIps = foreach ($worker in $workers) {
     $ipv4
 }
 $publicIp = @($workerIps)[0]
-$appDomain = "app.$publicIp.sslip.io"
-$mediaDomain = "video.$publicIp.sslip.io"
+# Tiret apres app/video : Scaleway redonne souvent la meme IP et Let's Encrypt limite a 5 certificats
+# par nom et par semaine. La forme app.IP.sslip.io a atteint cette limite le 15 decembre 2026.
+$appDomain = "app-$publicIp.sslip.io"
+$mediaDomain = "video-$publicIp.sslip.io"
 Write-Host "Site : https://$appDomain ; workers : $($workers.Count)"
 
 # 2. Secrets, masked prompts.
@@ -117,7 +119,7 @@ data:
   APP_DOMAIN: '$appDomain'
   MEDIA_DOMAIN: '$mediaDomain'
   MEDIAMTX_PUBLIC_URL: 'https://$mediaDomain'
-  RELAY_URL_TEMPLATE: 'https://video.{ip}.sslip.io'
+  RELAY_URL_TEMPLATE: 'https://video-{ip}.sslip.io'
   SESSIONS_FILE: /app/data/sessions.json
   MAX_ACTIVE_SESSIONS: '$MaxSessions'
   LOAD_TEST_ROUTE: '$(if ($WithLoadTest) { 'true' } else { 'false' })'
