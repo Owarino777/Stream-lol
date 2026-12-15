@@ -1,155 +1,194 @@
-# Déploiement Scaleway — VM DEV1-M (pages 11 à 18 du PDF)
+# Variante Scaleway sur machine virtuelle DEV1-M
 
-État au 14 décembre 2026 : **procédure principale**, appliquée avec succès le 4 décembre 2026 (voir la séance ci-dessous), ressources supprimées. Voir [l'avancement](AVANCEMENT.md). La variante [Serverless](DEPLOIEMENT-SERVERLESS.md) ne peut pas transporter la vidéo (pas de port 8189) : elle reste secondaire.
+[Retour au README](../README.md) · [État des validations](AVANCEMENT.md) · [Reprise du projet](REPRENDRE-LE-PROJET.md)
 
-À montrer au professeur (page 11) : **dépôt, URL web, QR vidéo lu sur téléphone en 4G/5G, second plan sans changement**. Puis **suppression obligatoire** avant de quitter la séance (page 18). Ne jamais laisser une VM entre deux séances : le compte est partagé et facturé.
+Cette variante correspond aux pages 11 à 18 du support « Infra 2 – Scaleway ».
+Une machine virtuelle (VM) héberge le site, le relais vidéo et le serveur HTTPS.
+Pour une séance avec code invité, suivez le [guide Kapsule](GUIDE-SEANCE.md).
+Les commandes de démarrage et de fin de séance Kapsule **ne gèrent pas cette VM**.
 
-## Séance du 4 décembre 2026 — TP réalisé
+## Préparer le poste et les accès (page 12)
 
-| Étape | Résultat |
-| --- | --- |
-| Plan relu et validé par l'enseignant | `3 to add` (IP, groupe de sécurité, VM DEV1-M, disque local 40 Go). |
-| `apply` | `3 added`, IP `51.15.232.241`. |
-| cloud-init, secrets | `status: done` ; secrets transmis par `configure-cloud.ps1` (SSH). |
-| Web | `https://app.51.15.232.241.sslip.io/health` = 200, certificat valide. |
-| Vidéo | Session en Diffusion, QR lu sur téléphone (validé par l'enseignant) ; Arrêter : `stop acceptée`. |
-| Second plan | **No changes.** |
-| Suppression | `3 to destroy` relu, `3 destroyed`, `state list` vide ; plans effacés, empreinte SSH oubliée. |
+Utilisez PowerShell sous Windows depuis la racine du dépôt. Prévoyez le temps de supprimer les ressources facturées, même en cas d’essai interrompu.
 
-Leçons : une seule session à la fois par poste (le client LoL n'observe qu'une partie) ; ne pas ouvrir le lien vidéo avant l'état Diffusion (le relais refuse la lecture et le navigateur affiche une fenêtre d'identification).
+- Démarrez Docker Desktop en mode conteneurs Linux. Le [script Terraform](../scripts/terraform-scaleway.ps1) exécute Terraform dans un conteneur pour éviter les blocages du fournisseur natif sous Windows.
+- Vérifiez la présence d’OpenSSH pour les connexions distantes et de `tar.exe` pour l’archive des sources.
+- Préparez le [poste de diffusion](INSTALLATION-PROF.md) avec le kit de développement .NET indiqué dans [global.json](../global.json), League of Legends (LoL) et OBS Studio.
+- Vérifiez le projet, l’organisation, les droits de gestion des instances, des adresses IP et des groupes de sécurité. Vérifiez le quota et la disponibilité d’un DEV1-M dans votre zone.
+- Utilisez une clé API Scaleway limitée au projet et à la durée du test.
+- Préparez une [clé de développement Riot](https://developer.riotgames.com/) le jour même. Elle expire après 24 h.
 
-## Ce que crée le module `infra/scaleway`
-
-| Ressource (page 13) | Configuration |
-| --- | --- |
-| `scaleway_instance_ip` | IPv4 publique routée |
-| `scaleway_instance_security_group` | Entrée refusée par défaut ; SSH 22 depuis `admin_cidr` (/32) ; 80, 443, 8189 TCP ; 8189 UDP |
-| `scaleway_instance_server` | DEV1-M imposé, `ubuntu_noble`, disque **local** `l_ssd` 40 Go, `delete_on_termination = true` |
-
-Clé SSH : la clé **publique** `.tools/ssh/lol-watch.pub` est installée par cloud-init pour l'utilisateur `deployer`. Pas de ressource `scaleway_iam_ssh_key` : le 4 décembre, l'`apply` a échoué avec `insufficient permissions: create ssh_key` (les clés API du cours n'ont pas ce droit IAM).
-
-`cloud-init.yaml` installe Docker et Compose v2, dépose les sources dans `/opt/lol-watch` et un service systemd qui lance Compose dès que les secrets sont présents. Outputs : `public_ip`, `web_url`, `mediamtx_base_url`.
-
-**Disque local au lieu du SBS de la page 13** : le 4 décembre, l'`apply` a été refusé (`insufficient permissions: write volume`) faute de droit Block Storage ; l'enseignant a validé le disque local `l_ssd` (40 Go, inclus dans le prix du DEV1-M).
-
-**Écart assumé avec le PDF** : le PDF publie `http://IP:80` et `http://IP:8889`. Ici, Caddy sert le web et MediaMTX en **HTTPS** (`app.IP.sslip.io`, `video.IP.sslip.io`), car l'agent refuse d'envoyer le flux et sa clé vers une adresse publique en HTTP. Le média WebRTC reste sur 8189 UDP/TCP. À expliquer lors de la démonstration. Autres écarts de forme : dossier `infra/scaleway` au lieu de `lol-scaleway`, `/opt/lol-watch` au lieu de `/opt/lol`, sources déposées par cloud-init au lieu de SCP.
-
-## Où passent les clés
-
-| Secret | Saisie | Transport | Stocké |
-| --- | --- | --- | --- |
-| Access/Secret key Scaleway | Invite masquée de `terraform-scaleway.ps1` | Entrée standard du conteneur Terraform | Nulle part (ni fichier, ni historique, ni `docker inspect`, ni state, ni plan) |
-| Clé Riot + 3 jetons de l'application | Invite masquée de `configure-cloud.ps1` | Entrée standard SSH chiffrée | Uniquement sur la VM : `/opt/lol-watch/.env.secrets`, droits 600, détruit avec le disque |
-| Jeton admin | Champ mot de passe de la page web | En-tête HTTPS | Mémoire de l'onglet seulement (refuser l'enregistrement proposé par le navigateur) |
-| Jeton agent, mot de passe OBS, jeton de publication | Invites masquées de `agent.cmd` et configuration WebSocket locale d’OBS | HTTPS / WebSocket local | Le jeton de publication est effacé du profil OBS à l'arrêt du flux |
-| Phrase de passe de la clé SSH | Invite de `ssh` | — | Nulle part |
-
-Avec un module VM, **Terraform ne reçoit aucun secret applicatif** : le state et les plans ne contiennent que des identifiants (projet, organisation) et la clé SSH publique.
-
-Conseils :
-
-- Générer les trois jetons (16 caractères minimum, lettres, chiffres, `-`, `_`, tous différents) dans **KeePassXC** et les coller dans les invites ; KeePassXC vide le presse-papiers. Désactiver l'historique du presse-papiers Windows (Win+V) pendant la séance.
-- Ne jamais taper une clé directement dans une commande, un fichier `.tfvars`, un chat ou une capture. En cas de doute, révoquer la clé et en créer une autre.
-- Clé API Scaleway limitée au projet de l'école, avec date d'expiration ; la révoquer en fin de TP.
-- Clé Riot de développement : valable 24 h, en générer une le jour même.
-
-## 0. Prérequis (une fois)
-
-- Docker Desktop démarré (Smart App Control bloque Terraform sous Windows : `scripts\terraform-scaleway.ps1` l'exécute dans Docker).
-- Clé SSH d'équipe : `.tools\ssh\lol-watch` (privée, phrase de passe) et `.pub` — déjà créées.
-- Clé API Scaleway valide dans le projet MyDigitalSchool, et droit de créer des Instances (sinon `apply` renverra 403 : demander au professeur).
-- `infra\scaleway\terraform.tfvars` copié depuis `terraform.tfvars.example`, **identifiants seulement** :
-  - `project_id` (MyDigitalSchool), `organization_id`, `team_id = "roman-malik"`, `zone = "fr-par-1"` ;
-  - `admin_cidr` : IPv4 publique du PC suivie de `/32` (`Invoke-RestMethod https://api.ipify.org`), pas l'adresse Wi-Fi locale ;
-  - `ssh_public_key_path = "../../.tools/ssh/lol-watch.pub"`.
-
-## 1. Créer l'infrastructure (page 14)
+Si vous n’avez pas de paire de clés SSH dédiée dans `.tools\ssh`, créez-la avec une phrase de passe. Ne remplacez aucune clé existante.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-cloud.ps1
+New-Item -ItemType Directory -Force -Path .tools\ssh
+ssh-keygen -t ed25519 -f .tools\ssh\lol-watch
+```
+
+Copiez [terraform.tfvars.example](../infra/scaleway/terraform.tfvars.example) en `infra\scaleway\terraform.tfvars`. Remplacez les exemples, sans y inscrire de secret.
+
+| Champ | Valeur à renseigner |
+| --- | --- |
+| `project_id`, `organization_id` | Identifiants de votre projet et de votre organisation |
+| `team_id` | Nom unique de 3 à 24 lettres minuscules, chiffres ou tirets, sans tiret au début ni à la fin |
+| `zone` | Zone autorisée, par exemple `fr-par-1` |
+| `admin_cidr` | IPv4 publique de sortie du poste d’administration suivie de `/32`, par exemple `192.0.2.10/32`. Utilisez l’adresse publique, même en Wi-Fi. |
+| `ssh_public_key_path` | Conservez `../../.tools/ssh/lol-watch.pub`. Le script monte cette clé publique dans le conteneur Terraform. |
+
+## Comprendre le plan (page 13)
+
+Le [module VM](../infra/scaleway/main.tf) crée trois ressources.
+
+| Ressource | Rôle |
+| --- | --- |
+| `scaleway_instance_ip` | Fournit une IPv4 publique routée. |
+| `scaleway_instance_security_group` | Refuse les entrées par défaut. Autorise SSH sur TCP 22 depuis `admin_cidr`, TCP 80, 443 et 8189 et UDP 8189. |
+| `scaleway_instance_server` | Impose DEV1-M, image `ubuntu_noble` et disque local `l_ssd` de 40 Go supprimé avec la VM. |
+
+[cloud-init](../infra/scaleway/cloud-init.yaml), le mécanisme de configuration au premier démarrage, installe la clé publique du compte `deployer`, Docker et Compose v2.
+Il extrait l’archive des sources dans `/opt/lol-watch` et prépare le service `lol-watch.service` pour les prochains démarrages.
+Cette installation remplace le transfert manuel des sources par copie sécurisée (SCP) décrit dans le cours.
+
+[Caddy](../deploy/Caddyfile) sert le site et la négociation vidéo en HTTPS sur `app.IP.sslip.io` et `video.IP.sslip.io`.
+**Conservez les points de la variante VM.** Kapsule utilise des tirets.
+L’agent refuse d’envoyer le flux et sa clé vers un serveur public en HTTP.
+Les ports HTTP 5080 et 8889 restent locaux à la VM. Le média WebRTC passe directement par 8189 en UDP ou TCP.
+[Compose](../compose.yaml) conserve les sessions dans un volume sur la VM. Un redémarrage du site marque les sessions actives en échec.
+
+## Créer la VM (page 14)
+
+Préparez l’archive, initialisez Terraform et vérifiez le module.
+Pour un contrôle sans compte cloud, arrêtez-vous avant le plan.
+Les [six tests](../infra/scaleway/tests/security.tftest.hcl) simulent le fournisseur. Les téléchargements initiaux peuvent nécessiter Internet.
+
+```powershell
+.\scripts\package-cloud.ps1
 .\scripts\terraform-scaleway.ps1 init
-.\scripts\terraform-scaleway.ps1 fmt
+.\scripts\terraform-scaleway.ps1 fmt -check
 .\scripts\terraform-scaleway.ps1 validate
+.\scripts\terraform-scaleway.ps1 test
+```
+
+Pour le déploiement réel, saisissez les clés Scaleway uniquement dans les invites masquées des étapes de plan et d’application.
+Le script les transmet à Terraform par l’entrée standard du conteneur.
+
+```powershell
 .\scripts\terraform-scaleway.ps1 plan -out=creation.tfplan
 ```
 
-Relire : **`Plan: 3 to add, 0 to change, 0 to destroy`**, noms `lol-watch-roman-malik`, projet MyDigitalSchool. Capture. Puis :
+Sur un projet neuf, attendez `3 to add, 0 to change, 0 to destroy`.
+Vérifiez le projet, la zone, le préfixe `lol-watch-` suivi de votre équipe et les règles réseau.
+En cas de doute, n’appliquez pas le plan.
+Le script exige un fichier de plan pour l’application. La relecture vous revient.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 apply creation.tfplan
 .\scripts\terraform-scaleway.ps1 output
 ```
 
-Le script refuse `apply` sans plan relu et `destroy` direct : Terraform ne pose donc jamais de question sur l'entrée qui porte les clés.
+Relevez [les sorties](../infra/scaleway/outputs.tf) `public_ip`, `web_url` et `mediamtx_base_url`.
+Dans les commandes suivantes, remplacez `IP` par `public_ip` et `WEB_URL` par l’adresse HTTPS complète de `web_url`.
 
-## 2. Démarrer l'application (pages 15–16)
+## Démarrer le site et le relais (pages 15 et 16)
 
-Première connexion (attend la fin de cloud-init et enregistre l'empreinte du serveur ; répondre `yes`) :
-
-```powershell
-ssh -i .tools\ssh\lol-watch deployer@IP_PUBLIQUE sudo cloud-init status --wait
-```
-
-Si l'IP a déjà servi à une ancienne VM : `ssh-keygen -R IP_PUBLIQUE` avant. Puis transmettre les secrets :
+Vérifiez l’empreinte SSH de la VM avant de l’accepter à la première connexion. Attendez la fin de cloud-init (`status: done`).
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-cloud.ps1 -HostAddress IP_PUBLIQUE
+ssh -i .tools\ssh\lol-watch deployer@IP sudo cloud-init status --wait
 ```
 
-Le script refuse de continuer si `ssh` devait encore poser une question (empreinte non acceptée) : aucune réponse ne peut être prise dans le flux des secrets. Sur la VM, le fichier n'est gardé que s'il contient exactement les quatre lignes attendues.
-
-Contrôle sur la VM (page 17) :
+Si l’empreinte a changé, arrêtez-vous et contrôlez l’identité de la VM.
+Uniquement si vous avez confirmé la réattribution de l’IP d’une ancienne VM, retirez l’ancienne entrée puis recommencez la connexion.
 
 ```powershell
-ssh -i .tools\ssh\lol-watch deployer@IP_PUBLIQUE "cd /opt/lol-watch && docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml ps"
+ssh-keygen -R IP
 ```
 
-## 3. Tester (pages 16–17)
+Générez trois jetons aléatoires distincts dans un gestionnaire de mots de passe, par exemple KeePassXC.
+Utilisez entre 16 et 256 caractères parmi les lettres de A à Z et de a à z, les chiffres, les tirets et `_`.
+Désactivez l’historique du presse-papiers et évitez toute capture contenant des accès.
+En cas d’exposition, révoquez la clé concernée ou remplacez le jeton sur le serveur et les postes.
 
-1. Ouvrir `web_url` (certificat HTTPS valide), se connecter avec le jeton admin.
-2. LoL ouvert, WebSocket OBS activé avec authentification, lancer `agent.cmd --server WEB_URL` (jetons agent et publication en saisie masquée).
-3. Créer une session, attendre Diffusion, **scanner le QR en 4G/5G** : image et son. Capture.
-4. Tester Arrêter : OBS arrêté, spectateur fermé, session Terminée.
-5. Preuve de non-dérive :
+```powershell
+.\scripts\configure-cloud.ps1 -HostAddress IP
+```
+
+Saisissez, dans l’ordre, la clé Riot, le jeton admin, le jeton agent et le jeton de publication. Les mêmes contraintes de format s’appliquent aux quatre valeurs.
+Le [script de configuration](../scripts/configure-cloud.ps1) exige une empreinte déjà acceptée.
+Il transmet les quatre valeurs par SSH, vérifie le fichier temporaire, remplace `/opt/lol-watch/.env.secrets` avec des droits `600` et redémarre le service.
+Compose injecte les valeurs dans l’environnement du conteneur web. Gardez les accès à la VM et à Docker confidentiels.
+
+Pour renouveler la clé Riot, arrêtez les observations puis relancez cette configuration avec les quatre valeurs.
+Les secrets applicatifs ne passent pas par Terraform.
+Protégez tout de même les plans et le fichier d’état (`state`), qui contiennent notamment les données d’initialisation et les sources empaquetées.
+
+## Contrôler et regarder une partie (pages 16 et 17)
+
+Vérifiez les services `web`, `mediamtx` et `caddy`.
+
+```powershell
+ssh -i .tools\ssh\lol-watch deployer@IP "cd /opt/lol-watch && docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml ps"
+```
+
+1. Vérifiez le certificat HTTPS et la réponse HTTP 200 sur `/health` à l’adresse du site.
+2. Connectez-vous sur le site avec le jeton admin. Refusez son enregistrement par le navigateur.
+3. Ouvrez LoL à l’accueil et activez le serveur WebSocket authentifié d’OBS. Connectez l’agent dans un deuxième terminal.
+
+   ```powershell
+   .\agent.cmd --server WEB_URL
+   ```
+
+4. Saisissez les jetons agent et publication aux invites masquées. Le mot de passe OBS vient de sa configuration locale.
+5. Sur le site, attendez que le poste apparaisse. Indiquez le Riot ID d’un ami en partie sur le serveur Europe de l’Ouest (EUW) et cliquez sur **Observer**.
+6. Attendez **Diffusion en cours** puis scannez le QR en 4G ou 5G. Vérifiez l’image et le son. La [configuration HTTPS](../compose.https.yaml) dirige le QR vers le lecteur du site.
+7. Cliquez sur **Arrêter**. Vérifiez la fin de la diffusion OBS, la fermeture du spectateur et l’état **Terminée**. Déconnectez l’agent ensuite.
+
+Refaites le plan sans changer la configuration. Attendez `No changes`.
+Pour reproduire la démonstration du cours, conservez la référence du dépôt, l’adresse du site et des preuves de lecture mobile et du second plan. Masquez les accès et les liens de session.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 plan
 ```
 
-Attendu : **`No changes.`** Capture.
+En cas d’erreur, vérifiez les deux noms HTTPS, le port 8189 et les [contrôles du poste](DEPANNAGE.md).
+Consultez les journaux du service sans les diffuser bruts.
 
-En cas d'échec vidéo : port 8189, journaux (`docker compose ... logs --tail=50`), réseau mobile bloquant l'UDP (le TCP 8189 est aussi ouvert).
+```powershell
+ssh -i .tools\ssh\lol-watch deployer@IP sudo systemctl status lol-watch
+ssh -i .tools\ssh\lol-watch deployer@IP sudo journalctl -u lol-watch -n 100 --no-pager
+ssh -i .tools\ssh\lol-watch deployer@IP "cd /opt/lol-watch && docker compose --env-file .env.public --env-file .env.secrets -f compose.yaml -f compose.https.yaml logs --tail=50"
+```
 
-## 4. Supprimer (page 18, obligatoire)
+## Supprimer les ressources (page 18)
+
+Utilisez le même répertoire Terraform. Conservez l’archive, la clé publique et le fichier d’état jusqu’à la fin du nettoyage.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 plan -destroy -out=suppression.tfplan
 ```
 
-Relire : **`0 to add, 0 to change, 3 to destroy`**, uniquement `lol-watch-roman-malik`. Puis :
+Relisez le plan. Après une création complète, attendez `0 to add, 0 to change, 3 to destroy`.
+En cas de création partielle, rapprochez chaque ressource du plan de votre inventaire.
+Vérifiez qu’aucune ressource d’une autre équipe ne figure dans le plan.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 apply suppression.tfplan
 .\scripts\terraform-scaleway.ps1 state list
 ```
 
-Attendu : liste vide. Vérifier dans la console (Instances, Block Storage, IP, IAM > clés SSH) que tout a disparu, sans toucher aux ressources des autres équipes. Supprimer ensuite `creation.tfplan` et `suppression.tfplan` ; garder le code, le lockfile et les captures (fichiers `.tfstate*` et `.tfplan` exclus de Git).
+Vérifiez la liste vide et l’absence de VM, disque, groupe de sécurité et IP de ce déploiement dans la console Scaleway.
+Contrôlez aussi les éventuels volumes et clés SSH créés à la main, puis la facturation.
+Supprimez les deux plans locaux, conservez le code et le fichier de verrouillage Terraform. Révoquez la clé API dédiée une fois les contrôles terminés.
 
-## Vérifications sans compte cloud
+## Séance du 4 décembre 2026 — TP réalisé
 
-```powershell
-.\scripts\terraform-scaleway.ps1 fmt -check
-.\scripts\terraform-scaleway.ps1 validate
-.\scripts\terraform-scaleway.ps1 test
-```
+Le compte du cours ne permettait ni la création de clé SSH gérée (`create ssh_key`), ni le volume Block Storage du support (`write volume`).
+Après la suppression des deux premières ressources, l’équipe a utilisé cloud-init pour la clé et un disque local de 40 Go à la place du volume SBS de 20 Go. L’enseignant a validé cette adaptation.
 
-Résultat du 4 décembre 2026 : formatage, validation et **6 tests** à provider simulé réussis (DEV1-M imposé, disque supprimable, zone explicite, clé publique uniquement). Transport des clés vérifié avec de fausses valeurs : longueurs reçues exactes, aucune valeur dans l'environnement Docker du conteneur. Script de secrets de la VM testé sur Ubuntu 24.04 : fichier 600 avec 4 lignes si valide, supprimé si une valeur est invalide ou en trop. Ces contrôles ne prouvent ni les droits du compte, ni la disponibilité de DEV1-M, ni les certificats, ni la vidéo en 4G.
+L’enseignant a relu et validé le plan. Terraform a créé trois ressources. Après cloud-init et l’envoi des secrets, le site a répondu 200 sur `/health`.
+L’enseignant a confirmé la lecture mobile par QR. L’agent a confirmé l’arrêt (`stop acceptée`).
+Le second plan a donné `No changes`. Les trois ressources ont été détruites, l’état vérifié vide, les plans retirés et l’ancienne empreinte SSH supprimée.
 
-## Diagnostic et clé Riot expirée
-
-```text
-sudo systemctl status lol-watch
-sudo journalctl -u lol-watch -n 100 --no-pager
-```
-
-Pour remplacer la clé Riot : relancer `configure-cloud.ps1` (les quatre valeurs sont réécrites, le service redémarre).
+Les contrôles avec de fausses valeurs ont vérifié le transport des clés et leur absence de la configuration du conteneur Terraform.
+Sur Ubuntu 24.04, le script distant a conservé le fichier valide avec les droits `600` et rejeté une valeur incorrecte ou une ligne en trop.
+Ces essais ne garantissent ni les droits d’un autre compte, ni les certificats, ni la lecture sur un autre réseau.

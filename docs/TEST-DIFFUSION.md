@@ -1,73 +1,55 @@
 # Tester la diffusion sans Riot
 
-Dernière mise à jour : 6 novembre 2026. [Avancement](AVANCEMENT.md) · [Dépannage](DEPANNAGE.md) · [Changelog](../CHANGELOG.md).
+[Retour au README](../README.md) · [Dépannage](DEPANNAGE.md) · [État des validations](AVANCEMENT.md)
 
-Ce test utilise le vrai serveur web, le vrai agent Windows, OBS et MediaMTX. Seule l'observation LoL est remplacée par la capture d'une fenêtre de test. Il ne nécessite ni clé Riot ni client LoL ouvert.
+L’horloge remplace le jeu. Le site, l’agent, OBS et le relais MediaMTX fonctionnent normalement. Vous pouvez vérifier l’image, le son et l’arrêt à distance sans compte Riot, clé de développement ou partie en cours.
 
-## Préparer OBS et le relais
+## Choisir le mode de démarrage
 
-1. Garder Docker Desktop et le relais de développement démarrés. Le conteneur initial s'appelle `lol-mediamtx` ; un autre essai a utilisé `lol-mediamtx-live`. Vérifier le conteneur actif avec `docker ps` et n'utiliser qu'un relais sur les ports 8889/8189. Avec le relais sécurisé de Compose, utiliser la même clé de publication côté web et agent.
-2. Dans OBS, sélectionner un **profil** nommé exactement `LoL Watch` et une **scène** nommée exactement `LoL Watch`. Conserver ses autres profils et scènes.
-3. Laisser le serveur WebSocket OBS activé sur 4455, avec authentification.
-4. Arrêter toute diffusion OBS déjà active avant de commencer.
+- **Premier essai sous Windows** — Suivez le [guide local](TEST-LOCAL.md) jusqu’à la connexion au site en mode **2**. Passez directement à la [préparation de la capture](#choisir-la-fenêtre-capturée).
+- **Séance Kapsule en mode test** — Suivez la [procédure technique](DEPLOIEMENT-KUBERNETES.md#test-sans-jeu). Utilisez un agent connecté au site sans invite de joueur et lancez la session depuis l’administration.
+- **Développement avec un relais déjà configuré** — Suivez la procédure manuelle ci-dessous.
 
-## Démarrer le serveur de test
+Le mode test et le mode partie réelle s’excluent. Le lanceur avec code invité vérifie la présence de LoL. Pour un essai sans jeu, utilisez l’agent en mode serveur simple. Gardez LoL fermé pour éviter que la préparation de la caméra ne modifie les réglages d’une installation ouverte.
 
-Fermer l'ancienne instance de l'agent avec `0`, ou Ctrl+C pour le mode serveur, afin de charger la version modifiée. Depuis la racine du projet :
+## Démarrer manuellement sous Windows
+
+Ce parcours suppose un relais qui accepte la publication et la lecture des chemins de session. Si le relais délègue ses autorisations au site, il doit joindre **le serveur qui crée les sessions**. Le [relais Compose du dépôt](../deploy/mediamtx.yml) interroge le service `web` interne. Un serveur indépendant lancé sur l’hôte ne le remplace pas automatiquement. Pour partir de zéro, préférez le [parcours local complet](TEST-LOCAL.md).
+
+1. Arrêtez les anciennes sessions et évitez tout conflit de ports. Réservez 5080 au site, 8889 au relais et 8189 en UDP et TCP au transport vidéo sur le réseau privé. Gardez le port de commande OBS local.
+2. Ouvrez OBS et activez son serveur WebSocket avec authentification. Arrêtez les sorties en cours. Sélectionnez une collection de test contenant la scène `LoL Watch`.
+3. Depuis la racine du dépôt, lancez le site. L’adresse d’écoute ci-dessous couvre toutes les interfaces. Utilisez-la uniquement sur un réseau privé de confiance avec pare-feu adapté.
 
 ```powershell
 .\web.cmd -TestStreamOnly -ListenAddress 0.0.0.0
 ```
 
-Le script demande trois clés distinctes d'au moins 16 caractères (lettres, chiffres, tirets ou underscores) : `ADMIN_TOKEN`, `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN`. Choisir des clés de développement et conserver leurs valeurs dans son gestionnaire de mots de passe. La saisie est masquée ; aucune clé Riot n'est demandée.
+4. Saisissez les [trois jetons distincts](WEB-ET-OBS.md#démarrer-le-site-et-connecter-un-agent) dans les champs masqués. Aucune clé Riot n’est requise.
+5. Pour le relais, saisissez `http://IP:8889`. Remplacez `IP` par l’adresse IPv4 privée actuelle du PC. Vérifiez aussi l’adresse annoncée aux lecteurs par le relais (`MTX_WEBRTCADDITIONALHOSTS`). Changer la saisie du site ne reconfigure pas un relais en cours.
+6. Dans un deuxième terminal à la racine, connectez l’agent. Utilisez les mêmes jetons d’agent et de publication que sur le site.
 
-Donner comme adresse du relais `http://IP_DU_PC:8889`, en remplaçant `IP_DU_PC` par l'adresse IPv4 actuelle du PC sur le réseau partagé avec le téléphone. Ne pas utiliser `127.0.0.1` pour le téléphone. Le relais initial a été lancé avec `MTX_WEBRTCADDITIONALHOSTS=10.95.130.145` : si le PC a changé d'adresse, il faut aussi adapter cette annonce WebRTC dans le relais avant de tester le téléphone.
+```powershell
+.\agent.cmd --server http://localhost:5080
+```
 
-Une adresse connue d'un essai précédent ne doit pas être réutilisée sans vérification. Changer seulement l'adresse saisie dans le web ne modifie pas la configuration du conteneur déjà créé.
-
-Le serveur écoute sur toutes les interfaces pour ce test local. Garder le PC et le téléphone sur le même réseau. Windows doit autoriser le port TCP 5080 pour le web, TCP 8889 pour le lecteur MediaMTX et UDP 8189 pour la vidéo sur ce réseau. Le port OBS 4455 reste local ; ne pas l'ouvrir pour ce test. Le Wi-Fi d'un campus peut isoler les appareils entre eux ; un réseau domestique ou un partage de connexion peut être nécessaire.
+7. Ouvrez `http://localhost:5080` sur le PC. Connectez-vous avec le jeton administrateur. Attendez l’apparition du poste. **LoL non prêt** est normal pour ce test.
 
 ## Choisir la fenêtre capturée
 
-1. Sur le PC, ouvrir `http://127.0.0.1:5080/test-source.html` dans une fenêtre de navigateur séparée. Garder cette fenêtre ouverte et non réduite.
-2. Dans la scène OBS `LoL Watch`, ajouter une **Capture de fenêtre** et choisir **LoL Watch — Fenêtre de test**. Choisir la correspondance exacte du titre pour éviter de capturer une autre fenêtre si celle-ci est fermée.
-3. Désactiver les autres sources visuelles de cette scène, en particulier toute **Capture d'écran**. La capture d'écran est refusée par l'agent.
-4. Ajuster la source au cadre. Le profil sera réglé par l'agent sur 1280 × 720, 30 images/s et 4000 kbit/s.
-5. Pour le son, activer la capture audio de cette fenêtre dans OBS si disponible, puis cliquer sur **Activer le son de test** dans la fenêtre. Désactiver le microphone et les autres sources audio pour limiter le test à la tonalité. Vérifier le vumètre OBS ; utiliser un casque.
+1. Sur le PC, cliquez sur **Ouvrir la fenêtre de test** depuis l’administration ou ouvrez directement la page `/test-source.html` du site. Placez l’horloge dans une fenêtre de navigateur séparée, visible et non réduite.
+2. Dans OBS, vérifiez le profil et la scène `LoL Watch`. Ajoutez directement dans la scène une **Capture de fenêtre** ciblant **LoL Watch — Fenêtre de test**. Exigez la correspondance exacte du titre. Si vous réutilisez une source comme `LoL Watch Test Window`, vérifiez à nouveau sa cible.
+3. Désactivez toute capture d’écran et les autres sources visuelles. Utilisez **Transformer → Ajuster à l’écran**. Vérifiez que l’aperçu montre uniquement l’horloge et son repère.
+4. Activez la capture audio de cette fenêtre si disponible. Coupez le microphone et les autres entrées. Utilisez un casque. Cliquez sur **Activer le son de test** dans la fenêtre et vérifiez le niveau sonore dans OBS.
 
-Une fenêtre Chrome réduite ou entièrement recouverte peut cesser d'actualiser l'image capturée. Un onglet différent change aussi le contenu et le titre de la fenêtre. Cette limite a été observée pendant le test : garder l'horloge seule dans une fenêtre dédiée visible. La capture réelle du jeu utilise une autre source et a été testée séparément, en mode Sans bordure sur le poste utilisateur.
+Une fenêtre réduite ou entièrement recouverte peut cesser de s’actualiser. Changer d’onglet peut aussi changer la cible. Le repère coloré peut rester fixe si la réduction des animations est activée. Fiez-vous à l’horloge.
 
-## Connecter l'agent puis lancer depuis le téléphone
+## Diffuser, lire et arrêter
 
-Dans un deuxième terminal :
+1. Cliquez sur **Tester la diffusion** sur le site. Laissez l’agent choisir la nouvelle destination dans OBS. Ne démarrez pas la diffusion manuellement.
+2. Attendez **Diffusion en cours**. Sur téléphone, scannez le QR de la session. Sur ordinateur, cliquez sur **Ouvrir le lecteur** puis sur **Se connecter**.
+3. Vérifiez que l’horloge avance. Activez le son dans le lecteur. Vous devez entendre une tonalité par seconde. Contrôlez séparément la vidéo et l’audio.
+4. Fermez puis rouvrez le lien pendant la diffusion. Le flux doit rester actif. Un lecteur ouvert sans session ne choisit aucune vidéo par défaut. Le chemin fixe `/test` est réservé à une publication manuelle distincte.
+5. Cliquez sur **Arrêter** dans l’administration. Vérifiez que la session passe à **Terminée** et qu’OBS cesse de diffuser. Une autre session crée un autre QR.
+6. Arrêtez les [services locaux](TEST-LOCAL.md#arrêter-la-session-et-les-services), terminez la [séance Kapsule](GUIDE-SEANCE.md) ou fermez vos deux terminaux manuels avec **Ctrl+C** selon votre mode de démarrage. Arrêtez séparément tout relais démarré à la main.
 
-```powershell
-.\agent.cmd --server http://127.0.0.1:5080
-```
-
-Saisir les mêmes clés `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` que côté web. L’agent lit le mot de passe WebSocket dans la configuration d’OBS.
-
-Le mot de passe WebSocket OBS est celui de **Outils → Paramètres du serveur WebSocket** dans OBS, pas l'une des trois clés du serveur web. En cas d'échec, fermer l'agent avec Ctrl+C et vérifier d'abord `agent.cmd --obs-diagnostic`. Après correction, relancer l'agent puis créer une nouvelle session ; ne pas utiliser le lecteur d'une ancienne session en échec. Ne pas cliquer manuellement sur Commencer le streaming : l'agent doit sélectionner la destination de la nouvelle session.
-
-Depuis le téléphone, ouvrir `http://IP_DU_PC:5080`, se connecter avec `ADMIN_TOKEN`, puis cliquer sur **Tester la diffusion**. Le serveur crée une session unique, l'agent démarre OBS, et la session passe de **En attente** à **Diffusion en cours**.
-
-Cliquer sur **Lecteur mobile**, puis **Se connecter** et le bouton Lecture de la vidéo. L'horloge doit avancer et le repère coloré doit se déplacer. Activer le son du lecteur pour entendre la tonalité si elle a été activée et capturée côté OBS.
-
-Ouvrir le lien Lecteur mobile de la session en diffusion, qui contient `?session=...`. La page Lecteur mobile ouverte seule ne choisit aucun flux par défaut ; le chemin historique `/test` n'est pas celui des sessions créées depuis le bouton Tester la diffusion.
-
-Utiliser **Arrêter** sur la page de commande : OBS doit arrêter le streaming et la session passer à **Terminée**. LoL ne reçoit aucune commande pendant ce parcours, y compris lors de l'arrêt et de la surveillance de session.
-
-Fermer uniquement le lecteur du téléphone ne termine pas la session. Le même lien peut être rouvert pendant la diffusion. Après Arrêter, le lien n'est plus un flux actif ; cliquer sur Tester la diffusion crée une nouvelle session et un nouveau QR code.
-
-## Ce que le test prouve
-
-- La commande du téléphone atteint le serveur et l'agent.
-- OBS capture et publie réellement vers MediaMTX.
-- Le lecteur reçoit une vidéo animée ; le son se vérifie séparément.
-- L'arrêt distant termine cette diffusion uniquement.
-
-Le test ne valide ni le chargement des données spectateur Riot ni l'installation de la PWA, qui nécessite HTTPS sur téléphone. Revenir au mode normal avec `web.cmd` sans `-TestStreamOnly` et restaurer une capture du jeu dans OBS avant une observation réelle. Le mode normal conserve la clé Riot obligatoire et n'expose pas la commande de démarrage de test.
-
-Vérification effectuée le 3 novembre 2026 : parcours exécuté avec le vrai agent, OBS 33.0.1 et le conteneur MediaMTX existant. Chrome au format mobile 390 × 844 a reçu une vidéo 1280 × 720 et un signal audio non nul, puis le bouton Arrêter a terminé le flux. Aucun appel LCU n'est nécessaire en mode test ; un test automatisé le vérifie aussi pendant la surveillance et l'arrêt. L'utilisateur a ensuite confirmé sur son téléphone physique le scan du QR code, la vidéo, le son et l'arrêt distant. Le dernier résultat global est de 118 tests .NET réussis en Debug le 6 novembre 2026.
-
-Le profil `LoL Watch` et la collection de scènes `LoL Watch Test` ont été préparés dans OBS pendant cette vérification. Le profil et la collection d'origine ont ensuite été restaurés. Pour refaire le test, sélectionner cette collection et vérifier à nouveau la fenêtre choisie dans la source `LoL Watch Test Window`, car la fenêtre du contrôle automatique a été fermée.
+Ce parcours ne lance ni ne ferme le jeu. Il ne vérifie ni le chargement du spectateur, ni les commandes de caméra, ni l’installation du lecteur comme application web. Pour une vraie partie, redémarrez en mode normal avec une clé Riot valide et laissez l’agent préparer la capture du jeu dans sa collection dédiée.

@@ -1,49 +1,58 @@
-# Tester LoL Watch en local
+# Tester LoL Watch sur un seul PC Windows
 
-Le PC héberge le site et le relais vidéo. Connectez le téléphone **au même Wi-Fi privé de confiance**. Gardez l’administration sur le PC. Le site utilise HTTP et toute personne disposant du lien peut regarder le direct.
+[Retour au README](../README.md) · [Guide de reprise](REPRENDRE-LE-PROJET.md) · [État des validations](AVANCEMENT.md)
+
+L’installateur lance le site et le relais vidéo MediaMTX sur le PC. L’agent y commande OBS Studio et, pour une partie réelle, League of Legends. Aucun compte cloud ni code invité n’est nécessaire. Commencez par une horloge et une tonalité pour isoler les problèmes vidéo.
 
 ## Installer une fois
 
-1. Préparez Windows 10 ou 11 x64, [Docker Desktop](https://www.docker.com/products/docker-desktop/) démarré en mode Linux avec Compose 2.24.4 ou plus récent, le [SDK .NET 10.0.403 x64](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) et [OBS Studio 30 ou plus récent](https://obsproject.com/fr/download). Internet sert aux téléchargements initiaux et aux services Riot.
-2. Clonez le dépôt ou extrayez **tout** le ZIP GitHub. Dans `installer`, double-cliquez sur **`1-Installer.cmd`** avec votre compte habituel. Si le chemin du `lockfile` est demandé, indiquez celui de votre installation LoL ou appuyez sur Entrée pour tester sans jeu.
-3. Vérifiez le bilan. L’élévation proposée autorise TCP 5080, 8889 et 8189 et UDP 8189 sur le profil **Privé** et le sous-réseau local. Vous pouvez refuser puis relancer l’installation si le téléphone est bloqué. Les jetons restent chiffrés pour votre compte Windows.
+1. Préparez Windows 10 ou 11 x64 et PowerShell 64 bits. Démarrez [Docker Desktop](https://www.docker.com/products/docker-desktop/) avec son moteur Linux et Compose 2.24.4 ou plus récent.
+2. Installez le [SDK .NET 10.0.403 x64](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) et [OBS Studio 30 ou plus récent](https://obsproject.com/fr/download). L’installateur cherche `.tools\dotnet\dotnet.exe` ou `dotnet.exe` dans le chemin système. Le SDK isolé dans un sous-dossier de version par le lanceur invité ne suffit pas à lui seul.
+3. Connectez le PC à un réseau privé de confiance avec une adresse IPv4 privée et une passerelle. Utilisez le même réseau pour le téléphone si vous en avez un. Le site local utilise HTTP. Gardez l’administration sur le PC et ne publiez aucun port sur Internet.
+4. Extrayez tout le dépôt. Dans le dossier [installer](../installer), double-cliquez sur **`1-Installer.cmd`** avec votre compte habituel. Si le chemin du fichier d’accès `lockfile` est demandé, indiquez celui de LoL ou appuyez sur Entrée pour tester sans jeu.
+5. Vérifiez le bilan. L’installation construit le site et l’agent. Elle crée trois jetons chiffrés pour ce compte Windows. Internet sert aux téléchargements puis aux services Riot pour une vraie partie.
+6. Pour regarder sur téléphone, autorisez si nécessaire la demande administrateur du pare-feu. Les règles ouvrent les ports TCP 5080, 8889 et 8189 et UDP 8189 sur le profil **Privé**, uniquement pour le sous-réseau local. Si vous refusez, vous pouvez relancer l’installation plus tard.
 
-**Smart App Control** peut bloquer l’agent compilé localement (`0x800711C7`). Le lanceur laisse ce réglage intact. En cas de blocage, vérifiez la provenance du code et utilisez un poste autorisé.
+Smart App Control peut bloquer l’agent compilé localement (`0x800711C7`). L’installateur laisse ce réglage intact. En cas de blocage, vérifiez la provenance du projet et utilisez un poste autorisé.
 
-## Préparer OBS
+## Démarrer sans jeu
 
-- Sans diffusion en cours, créez et sélectionnez un **profil** et une **scène** nommés tous deux `LoL Watch`. L’agent règle le profil sur 720p à 30 images/s et pilote la diffusion.
-- Dans **Outils → Paramètres du serveur WebSocket**, activez le serveur sur `4455` avec authentification et mot de passe. Gardez ce port local.
-- Ajoutez la source directement dans la scène. Désactivez toute **Capture d’écran**, le micro et les sources inutiles. [Configuration détaillée](WEB-ET-OBS.md#1-préparer-une-scène-obs-dédiée).
+1. Laissez LoL fermé. Ouvrez OBS et terminez l’assistant. Dans **Outils → Paramètres du serveur WebSocket**, activez le serveur de commande locale avec authentification et mot de passe. Conservez le port local 4455 par défaut.
+2. Arrêtez toutes les sorties OBS. Dans une collection de test distincte, par exemple `LoL Watch Test`, créez une scène nommée exactement `LoL Watch`. Désactivez toute capture du bureau, le microphone et les sources inutiles.
+3. Dans `installer`, double-cliquez sur **`2-Demarrer.cmd`** et choisissez **2**. Aucune clé Riot n’est demandée.
+4. Attendez la confirmation du site et du relais. Gardez la nouvelle fenêtre de l’agent ouverte. L’agent lit le mot de passe dans la configuration locale d’OBS et prépare le profil `LoL Watch`.
+5. Revenez dans la fenêtre de démarrage. Appuyez sur **C** quand la copie est proposée. Sur le PC, collez le jeton dans **Clé d’accès administrateur** puis cliquez sur **Se connecter**. Refusez la sauvegarde par le navigateur. La copie est effacée après 60 secondes si elle est encore présente.
+6. Sur le site, ouvrez la fenêtre de test. [Configurez sa capture dans OBS et contrôlez la diffusion](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée). L’horloge doit avancer dans le lecteur et la tonalité retentir chaque seconde.
+7. [Arrêtez la session et les services](#arrêter-la-session-et-les-services) avant de changer de mode.
 
-## Diffusion de test sans LoL
+## Observer un ami
 
-1. Lancez **`2-Demarrer.cmd`** et choisissez **2**. Aucune clé Riot n’est demandée.
-2. Gardez la nouvelle fenêtre de l’agent ouverte. Il lit le mot de passe dans la configuration WebSocket d’OBS. Pour cet essai sans jeu, la collection active doit contenir la scène de test.
-3. Revenez au lanceur et appuyez sur **C**. Sur le site ouvert sur le PC, collez le jeton dans **Clé d’accès administrateur** puis cliquez sur **Se connecter**. Refusez l’enregistrement par le navigateur. La copie est effacée après 60 secondes si elle est toujours présente.
-4. Cliquez sur **Ouvrir la fenêtre de test**. Gardez l’horloge dans une fenêtre séparée, visible et non réduite. Dans OBS, ajoutez une **Capture de fenêtre** ciblant exactement **LoL Watch — Fenêtre de test**. Capturez son audio, cliquez sur **Activer le son de test** et vérifiez le vumètre.
-5. Cliquez sur **Tester la diffusion**. À l’état **Diffusion en cours**, scannez le QR de la nouvelle session avec le téléphone. Lancez la lecture et activez le son. Vérifiez que l’horloge avance et que la tonalité retentit chaque seconde.
-6. Cliquez sur **Arrêter** sur le site. Attendez **Terminée**, vérifiez qu’OBS ne diffuse plus puis lancez **`3-Arreter.cmd`**. Fermer le lecteur seul laisse la diffusion active.
+1. Connectez-vous dans [League of Legends](https://www.leagueoflegends.com/fr-fr/download/) jusqu’à l’accueil. Depuis le patch 16.24, le joueur doit être un ami du compte connecté et être en partie en Europe de l’Ouest (EUW). Attendez environ trois minutes après le début du match.
+2. Gardez l’horloge dans sa collection de test. L’agent sélectionne une collection `LoL Watch` distincte pour le jeu. Il prépare sa propre capture et peut [modifier les réglages de caméra](INSTALLATION-PROF.md#réglages-modifiés-sur-le-poste).
+3. Relancez **`2-Demarrer.cmd`**, choisissez **1** et collez dans la saisie masquée une clé de développement du [portail Riot](https://developer.riotgames.com/). Sa durée de validité est de 24 heures.
+4. Attendez la fenêtre de l’agent. Copiez le jeton avec **C** dans la fenêtre de démarrage et reconnectez-vous au site sur le PC.
+5. Dans **Postes connectés**, repérez votre poste. Saisissez le Riot ID complet `Pseudo#TAG` et cliquez sur **Observer**.
+6. Vérifiez la carte dans l’aperçu OBS. À l’état **Diffusion en cours**, cliquez sur **Ouvrir le lecteur** puis sur **Se connecter**, ou scannez le nouveau QR sur téléphone. Utilisez les commandes de la vidéo pour activer le son.
+7. Vérifiez l’image et le son. Si le jeu l’autorise, [essayez la caméra](INSTALLATION-PROF.md#piloter-la-caméra). Toute personne qui possède le lien peut agir sur le même cadrage.
 
-## Partie réelle avec un ami
+## Arrêter la session et les services
 
-1. Connectez-vous dans [League of Legends](https://www.leagueoflegends.com/fr-fr/download/) jusqu’à l’accueil. Depuis le patch **16.24**, seul un **ami** est observable. Ajoutez le joueur EUW à vos amis. Attendez environ trois minutes après le début de sa partie. Ce délai est indicatif.
-2. Gardez la capture de test dans sa collection d’origine. Pour la vraie partie, l’agent utilise une collection dédiée `LoL Watch` et prépare sa propre capture de jeu.
-3. Relancez **`2-Demarrer.cmd`**, choisissez **1** et saisissez la clé de développement du [portail Riot](https://developer.riotgames.com/) dans le champ masqué. Elle est valable **24 h**. Reconnectez l’agent et le site comme au premier essai.
-4. Saisissez le Riot ID `Pseudo#TAG` et cliquez sur **Observer**. Vérifiez la carte dans l’aperçu OBS, le son et le nouveau QR. Pour refaire un test sans LoL, revenez ensuite à la collection de test.
-5. Cliquez sur **Arrêter**. Vérifiez l’arrêt d’OBS, la fermeture du spectateur et le retour à l’accueil de LoL avant de lancer **`3-Arreter.cmd`**.
+1. Cliquez sur **Arrêter** dans la carte de la session sur le site. Attendez **Terminée**. Fermer le lecteur ne suffit pas.
+2. Vérifiez qu’OBS ne diffuse plus. Pour une vraie partie, vérifiez aussi la fermeture du spectateur et le retour à l’accueil du client LoL.
+3. Lancez **`3-Arreter.cmd`** et confirmez avec Entrée si demandé. Ce script arrête l’agent identifié, le site et le relais. Il laisse OBS et le jeu ouverts.
+4. Pour refaire un test sans LoL, resélectionnez la collection de test dans OBS.
 
-## Dépannage
+Docker conserve les variables des conteneurs jusqu’à leur suppression. Après une interruption, vérifiez aussi dans le profil OBS `LoL Watch` que le jeton de publication WHIP a été effacé. WHIP est le protocole utilisé par OBS pour envoyer la vidéo au relais.
 
-- **Site inaccessible** — Vérifiez Docker Desktop et les ports. Après un changement de Wi-Fi, arrêtez puis redémarrez la pile.
-- **Téléphone bloqué** — Évitez le Wi-Fi invité qui isole les appareils. Vérifiez le profil Privé, le pare-feu et le QR de la session active.
-- **Agent bloqué** — Pour `0x800711C7`, consultez le paragraphe Smart App Control ci-dessus.
-- **OBS inaccessible** — Vérifiez le mot de passe WebSocket, le port 4455 et les deux noms `LoL Watch`.
-- **Image noire ou figée** — Gardez l’horloge visible ou sélectionnez la vraie fenêtre du jeu en mode Sans bordure.
-- **Observation impossible** — Vérifiez la clé Riot, l’ami EUW en partie et le fichier créé par LoL, par défaut `C:\Riot Games\League of Legends\lockfile`. [Diagnostic détaillé](DEPANNAGE.md).
+## En cas de blocage
+
+- **Site inaccessible** — Vérifiez Docker Desktop et les ports. Après un changement de réseau, arrêtez et redémarrez les services pour recalculer l’adresse annoncée au téléphone.
+- **Téléphone bloqué** — Évitez les réseaux invités qui isolent les appareils. Vérifiez le profil Privé, le pare-feu et le QR de la session active.
+- **Agent déjà ouvert** — Arrêtez sa session avant de relancer les services. Une seule instance connectée au site est admise par compte sur le PC.
+- **OBS, LoL ou arrêt en échec** — Consultez le [diagnostic détaillé](DEPANNAGE.md).
 
 ## Désinstaller
 
-Docker conserve les variables des conteneurs jusqu’à leur suppression. OBS peut enregistrer le jeton WHIP pendant le direct. En cas d’interruption, vérifiez le profil OBS et videz le jeton de publication s’il y figure encore.
+Cette action supprime les sessions locales, l’image web locale, les règles créées par l’installation, `installer\.build` et `%LOCALAPPDATA%\LoLWatch`. Elle conserve OBS, LoL, Docker Desktop et les réglages du jeu.
 
-Après l’arrêt, laissez Docker Desktop démarré. Lancez **`4-Desinstaller.cmd`**, tapez **OUI** et acceptez l’élévation pour retirer les règles créées. Les sessions, l’image web locale, les binaires et `%LOCALAPPDATA%\LoLWatch` seront supprimés. OBS, LoL et Docker Desktop restent installés.
+Après l’arrêt, laissez Docker Desktop démarré. Lancez **`4-Desinstaller.cmd`**. Tapez **OUI** et acceptez la demande administrateur si des règles de pare-feu doivent être retirées.

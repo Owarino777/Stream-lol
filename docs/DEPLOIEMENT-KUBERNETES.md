@@ -1,302 +1,323 @@
-# Kubernetes Kapsule (PDF « infra 3 - K8S », pages 18 à 40)
+# Kubernetes sur Scaleway Kapsule
 
-Les clusters des [4 décembre](#séance-du-4-décembre-2026) et [14 décembre 2026](#séance-du-14-décembre-2026) ont été supprimés. **Pages 28 à 40 préparées et vérifiées hors ligne, à exécuter sur Kapsule.** Le [bilan des contrôles](#contrôles-hors-cluster-du-14-décembre) détaille les résultats obtenus avec Docker. Les durées de la procédure sont des estimations.
+[Retour au README](../README.md) · [Guide de séance](GUIDE-SEANCE.md) · [État du projet](AVANCEMENT.md) · [Journal des séances](JOURNAL-DES-SEANCES.md)
 
-Pour la prochaine séance, suivre la [procédure](#procédure) depuis la racine du dépôt. Prévoir le coût et le quota de **trois DEV1-M** même si un seul démarre. Le HPA (Horizontal Pod Autoscaler) ajuste le nombre de pods. Kapsule ajuste le nombre de workers quand les pods ne peuvent plus être placés.
+Pour une première reprise, vérifiez les [prérequis](REPRENDRE-LE-PROJET.md), puis suivez le **[guide de séance](GUIDE-SEANCE.md)**.
+Ce document détaille le fonctionnement des scripts et les exercices du support « infra 3 - K8S », pages 19 à 40.
+Les contrôles décrivent le résultat attendu lors d’une reproduction. Les durées sont indicatives.
 
-| Élément | Page | Contenu |
+- [Comprendre la persistance des sessions](#postgresql-et-sessions-partagées-page-22) et [le choix du relais](#un-relais-par-worker-page-24).
+- [Reproduire le déploiement manuel](#procédure), puis [vérifier le téléphone](#validation-obs-et-téléphone-page-24) et [les deux postes](#essai-à-deux-postes).
+- [Étudier la supervision et la montée en charge](#supervision-et-débit-des-relais).
+- [Comprendre les mises à jour](#mettre-à-jour-pendant-une-séance) et [simuler la séance](#contrôles-hors-cluster).
+
+## Lire le déploiement
+
+Un **cluster** réunit les machines sur lesquelles Kubernetes exécute les applications. Chaque **worker** est un nœud de calcul du groupe appelé **pool**.
+Un **pod** héberge un ou plusieurs conteneurs. Une **réplique** est une copie de ce pod.
+Un `Deployment` maintient le nombre de répliques demandé. Un `DaemonSet` place un pod sur chaque nœud éligible.
+Un **Service** fournit une adresse stable pour joindre les pods.
+
+Un **HPA** (Horizontal Pod Autoscaler) ajuste le nombre de pods selon une mesure. Kapsule peut ajouter des nœuds si des pods ne trouvent pas de place.
+Un **espace de noms** (namespace) regroupe les objets d’une même application. Le projet utilise `lol` pour la diffusion et `obs` pour la supervision.
+Une `ConfigMap` contient des paramètres ordinaires. Un `Secret` contient des données confidentielles.
+Pour les termes propres au projet, consultez le [lexique de l’architecture](ARCHITECTURE.md).
+
+| Pages | Fichiers | Fonction |
 | --- | --- | --- |
-| `infra-kapsule/` | 19, 20, 22, 39 | Terraform à state séparé : réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` (Kubernetes 1.37.4 ; 1.37.2 refusée par Scaleway le 14 décembre, cilium), pool `workers-EQUIPE` (1 à 3 DEV1-M, autoscaling, disque local, IP publique), **PostgreSQL** `lol-db-EQUIPE` (DB-DEV-S, réseau privé uniquement), registre privé `lol-EQUIPE`. |
-| `k8s/api.yaml` | 21-22 | Deployment `api` (port 8080, sonde `/health`, requests 100m/128Mi), Service NodePort 30080. |
-| `k8s/mediamtx.yaml` | 23–24 | Relais MediaMTX (Recreate, hostPort 8889/TCP et 8189/UDP+TCP, anti-affinité par nœud, métriques 9998) et Service interne. |
-| `k8s/caddy.yaml` | 24 | DaemonSet Caddy en hostPort 80/443, signalisation HTTPS vers le relais du même worker. |
-| `k8s/rbac.yaml` | 24 | Comptes de service `relay` et `api`, rôles et liaisons pour la découverte. |
-| `k8s/hpa-api.yaml` | 26 | HPA 1 à 6 pods, cible CPU 60 %. |
-| `scripts/kubectl.ps1` | 20 | kubectl 1.37 dans Docker, kubeconfig monté en lecture seule. |
-| `scripts/configure-k8s.ps1` | 20–37 | IP du site, nombre de relais, ConfigMap, Secrets (saisie masquée, entrée standard uniquement), manifestes. |
-| [install-monitoring.ps1](../scripts/install-monitoring.ps1) et [valeurs Helm](../k8s/monitoring/) | 28–36 | Opérateur, Prometheus, Grafana et Prometheus Adapter dans `obs`. |
-| [PodMonitor](../k8s/podmonitor.yaml) et [PrometheusRule](../k8s/debit.yaml) | 30–34 | Collecte de chaque relais et débit en bit/s par pod. |
-| [HPA vidéo](../k8s/hpa-video.yaml) | 37–39 | 1 à 3 relais, cible moyenne de 4 Mbit/s, réduction désactivée. |
+| 19, 20, 22, 39 | [Terraform](../infra-kapsule/main.tf) | Réseau privé `pn-EQUIPE`, cluster `lol-EQUIPE` avec Cilium, pool `workers-EQUIPE` de 1 à 3 DEV1-M avec IPv4 publique, PostgreSQL privé `lol-db-EQUIPE` sur DB-DEV-S, registre privé `lol-EQUIPE` et règles de pare-feu. |
+| 20 | [kubectl](../scripts/kubectl.ps1) | Client Kubernetes 1.37.0 dans Docker. Le fichier d’accès au cluster (kubeconfig) est monté en lecture seule. |
+| 20 à 37 | [Configuration](../scripts/configure-k8s.ps1) | Sélection de l’adresse du site, configuration des accès et application des manifestes. Les secrets passent par l’entrée standard de kubectl. |
+| 21–22 | [API](../k8s/api.yaml) | Application sur 8080, sondes `/health`, demande de 100 millièmes de processeur (100 mCPU) et 128 Mio de mémoire. Service interne sur 80, accessible sur chaque nœud via le port 30080 (NodePort). |
+| 23–24 | [MediaMTX](../k8s/mediamtx.yaml) | Au plus un relais par nœud. Ports hôte 8889 en TCP et 8189 en UDP et TCP. Mesures sur le port interne 9998. |
+| 24 | [Caddy](../k8s/caddy.yaml) et [permissions](../k8s/rbac.yaml) | HTTPS sur chaque nœud. Comptes de service `relay` et `api` pour la découverte des adresses. |
+| 26–27 | [HPA de l’API](../k8s/hpa-api.yaml) et [charge k6](../k6/charge.js) | Entre un et six pods. Cible moyenne de 60 % de la demande de processeur. |
+| 28–36 | [Installation](../scripts/install-monitoring.ps1) et [valeurs Helm](../k8s/monitoring/) | Prometheus collecte les mesures, Grafana les affiche, Prometheus Adapter les fournit à Kubernetes. |
+| 30–34 | [PodMonitor](../k8s/podmonitor.yaml) et [PrometheusRule](../k8s/debit.yaml) | Collecte sur chaque relais et calcul du débit sortant en bit/s par pod. |
+| 37–39 | [HPA vidéo](../k8s/hpa-video.yaml) | Entre un et trois relais, cible moyenne de 4 Mbit/s par pod. Réduction automatique désactivée. |
 
-## Séance du 4 décembre 2026
+Le support ne donne pas lieu à une manipulation distincte de la page 25 dans les comptes rendus du dépôt.
 
-| Étape | Résultat |
-| --- | --- |
-| Plan validé par l'enseignant | `5 to add` (réseau privé, cluster 1.37.2, 1 worker DEV1-M, PostgreSQL-16, registre). |
-| `apply` | `5 added` en 4 min 30 ; worker `Ready`, IP publique attribuée. |
-| Image | `lol-watch-web:tp1` poussée dans le registre privé. |
-| `configure-k8s.ps1` | Namespace, ConfigMap, Secrets et manifestes appliqués ; pods api, mediamtx et caddy `Running`. |
-| Pare-feu | Le groupe de sécurité Kapsule refusait toute entrée (Let's Encrypt en échec) : règles 80, 443, 8189 TCP/UDP et 30080 ajoutées par Terraform (`1 added`). |
-| HTTPS | Certificats obtenus pour `app.` et `video.IP.sslip.io` ; NodePort 30080 = 200. |
-| Vidéo | QR lu sur téléphone (validé par l'enseignant). |
-| Page 22 | Pod api supprimé pendant la diffusion : l'agent attend (« Serveur indisponible »), puis `stop acceptée` pour la même session, retrouvée dans PostgreSQL. |
-| Suppression | `6 to destroy` relu, `6 destroyed`, `state list` vide ; kubeconfig, plans et sauvegarde du state effacés, `docker logout`. |
+### Deux adaptations au support
 
-Le 4 décembre, le temps a manqué pour le second plan, le HPA et le test de charge des pages 26 et 27.
-
-## Séance du 14 décembre 2026
-
-De 13 h 55 à 15 h 55, pages 19 à 27. Coût estimé à environ 0,10 €.
-
-| Étape | Résultat |
-| --- | --- |
-| Version Kubernetes | Scaleway a refusé la version 1.37.2 et proposé les versions 1.35.12, 1.36.8 et 1.37.4. Le cluster a été créé en version 1.37.4. |
-| `apply` | 3 ressources créées d'abord (réseau privé, registre et PostgreSQL), puis 3 après correction de la version (cluster, pool et règles du pare-feu). Worker DEV1-M `Ready`. Kubeconfig extrait du state local. |
-| Relais et Caddy | Dans les `initContainers`, `kubectl` 1.37 de l'image `alpine/k8s` tentait de joindre `localhost:8080`. L'initialisation échouait. Un kubeconfig explicite, sans secret intégré, utilise le jeton et l'autorité de certification du compte de service. Après correction, `api`, `mediamtx` et `caddy` étaient `Ready`. |
-| Découverte et HTTPS | `/api/public/config` a renvoyé le relais découvert. Certificats `app` et `video` valides. Directive CSP `frame-src` correcte. |
-| Page 24 · Publication | Trois publications OBS (H264 + Opus) ont suivi le chemin `https://video.<IP>.sslip.io` → Caddy → MediaMTX du worker. |
-| Page 24 · Téléphone | **Lecture sur téléphone non validée.** Le lancement du spectateur LoL échoue depuis le patch 16.24. [L'observation est réservée aux amis](DEPANNAGE.md). Le correctif de l'agent est prêt à tester. Refaire la lecture en séance. |
-| Supervision | Ancienne installation `prometheus` et `grafana` dans `monitoring`. 4 pods `Running`, 0 PVC. Grafana accessible en local, tableau de bord affiché. Installation retirée en fin de séance. |
-| Page 26 · HPA `api` | Metrics Server présent. `kubectl top` a fonctionné. Premier relevé CPU de 249 % pour une cible de 60 %. Le pic de démarrage de .NET a suffi pour passer à 5 puis 6 pods **avant toute charge**. |
-| Page 27 · k6 1.4.2 | Sur `/api/public/load`, la charge a commencé vers 15 h 30 et a pris fin vers 15 h 34 min 30 s. 2 883 requêtes, 0 échec. Médiane de 719 ms et p95 de 2,2 s. |
-| Page 27 · CPU | De 409 à 443 % pour une cible de 60 %. Le HPA était déjà au maximum de 6 pods. Les 3 vCPU du worker étaient saturés. |
-| Second plan | `No changes`. |
-| Suppression | Le cluster a été détruit juste après l'essai, sans désactivation séparée de la route de charge. 6 ressources détruites, `state list` vide. `docker logout` exécuté. Kubeconfig, plans et sauvegarde du state effacés. |
-
-### Relevés du HPA le 14 décembre
-
-[watch-hpa.ps1](../scripts/watch-hpa.ps1) a enregistré les observations suivantes.
-
-| Heure | Observation |
-| --- | --- |
-| 15:29:11 | Avant k6, 6 pods à 23 % de CPU. |
-| 15:31:21 | Pendant k6, 6 pods à 438 % de CPU. |
-| 15:34:38 | Après k6, CPU à 21 %. |
-| 15:39:49 | 3 pods. |
-| 15:42:42 | 2 pods. |
-| 15:47:20 | 1 pod `Ready`. |
-
-Le retour au minimum a pris environ 13 min après la fin de k6. La réduction s'est faite par paliers, avec une fenêtre de stabilisation de 5 min.
-
-### Spectateur à 16 h 01, hors cloud
-
-En partie ARAM (file 450), la présence du joueur contenait `lol.spectatorKey` (24 caractères) et `lol.gameId`. Les deux champs étaient absents hors partie. Le champ `lol.spectatorKey` recherché par l'agent existe donc bien. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »).
-
-À 16 h 42, en local (site et relais dans Docker, téléphone sur le même Wi-Fi), la chaîne complète a fonctionné : session web, agent, observation de l'ami, publication OBS, lecture sur le téléphone. La lecture sur téléphone par le relais d'un worker Kapsule reste à refaire en séance.
-
-## Deux écarts au PDF, voulus
-
-1. **HTTPS au lieu de `http://IP:8889` et `http://IP:30080`.** L'agent refuse d'envoyer le flux et ses clés vers une adresse publique en HTTP. Caddy fait comme sur la VM ; le média WebRTC passe toujours en direct par 8189. Le NodePort 30080 reste disponible pour le contrôle de la page 22.
-2. **Disques locaux** (`l_ssd` pour le worker, `lssd` pour PostgreSQL) : le compte n'a pas le droit Block Storage.
+1. **Accès public en HTTPS.** L’agent refuse une adresse publique en HTTP. Caddy reçoit les connexions sur 80 et 443 pour les certificats et l’accès sécurisé. Le port 8889 du relais reste derrière le pare-feu. Réservez le port 30080 au contrôle HTTP sans identifiants de la page 22. N’y envoyez jamais de jeton.
+2. **Disques locaux.** Le compte du cours ne disposait pas du droit Block Storage. Le module utilise `l_ssd` pour les nœuds et `lssd` pour PostgreSQL. La base n’est pas répliquée en haute disponibilité et ses sauvegardes sont désactivées. Sa destruction efface les sessions.
 
 ## PostgreSQL et sessions partagées (page 22)
 
-- Avec `DATABASE_URL`, l'application stocke les sessions dans PostgreSQL ; sans elle, dans le fichier JSON (VM). Même logique métier dans les deux cas.
-- Chaque changement s'exécute dans une transaction derrière un verrou consultatif : deux pods ne livrent jamais la même mission à l'agent.
-- La clé spectateur n'est conservée que jusqu'à la remise de la mission à l'agent, puis effacée.
-- La colonne nullable `agent_id` est ajoutée au démarrage sans supprimer les sessions. Chaque lanceur réserve sa session dès la création. **Plusieurs postes peuvent diffuser en parallèle, avec une seule observation active par agent**, de la mise en attente à la confirmation de l’arrêt.
-- L’administration peut mettre plusieurs sessions en attente. Le premier agent libre qui réclame une mission reçoit la plus ancienne session non attribuée. Un agent occupé continue de recevoir les ordres d’arrêt de ses propres sessions.
-- Le plafond commun aux pods vaut **6 observations par défaut**. `configure-k8s.ps1 -MaxSessions 6` renseigne `MAX_ACTIVE_SESSIONS` dans `lol-config` (entier de 1 à 50). Les états `Queued`, `Starting`, `Streaming` et `Stopping` occupent chacun une place. La vérification sous verrou précède la recherche Riot et se répète à l’écriture. Un rejeu du même `requestId` retrouve sa session. À capacité atteinte, une nouvelle demande reçoit HTTP 409, y compris en mode test.
-- Le plafond ne bloque jamais l’arrêt d’une observation active. Relancer un arrêt sur un ancien échec attribué à un agent le remet en `Stopping` et nécessite donc une place libre. Si cette opération est refusée, vérifier immédiatement OBS et le jeu sur le poste concerné.
-- Un pod qui redémarre garde les sessions actives (les autres pods les servent toujours).
-- Le mot de passe PostgreSQL est une **variable éphémère** transmise à `password_wo`. Le plan et le state ne le conservent pas. Les commandes manuelles le redemandent à l’`apply`. Le lanceur réutilise la saisie en mémoire.
+[Le serveur](../src/LoLWatch.Web/Program.cs) sélectionne [PostgreSQL](../src/LoLWatch.Web/Sessions/PostgresSessionBackend.cs) si `DATABASE_URL` est renseignée.
+Sans cette valeur, il utilise le [fichier JSON](../src/LoLWatch.Web/Sessions/FileSessionBackend.cs) prévu pour une seule instance, par exemple sur la VM.
+
+- **Accès.** La base est sur le réseau privé. Terraform reçoit le mot de passe dans une variable éphémère et l’envoie via `password_wo`. Il ne le conserve ni dans le plan ni dans l’état. Le mode manuel le redemande à l’application du plan. Le démarrage automatique réutilise la saisie en mémoire. La chaîne de connexion figure dans le Secret `lol-secrets` de Kubernetes.
+- **Création.** Au premier accès au stockage, le serveur initialise `lol_sessions`. Il ajoute au besoin les colonnes `agent_id`, `targeted` et `camera` sans supprimer les sessions. Il crée aussi `lol_agents` pour la présence des postes.
+- **Remise unique.** Les modifications des sessions passent par une transaction et un verrou partagé entre les pods. Deux pods ne peuvent pas remettre la même mission en parallèle. L’API retire la clé spectateur de la session en attente à la remise de la mission. L’agent lit aussi la clé de l’ami dans le client LoL local.
+- **Reprise.** Un remplacement de pod API conserve les sessions. Le navigateur et l’agent peuvent attendre si aucun autre pod n’est prêt. Le succès de `/health` confirme que le serveur répond. Pour tester la base, ouvrez aussi la liste des sessions.
+- **Présence.** Les signaux de présence sont enregistrés séparément du verrou des missions. Une présence expire au plus tard après 30 s sans renouvellement. L’expiration ne libère pas une réservation.
+
+[Les règles d’attribution](../src/LoLWatch.Web/Sessions/SessionStore.cs) sont communes aux deux stockages.
+
+1. Un lanceur réserve son poste dès la création. L’administration peut choisir un poste connecté libre, ou **Premier poste libre**. Dans ce dernier cas, l’agent libre qui réclame une mission reçoit la plus ancienne demande sans titulaire. Un poste choisi qui disparaît garde sa réservation.
+2. Une seule observation active est permise par agent. Les états `Queued`, `Starting`, `Streaming` et `Stopping` occupent chacun une place. Le plafond commun est de six par défaut. L’option `-MaxSessions` accepte de 1 à 50 et renseigne `MAX_ACTIVE_SESSIONS` dans `lol-config`.
+3. Le serveur vérifie la capacité sous verrou avant la recherche Riot, puis à l’écriture. Une demande identique avec le même `requestId` retrouve sa session. Une nouvelle demande au-delà du plafond reçoit HTTP 409, même en mode test.
+4. Le plafond laisse toujours arrêter une session active. Reprendre l’arrêt d’un ancien échec attribué à un agent nécessite une place libre et un agent sans autre observation active. En cas de refus, vérifiez immédiatement OBS et le jeu sur le poste concerné.
 
 ## Un relais par worker (page 24)
 
-**Publication OBS vérifiée sur un worker le 14 décembre.** La lecture sur téléphone et le choix entre plusieurs workers restent à tester en séance. Le QR testé le 4 décembre utilisait un seul relais fixe. La VM et Compose gardent ce fonctionnement par défaut avec `MEDIAMTX_PUBLIC_URL`.
+Il s’agit d’un **maximum**. Un worker peut héberger Caddy sans relais. Le nombre de relais et le nombre de workers évoluent séparément.
+La [VM](DEPLOIEMENT-SCALEWAY.md) et Compose gardent un relais fixe défini par `MEDIAMTX_PUBLIC_URL`.
 
 ### Du worker au téléphone
 
-1. Lors de la configuration manuelle, [configure-k8s.ps1](../scripts/configure-k8s.ps1) compte les workers non cordonnés, hors plan de contrôle. Il retient l'IPv4 publique du plus ancien pour `APP_DOMAIN`. Le pool et le Deployment démarrent chacun à un exemplaire. Avec `-WithVideoAutoscaling`, seul le HPA vidéo pilote les réplicas. L'anti-affinité interdit deux relais sur le même worker. Le DaemonSet place un Caddy sur chaque worker.
-2. Dans les deux pods, la Downward API fournit `spec.nodeName` à un conteneur d'initialisation. Celui-ci lit le nœud avec `kubectl get node`, prend sa première `ExternalIP` IPv4 et écrit la configuration dans un `emptyDir`. Sans cette adresse, l'initialisation échoue. MediaMTX annonce cette IP dans `webrtcAdditionalHosts` et accepte l'origine HTTPS du nœud dans `webrtcAllowOrigins`.
-3. Le modèle commun `RELAY_URL_TEMPLATE=https://video-{ip}.sslip.io` donne à Caddy, MediaMTX et l'API la même origine. Chaque Caddy transmet la signalisation vidéo au Service `mediamtx`, en `internalTrafficPolicy: Local` : il atteint uniquement le relais de son propre worker. Le média WebRTC passe directement par 8189 UDP ou TCP. Seul le Caddy du worker du site demande également le certificat de `APP_DOMAIN` et relaie le web au Service `api`.
-4. Avec `RELAY_DISCOVERY=kubernetes`, [l'annuaire](../src/LoLWatch.Web/Relays/) interroge `https://kubernetes.default.svc` avec le namespace, le jeton et l'autorité du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`, puis retrouve chaque origine via `spec.nodeName` et l'IPv4 externe. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement dispose de 3 s et relit le jeton. L'attente d'un rafraîchissement concurrent est également limitée à 3 s.
-5. Pour chaque création normale ou de test, l'API compte les sessions `Queued`, `Starting`, `Streaming` et `Stopping` par relais dans le stockage partagé. Elle choisit le minimum, puis la première adresse par ordre alphabétique en cas d'égalité. Avec deux relais prêts et une seule session active, la suivante est donc dirigée vers le relais libre.
+1. À la configuration initiale, le script recense les workers autorisés à recevoir de nouveaux pods, hors plan de contrôle. Il prend l’IPv4 publique du plus ancien, départagé par son nom, pour `APP_DOMAIN`. Chaque worker doit avoir une IPv4 publique.
+2. Sur chaque pod MediaMTX ou Caddy, Kubernetes fournit le nom du nœud (`spec.nodeName`). Un conteneur d’initialisation lit la première IPv4 `ExternalIP` de ce nœud. Il écrit la configuration dans un volume temporaire `emptyDir`. Sans adresse, il échoue. MediaMTX annonce cette IP dans `webrtcAdditionalHosts`.
+3. L’origine vidéo est construite avec `RELAY_URL_TEMPLATE=https://video-{ip}.sslip.io`. Caddy transmet les échanges de connexion au Service `mediamtx`. La politique `internalTrafficPolicy: Local` impose le relais du même worker. Les données audio et vidéo WebRTC passent directement par 8189, en UDP ou TCP.
+4. Seul le Caddy du nœud choisi pour le site sert aussi `APP_DOMAIN`, Grafana et Prometheus. Il transmet les demandes du site au Service `api`.
+5. Avec `RELAY_DISCOVERY=kubernetes`, l’[annuaire de l’API](../src/LoLWatch.Web/Relays/) consulte le service interne `kubernetes.default.svc` en HTTPS. Il utilise le certificat, l’espace de noms et le jeton du compte de service. Il retient les pods `app=mediamtx` en phase `Running` avec `Ready=True`. Il lit leurs nœuds pour retrouver les origines vidéo.
+6. Chaque pod API garde cette liste au plus 15 s. Le rafraîchissement relit le jeton et dispose de 3 s. L’attente d’un rafraîchissement concurrent est aussi limitée à 3 s.
+7. À chaque nouvelle session, y compris en test, l’API compte les sessions actives par relais. Elle choisit le relais prêt le moins chargé, puis la première adresse par ordre alphabétique en cas d’égalité. Deux demandes simultanées peuvent lire le même décompte. Pour éprouver la répartition, créez la seconde après la première.
 
-La colonne `relay_base_url` fixe le relais pour toute la session. Si `R` est cette origine et `P` le chemin `session-<32 chiffres hexadécimaux>`, la mission OBS contient `R/P/whip`. La réponse de `GET /api/public/sessions/{id}` fournit `readUrl` (`R/P`), `whepUrl` (`R/P/whep`) et `qrUrl` (`/api/public/sessions/{id}/qr.svg`).
+### Adresses de lecture et de publication
 
-**Le QR encode `R/P` sur le domaine vidéo.** Pour cette page, Caddy sert le lecteur LoL Watch depuis l’API. Le téléphone échange l’offre et la réponse WebRTC avec MediaMTX sur `R/P/whep`. Le lien de secours `R/P/` ouvre le lecteur natif MediaMTX. Le site propose aussi `/player.html?session=…`. Pour cette page, la CSP autorise les connexions aux origines découvertes dans `relays` de `/api/public/config`. MediaMTX accepte les deux origines HTTPS du relais et du site (`APP_DOMAIN`). Le champ historique `relay` contient la première origine ou `null` si la liste est vide.
+La colonne `relay_base_url` fixe l’origine `R` pour toute la session. Le chemin `P` est formé de `session-` et de 32 chiffres hexadécimaux. La mission OBS reçoit `R/P/whip` pour la publication.
+La réponse de `GET /api/public/sessions/{id}` contient les champs suivants.
 
-### Accès et limites
+| Champ | Valeur | Utilisation |
+| --- | --- | --- |
+| `readUrl` | `R/P` | Destination du QR sur Kapsule. Caddy sert le lecteur LoL Watch depuis l’API. |
+| `whepUrl` | `R/P/whep` | Négociation de la lecture WebRTC avec MediaMTX. |
+| `qrUrl` | `/api/public/sessions/{id}/qr.svg` | Image du QR. |
 
-| Compte dans `lol` | Portée et droits de [rbac.yaml](../k8s/rbac.yaml) |
+L’adresse `R/P/` avec la barre finale ouvre le lecteur natif MediaMTX en secours.
+Sur le domaine vidéo, Caddy transmet aussi à l’API l’état de la session et les commandes de caméra.
+Le site propose un second accès par `/player.html?session=…`.
+La politique de sécurité du navigateur (CSP) autorise les origines découvertes, visibles dans `relays` de `/api/public/config`.
+Le champ historique `relay` contient la première origine ou `null`. MediaMTX accepte les deux origines HTTPS du relais et du site via `webrtcAllowOrigins`.
+
+**Gardez les liens de lecture et les QR privés.** Toute personne qui les obtient peut voir la partie et demander un changement de cadrage lorsque les commandes sont disponibles.
+
+### Permissions et incidents
+
+| Compte dans `lol` | Droits accordés par les [rôles Kubernetes](../k8s/rbac.yaml) |
 | --- | --- |
-| `relay` | Le ClusterRole `lol-node-reader` autorise `get` sur un nœud nommé du cluster. Le jeton et le certificat sont montés uniquement dans les conteneurs d'initialisation de MediaMTX et Caddy. |
-| `api` | Même droit sur les nœuds, plus `get` et `list` sur les pods dans `lol` via le Role `pod-reader`. |
+| `relay` | Le rôle de cluster `lol-node-reader` autorise la lecture (`get`) d’un nœud nommé. Le jeton et le certificat sont montés uniquement dans les conteneurs d’initialisation de MediaMTX et de Caddy. |
+| `api` | Même droit sur les nœuds. Le rôle `pod-reader` ajoute la lecture et la liste (`get` et `list`) des pods dans `lol`. |
 
-Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Aucun des deux comptes applicatifs ne peut lister les nœuds ou lire les Secrets via ces rôles. Vérifier en séance que le certificat de l'API couvre [le nom DNS interne utilisé](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/#directly-accessing-the-rest-api).
+Le compte de déploiement doit pouvoir créer ces rôles et leurs liaisons. Ces rôles n’autorisent aucun des deux comptes à lister les nœuds ou à lire les Secrets.
 
-- Le retour du HPA vidéo au mode manuel retire le HPA du projet et ajuste les relais au nombre de workers. Un HPA tiers en conflit bloque l'opération. À mode constant, la configuration conserve le nombre de réplicas. En mode manuel, après un changement de taille du pool, ajuster ce nombre hors diffusion. Si le worker du site disparaît, vérifier l'inventaire avant de changer de domaine et de reconfigurer les lanceurs.
-- Sur un cluster qui héberge encore l'ancien **Deployment** Caddy, le retirer hors diffusion avant d'appliquer le DaemonSet pour libérer 80 et 443. Le mode `Recreate` de MediaMTX interrompt les flux lors d'un remplacement des relais. Les certificats Caddy en `emptyDir` doivent être réémis après remplacement du pod Caddy.
-- La sonde TCP 8889 indique que MediaMTX écoute. Sur chaque nouveau worker, vérifier le certificat, le routage local par Cilium et le passage du média en 8189. Si aucun relais n'est prêt, la création renvoie HTTP 409 avec « Aucun relais vidéo prêt » sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Les missions enregistrées et la commande d'arrêt restent accessibles. Une session en cours ne migre pas automatiquement.
+- **Aucun relais prêt.** La création renvoie HTTP 409 sans réserver le poste. Si la découverte échoue, la configuration publique renvoie une liste vide. Vérifiez les permissions et la couverture du [nom interne de l’API Kubernetes](https://kubernetes.io/docs/tasks/run-application/access-api-from-pod/#directly-accessing-the-rest-api) par son certificat. Les missions enregistrées et les demandes d’arrêt restent accessibles. Aucune migration automatique de session n’est prévue.
+- **Relais prêt mais vidéo absente.** La sonde TCP 8889 vérifie uniquement l’écoute du port. Sur chaque nouveau nœud, contrôlez le certificat, le routage local par Cilium et le passage du média en 8189.
+- **Nombre de relais.** Le déploiement initial sans HPA vidéo crée par défaut une réplique. La règle d’anti-affinité interdit deux relais sur le même worker. À mode constant, la configuration conserve le nombre de répliques. En mode manuel, ajustez-le hors diffusion si la taille du pool change. Seul le retour du mode HPA au mode manuel retire le HPA vidéo du projet et ajuste les répliques au nombre de workers. Un HPA tiers en conflit bloque l’opération.
+- **Ancien déploiement.** Si un ancien `Deployment` Caddy occupe encore les ports 80 et 443, retirez-le hors diffusion avant d’appliquer le `DaemonSet`. Le remplacement de MediaMTX en mode `Recreate` coupe ses flux. Le remplacement d’un pod Caddy perd ses certificats en `emptyDir`. Évitez les redémarrages en boucle en cas de refus de Let’s Encrypt.
+- **Nœud du site disparu.** Arrêtez les essais et vérifiez l’inventaire. Une ancienne adresse peut déjà appartenir à un autre serveur. N’y envoyez aucun jeton. La vérification des sessions peut bloquer la reconfiguration si l’ancienne adresse ne figure plus dans le cluster. Pour un environnement jetable, préparez une nouvelle séance après suppression contrôlée de l’ancienne.
 
 ## Procédure
 
-### Séance en une commande
+Choisissez un seul mode de création et de suppression.
 
-Sur Windows, utiliser une copie Git du projet avec Docker Desktop en mode Linux et les droits du TP sur Kapsule, le VPC, PostgreSQL, le registre et le pare-feu. Remplir `infra-kapsule/terraform.tfvars` à partir de [l’exemple](../infra-kapsule/terraform.tfvars.example), sans clé. Vérifier le projet, l’équipe, la région et le state local avant de commencer. Garder ce dossier sur le même poste jusqu’à la suppression.
+- **Séance automatique sous Windows.** Suivez le [guide de séance](GUIDE-SEANCE.md). Le démarrage installe déjà les deux HPA et la supervision, sans route de charge. Utilisez ensuite les étapes de lecture et les contrôles ci-dessous. Ne rejouez pas les commandes de création, de configuration ni d’installation. Une configuration manuelle peut changer les accès et retirer le HPA vidéo.
+- **Exercices manuels du cours.** Utilisez un cluster temporaire dédié. Suivez les étapes ci-dessous depuis la racine du dépôt, dans PowerShell sous Windows avec Docker Desktop en mode Linux. Conservez le même terminal pour les variables. Exécutez une ligne à la fois et arrêtez-vous à la première erreur.
 
-**Démarrage.** Double-cliquer sur [demarrer-seance.cmd](../demarrer-seance.cmd) ou exécuter `.\demarrer-seance.cmd` à la racine. Prévoir environ 20 minutes. Le budget indicatif du TP est de 0,05 €/h, jusqu’à 0,10 €/h avec trois workers. **L’expiration du code ne supprime aucune ressource.**
+Dès le début d’une création, des ressources peuvent être facturées, même après un échec.
+Le [script de démarrage](../scripts/demarrer-seance.ps1) affiche les estimations du cours, environ 0,05 €/h et jusqu’à 0,10 €/h avec trois nœuds. Ce ne sont pas des plafonds de facturation. Vérifiez les tarifs et les quotas de votre projet.
+Conservez l’état Terraform et prévoyez le [nettoyage de la page 40](#nettoyage-manuel) avant de commencer.
 
-Si le state local contient le cluster et que le Deployment `lol/api` existe, le lanceur propose d’abord « Le cluster tourne déjà. Utiliser mettre-a-jour.cmd (sans coupure) ? (O/N) ». **O** lance la [mise à jour](#mettre-à-jour-pendant-une-séance) et quitte le démarrage. **N** reprend la création complète ci-dessous, avec avertissement de coupure et renouvellement du code invité.
+### Pages 19 à 23 et 28 · Créer et déployer en 10 à 20 min
 
-1. Saisir une fois les deux clés Scaleway, le mot de passe PostgreSQL (16 à 128 caractères avec majuscule, minuscule, chiffre et `-` ou `_`), la clé Riot et le mot de passe Grafana (16 caractères minimum). Garder les identifiants Scaleway et le mot de passe PostgreSQL pour la suppression. Répondre **O** pour générer les trois jetons applicatifs ou **N** pour saisir `ADMIN_TOKEN`, `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` différents.
-2. Relire le plan affiché. Sur un état initial vide, attendre six créations pour la bonne équipe et aucune suppression. À « Créer ces ressources ? (O/N) », seul **O** applique `creation.tfplan`. **N** arrête le lancement avant la création.
-3. Le script extrait le kubeconfig du state local, attend les workers prêts et publie l’image `lol-watch-web:sAAAAMMJJ-<sha court>` du répertoire de travail. Le tag identifie le commit courant, y compris si des modifications locales restent à intégrer. La connexion au registre passe par un [gestionnaire d’identifiants Docker](https://docs.docker.com/reference/cli/docker/login/#credential-helper-protocol) dédié. Il ignore la demande de stockage et fournit la clé au seul registre de cette séance pendant le push.
-4. Le script active le HPA de l’API sans route de charge, attend les déploiements, installe la supervision, active le HPA vidéo, puis vérifie `/health` en HTTPS. Après renouvellement de l’accès invité et déploiement de l’API, transmettre **le code invité** en privé dans les 120 secondes. Si les jetons ont été générés, appuyer ensuite sur Entrée pour copier **le jeton administrateur** et le coller sur le site. Ne jamais le transmettre au groupe. Chaque copie est exclue de l’historique et de la synchronisation Windows et s’efface après 120 secondes si elle est encore en place.
-5. Ouvrir les trois adresses HTTPS affichées. Vérifier le compteur de l’administration du site, le tableau de bord Grafana et les cibles Prometheus. Les deux outils de supervision utilisent `admin` et le mot de passe Grafana. Les tunnels locaux restent facultatifs (pages 29 et 32).
-
-**Fin de séance.** Arrêter les observations avec **S**, fermer les redirections et lancer [terminer-seance.cmd](../terminer-seance.cmd) ou `.\terminer-seance.cmd`. Le faire aussi après une création interrompue, même si le site ne répond pas. Les deux clés Scaleway et le mot de passe PostgreSQL sont demandés une fois.
-
-Le lanceur retire la supervision **avant** le plan de suppression si le cluster du state répond. Si le cluster manque ou ne répond plus, il poursuit avec Terraform. Relire `suppression.tfplan` puis répondre à « Supprimer ces ressources ? (O/N) ». **N** conserve les ressources Terraform et leur facturation éventuelle. La supervision peut déjà être retirée. **O** applique le plan. Attendre « State Terraform vide » et « Séance terminée ». Le nettoyage retire le kubeconfig, les deux plans de la séance et `terraform.tfstate.backup`, puis déconnecte le registre. Il conserve le state courant. En cas d’alerte, garder tous les fichiers, vérifier l’inventaire et relancer la suppression. Si la supervision n’a pas pu être retirée, contrôler aussi les volumes Helm locaux.
-
-**Répétition hors ligne.** Les commandes suivantes emploient des données factices et vérifient les arguments sans écrire le kubeconfig, les plans ou le presse-papiers. Ajouter `-ReponseSimulation N` pour contrôler un refus. Pour vérifier ensemble le démarrage, le retrait du Secret et les règles de Caddy sans Docker, utiliser `.\scripts\test-kapsule-offline.ps1 -Check Simulation`. La validation par Caddy lui-même fait partie de `-Check Manifests` et utilise Docker.
-
-```powershell
-.\scripts\demarrer-seance.ps1 -Simulation
-.\scripts\terminer-seance.ps1 -Simulation
-.\scripts\terminer-seance.ps1 -Simulation -ClusterAbsentSimulation
-```
-
-Pour simuler une saisie manuelle des trois jetons, ajouter `-GenerationSimulation N` au démarrage. Deux scénarios doivent sortir en erreur avec le code 1. Au démarrage, `-Simulation -EchecApplySimulation` doit rappeler de supprimer les ressources. À la fin, `-Simulation -StateNonVideSimulation` doit afficher une alerte rouge et conserver les fichiers locaux.
-
-Les étapes manuelles des pages 19 à 40 restent disponibles ci-dessous pour le cours. Après un démarrage automatique, passer directement aux contrôles de la séance.
-
-### Mettre à jour pendant une séance
-
-Sur le poste de la séance, vérifier que `.tools\kubeconfig-lol.yaml` désigne le bon cluster et que Docker Desktop fonctionne en mode Linux. Laisser OBS, les lanceurs et les lecteurs ouverts. Depuis la racine du dépôt, lancer [mettre-a-jour.cmd](../mettre-a-jour.cmd).
-
-```powershell
-.\mettre-a-jour.cmd
-```
-
-Le lanceur affiche les composants concernés puis les identifiants et états des diffusions. Il interroge `GET /api/admin/sessions` en HTTPS avec le jeton administrateur de `lol-secrets`. Il vérifie d’abord que l’IP du site appartient encore au cluster. Si la lecture échoue, l’opération s’arrête. Vérifier le kubeconfig, le domaine, le certificat et la disponibilité du site.
-
-| Changement détecté | Effet attendu |
-| --- | --- |
-| Aucun | « Aucun redémarrage nécessaire ». Les pods et le nombre de relais restent en place. |
-| Site ou API | Kubernetes prépare un nouveau pod, attend la sonde `/health` puis retire l’ancien. Prévoir la capacité d’un pod supplémentaire (`maxSurge: 1`, `maxUnavailable: 0`). PostgreSQL conserve les sessions. |
-| Caddy | Les lecteurs déjà connectés continuent en WebRTC direct sur 8189. Les nouveaux chargements de page et la signalisation HTTPS peuvent attendre quelques secondes, davantage si la réémission du certificat tarde. |
-| Supervision | Le tableau de bord est comparé séparément. Helm compare les valeurs de `mon` et `adapt` aux valeurs déployées et met à jour uniquement les releases concernées. Grafana réutilise `obs/grafana-admin`. Le hachage Prometheus est conservé. Si la supervision est absente, elle reste absente. |
-| Configuration ou image de MediaMTX | Les ports hôte imposent le remplacement des relais. Avec au moins une session `Starting`, `Streaming` ou `Stopping`, arrêt avec le code 1 avant construction, publication ou écriture dans le cluster. Une session `Queued` seule ne bloque pas. |
-
-**En cas de blocage MediaMTX**, attendre la fin des diffusions puis relancer la commande. Si la coupure de toutes les diffusions est explicitement acceptée, exécuter `.\mettre-a-jour.cmd -AccepterCoupure`. Cette option ne contourne pas une erreur de lecture. En cas de remplacement prévu, les sessions sont contrôlées une seconde fois après la publication de l’image, avant la première écriture dans le cluster. Éviter de démarrer une observation pendant cette intervention.
-
-Le [script de mise à jour](../scripts/mettre-a-jour.ps1) construit l’image à partir des fichiers du **commit Git courant** avec le tag `sAAAAMMJJ-<sha court>`. Les modifications locales non commitées du site sont exclues de l’image. Les manifestes et les valeurs Helm proviennent du répertoire de travail. Le registre est celui de l’image API en service. La clé de `lol/scw-registry` passe par l’entrée standard de la connexion Docker avec le gestionnaire d’identifiants de séance. Elle doit autoriser la publication.
-
-La mise à jour conserve les données de `lol-config`, `lol-secrets` et `scw-registry`, les deux options de HPA, le mode test, la route de charge et le plafond de sessions. Elle ne lance pas Terraform, ne demande aucune clé et laisse le presse-papiers intact. **Le code invité et les jetons restent valides jusqu’à leur échéance initiale.** Le HPA vidéo est réappliqué côté serveur sans suppression ni `scale`.
-
-Chaque modèle de pod porte une empreinte `lol-watch/config-hash` calculée sur ses propres entrées, dont les images, les fichiers de configuration et les clés utilisées. Les valeurs des Secrets et leurs empreintes individuelles ne sont jamais affichées. Sur un ancien déploiement sans annotation, le script compare d’abord le modèle et les fichiers montés par une simulation côté serveur. Si rien ne change, il reporte l’ajout de l’annotation au prochain remplacement utile.
-
-Attendre « Mise à jour terminée » après le suivi des composants remplacés et le contrôle HTTPS de `/health`. Vérifier sur le téléphone que la même session est toujours lue et sur le lanceur qu’aucun nouveau code n’est demandé. Si l’attente échoue, contrôler les pods et les événements avant de relancer la mise à jour. Un échec après application peut laisser un déploiement en cours.
-
-**Répétition hors ligne** avec les données fictives de trois diffusions actives
-
-```powershell
-.\mettre-a-jour.cmd -Simulation
-.\mettre-a-jour.cmd -Simulation -ApiModifieeSimulation -CaddyModifieSimulation
-.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation  # code 1 attendu
-.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation -AccepterCoupure
-.\demarrer-seance.cmd -Simulation -ClusterPresentSimulation
-.\scripts\test-kapsule-offline.ps1 -Check Simulation
-```
-
-### Page 28 · Créer l'infrastructure et déployer l'application · 10 à 20 min
-
-Sur le projet de l'équipe, prévoir les droits Kapsule, VPC, base de données, registre et règles du groupe de sécurité, Docker Desktop et un mot de passe PostgreSQL de 16 à 128 caractères (lettres, chiffres, tirets ou underscores, au moins une majuscule, une minuscule, un chiffre et un tiret ou underscore). Compléter `infra-kapsule/terraform.tfvars` d'après l'exemple, sans clé. Avant toute création, vérifier que les éventuels fichiers locaux de plan, d'état et de configuration appartiennent au bon TP. En cas de doute sur l'état ou le verrou, s'arrêter pour le rapprocher de l'inventaire de l'équipe.
+1. Préparez `infra-kapsule/terraform.tfvars` à partir de [l’exemple](../infra-kapsule/terraform.tfvars.example), sans clé. Vérifiez le projet, l’équipe, la version proposée dans la région et les quotas de trois DEV1-M. Les droits et les contraintes de mot de passe sont dans le [guide de reprise](REPRENDRE-LE-PROJET.md).
+2. Vérifiez le contenu local du dossier `infra-kapsule`. Son fichier d’état (`terraform.tfstate`) décrit les ressources que Terraform gère. Si un état, un verrou, un plan ou un kubeconfig existe déjà, rapprochez-le de l’inventaire du projet avant de poursuivre. Ne partagez aucun de ces fichiers.
+3. Initialisez Terraform. Consultez la liste des ressources seulement si un état existe déjà.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 -Module kapsule init
-.\scripts\terraform-scaleway.ps1 -Module kapsule state list
+if (Test-Path -LiteralPath .\infra-kapsule\terraform.tfstate) {
+    .\scripts\terraform-scaleway.ps1 -Module kapsule state list
+}
+```
+
+4. Préparez le plan de création. Saisissez les deux clés Scaleway et le mot de passe PostgreSQL aux invites masquées. Conservez-les pour l’application du plan et la suppression.
+
+```powershell
 .\scripts\terraform-scaleway.ps1 -Module kapsule plan -out=creation-p40.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule show creation-p40.tfplan
-# Apres validation du plan de creation par l'enseignant uniquement
+```
+
+5. Sur un état initial vide, vérifiez les six créations du tableau, l’équipe, la région et l’absence de suppression. Appliquez uniquement le plan que vous venez de relire. En cas d’interruption, vérifiez les ressources déjà créées avant toute reprise.
+
+```powershell
 .\scripts\terraform-scaleway.ps1 -Module kapsule apply creation-p40.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule output
 ```
 
-**À valider.** Sur un état initial vide, le plan prévoit six créations et aucune suppression. Le pool démarre à un DEV1-M. Relever `db_host`, `registry_endpoint` et `pool_nodes`. Télécharger le nouveau kubeconfig du cluster dans `.tools\kubeconfig-lol.yaml`. Remplacer `EQUIPE`, `DB_HOST` et les adresses d'exemple dans les commandes suivantes.
+6. Relevez `cluster_name`, `pool_nodes`, `db_host`, `db_port` et `registry_endpoint`. Téléchargez le kubeconfig de ce cluster depuis la console Kapsule et enregistrez-le dans `.tools\kubeconfig-lol.yaml`. Créez le dossier `.tools` si nécessaire. Vérifiez le contexte, puis le nom et l’IPv4 publique du nœud prêt.
 
 ```powershell
+.\scripts\kubectl.ps1 config current-context
 .\scripts\kubectl.ps1 get nodes -o wide
-[System.Net.NetworkCredential]::new('', (Read-Host 'Secret key Scaleway' -AsSecureString)).Password | docker login rg.fr-par.scw.cloud -u nologin --password-stdin
-$image = 'rg.fr-par.scw.cloud/lol-EQUIPE/lol-watch-web:tp40'
+```
+
+7. Renseignez les trois valeurs de sortie demandées, sans ajouter `https://` au nom du registre. Vérifiez que le registre privé correspond à votre région et à votre équipe. Choisissez une étiquette d’image unique pour chaque version. Utilisez un gestionnaire d’identifiants Docker sur le poste, car la connexion manuelle peut être enregistrée localement.
+
+```powershell
+$databaseHost = Read-Host 'db_host'
+$databasePort = [int] (Read-Host 'db_port')
+$endpoint = Read-Host 'registry_endpoint'
+$registry = $endpoint.Split('/')[0]
+$image = "$endpoint/lol-watch-web:tp40-$(Get-Date -Format yyyyMMddHHmmss)"
+[System.Net.NetworkCredential]::new('', (Read-Host 'Clé secrète Scaleway' -AsSecureString)).Password | docker login $registry -u nologin --password-stdin
 docker build -t $image .
 docker push $image
-.\scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image
+```
+
+8. Déployez l’API, le relais et Caddy. Saisissez la clé Riot, trois jetons distincts, le même mot de passe PostgreSQL et la clé secrète Scaleway du registre. Pour les jetons, utilisez de 16 à 256 lettres ASCII, chiffres, tirets ou traits de soulignement. Réutilisez ces mêmes valeurs à chaque configuration. Passez toujours l’image explicitement.
+9. Pour un parcours **sans jeu** dès cette étape, ajoutez `-TestStreamOnly` à chaque configuration jusqu’à la fin des essais. Cette option dispense de clé Riot et désactive la recherche de partie. Le démarrage automatique ne propose pas cette option.
+
+```powershell
+.\scripts\configure-k8s.ps1 -DatabaseHost $databaseHost -DatabasePort $databasePort -Image $image
 .\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
 .\scripts\kubectl.ps1 rollout status deployment/mediamtx -n lol --timeout=3m
 .\scripts\kubectl.ps1 rollout status daemonset/caddy -n lol --timeout=3m
 .\scripts\kubectl.ps1 get pods -n lol -o wide
 ```
 
-**À valider.** Le worker possède une IPv4 publique. Un pod API, un relais et Caddy sont prêts dans `lol`. Pour une séance entièrement sans LoL, ajouter `-TestStreamOnly` à chaque appel de configuration jusqu'à la fin des essais. Cette option dispense de clé Riot. Utiliser les mêmes jetons d'application et le même mot de passe PostgreSQL à chaque saisie masquée. Pour une mise à jour à options constantes pendant une diffusion, utiliser `mettre-a-jour.cmd`.
+10. Vérifiez que les trois composants sont prêts. Dans la suite, remplacez `IP` par l’IPv4 affichée par le script pour le site. Gardez les points de l’adresse et le tiret après le nom du service. Contrôlez séparément la réponse du port de cours, puis le certificat et la découverte du relais en HTTPS.
 
-### Donner l'accès à l'enseignant
+```powershell
+Invoke-RestMethod http://IP:30080/health -TimeoutSec 10
+Invoke-RestMethod https://app-IP.sslip.io/health -TimeoutSec 10
+Invoke-RestMethod https://app-IP.sslip.io/api/public/config -TimeoutSec 10
+```
 
-Après `configure-k8s.ps1` et les trois contrôles de déploiement, vérifier `https://app-IP.sslip.io/health` et la présence d’un relais prêt dans `/api/public/config`. Pour observer un ami, utiliser le mode normal avec une clé Riot valide. Déployer l’image et les lanceurs de la même version.
+Attendez `status = ok` et au moins une origine vidéo dans `relays`. Connectez-vous à l’administration **en HTTPS** avec `ADMIN_TOKEN`.
+Après une reconfiguration, vérifiez les déploiements et l’état du site avant de reprendre une observation.
+
+### Donner l’accès au poste de diffusion
+
+En mode normal, utilisez le site et les lanceurs de la même version. Pour un test sans LoL, passez directement au [parcours de test](#test-sans-jeu).
+
+Après un démarrage automatique, le code existe déjà. En mode manuel, ou pour renouveler un code, **arrêtez d’abord les observations**.
+Depuis Windows, lancez la commande suivante.
 
 ```powershell
 .\scripts\access-code.ps1
 ```
 
-Depuis Windows, envoyer le contenu du presse-papiers à l’enseignant par un canal privé avec le [guide de démarrage](INSTALLATION-PROF.md). Le script lit le domaine dans `lol-config` et uniquement la clé de publication dans `lol-secrets`. Il crée une nouvelle clé invitée aléatoire de 32 caractères, applique `lol-guest` par l’entrée standard de kubectl, redémarre uniquement `deployment/api` et attend la fin du déploiement. **Chaque renouvellement révoque le code précédent pour tout le groupe.** En cas de déploiement interrompu, vérifier les pods et relancer le script.
+Transmettez le contenu du presse-papiers en privé dans les 120 s, avec le [guide du poste](INSTALLATION-PROF.md).
+Le script demande à Windows d’exclure la copie de l’historique et de la synchronisation. Il tente de l’effacer au bout de 120 s si elle est encore en place.
+**Chaque renouvellement invalide l’ancien code pour tout le groupe après déploiement.** En cas d’interruption, vérifiez les pods API avant de relancer le script.
 
-Le code `LOLWATCH2-` contient `server`, `agentToken` invité, `publishToken` et `expiresAt`. L’encodage Base64Url est réversible. Ne jamais le placer dans une commande, un rapport ou une capture. La copie protégée s’efface au bout de 120 secondes. Le lanceur lit encore les anciens codes `LOLWATCH1-`. **Renouveler les jetons avant de réutiliser un environnement dont l’ancien code a été partagé**, car la clé personnelle `AGENT_TOKEN` reste permanente.
-
-La durée est de **4 h** à partir de la génération. `-Heures` accepte 1 à 12. L’API vérifie en UTC la paire facultative `GUEST_AGENT_TOKEN` et `GUEST_AGENT_EXPIRES_AT` du Secret. Sans cette paire, aucun accès invité. Dès l’échéance, le serveur refuse les nouvelles observations avec HTTP 401 et `guest_expired`. Une diffusion continue. Pendant 30 minutes, le lanceur titulaire peut encore demander et confirmer l’arrêt. Si une demande est encore en file, aucun démarrage ne sera envoyé avec le code expiré. Libérer sa place avec **S**. Garder le même lanceur ouvert et arrêter avant de changer de code, de redéployer ou de détruire le cluster.
-
-La clé de publication reste commune. Pour `session-…`, MediaMTX exige également une session en démarrage, diffusion ou arrêt sur ce chemin. Le chemin spécial `test`, utilisé lors de la vérification initiale du lanceur, accepte la clé de publication seule. Renouveler cette clé si le code a été divulgué.
+- **Génération.** Le script lit le domaine dans `lol-config` et uniquement la clé de publication dans `lol-secrets`. Il génère une clé invitée aléatoire de 32 caractères. Il applique le Secret `lol-guest` par l’entrée standard de kubectl et attend le remplacement des pods API. En mode manuel, il déclenche leur redémarrage. À la fin du démarrage automatique, il actualise aussi leur empreinte de configuration.
+- **Contenu.** Le format `LOLWATCH2-` encode `server`, `agentToken` invité, `publishToken` et `expiresAt` en Base64Url réversible. N’insérez jamais un code dans une commande, un rapport ou une capture. Le lanceur lit encore les anciens codes `LOLWATCH1-`. Renouvelez les jetons d’un environnement dont un tel code a circulé, car il peut contenir la clé personnelle `AGENT_TOKEN`.
+- **Durée.** Quatre heures à partir de la génération. L’option `-Heures` accepte de 1 à 12. Le serveur vérifie `GUEST_AGENT_TOKEN` et `GUEST_AGENT_EXPIRES_AT` en temps universel (UTC). Une paire incomplète ne donne aucun accès invité.
+- **Expiration.** L’API refuse les nouvelles observations avec HTTP 401 et `guest_expired`. Une demande encore en attente ne démarre plus avec ce code. La diffusion en cours ne s’arrête pas automatiquement. Le titulaire dispose encore de 30 min pour demander et confirmer l’arrêt. Gardez le même lanceur ouvert et utilisez **S**. Ne comptez pas sur ce délai après une révocation.
+- **Publication.** L’expiration du code ne révoque pas la clé commune de publication. MediaMTX vérifie cette clé et, pour `session-…`, l’existence d’une session en démarrage, diffusion ou arrêt. Le chemin spécial `test` permet au lanceur de vérifier la clé seule. Si le code a été divulgué, renouvelez aussi la clé de publication.
 
 ### Validation OBS et téléphone (page 24)
 
-**Durée estimée de 3 à 5 min.** Refaire la lecture sur téléphone hors HPA vidéo, avant de reconfigurer le site.
+Prévoyez 3 à 5 min. En mode manuel, réalisez ce contrôle avant l’activation du HPA vidéo.
 
-1. Comparer les sorties de `get nodes -o wide` et `get pods -n lol -o wide`. Attendre un MediaMTX prêt par worker et un Caddy sur chacun. Vérifier les origines de `https://app-IP.sslip.io/api/public/config` et le certificat de chaque domaine vidéo.
-2. Lancer le mode enseignant et saisir le Riot ID d’un ami en partie. En mode test sans jeu, utiliser `--server https://app-IP.sslip.io` et créer la session depuis l’administration. Attendre « Diffusion en cours ». Comparer l’hôte et le chemin OBS à `readUrl` et `whepUrl` sans recopier la clé de publication.
-3. Scanner le QR en 4G. Vérifier dans Safari la lecture intégrée muette, le bouton **Activer le son**, la carte et le son du jeu seul. Essayer aussi **Lecteur mobile** et le lien de secours. Arrêter avec **S** dans le lanceur ou avec **Arrêter** sur le site. Vérifier la fermeture du spectateur, le retour à l’accueil, l’arrêt OBS et l’état **Terminée**.
-4. Avec deux workers mais un seul poste disponible, vérifier aussi le second relais. Sur le cluster de TP, hors diffusion, on peut temporairement limiter le Deployment MediaMTX à un réplica sur le second worker avec un `nodeSelector` sur `kubernetes.io/hostname`. Attendre l'expiration du cache et vérifier que seule son origine est proposée. Refaire le parcours, arrêter, puis retirer le sélecteur temporaire et rétablir les deux réplicas. Consigner le worker, l'origine, l'heure et le résultat.
+1. Comparez les nœuds et les pods. Vérifiez un Caddy sur chaque nœud éligible et une origine HTTPS par relais prêt dans `/api/public/config`. Vérifiez le certificat de chaque domaine vidéo.
+2. Ouvrez le lanceur et saisissez le Riot ID d’un ami en partie. En mode test, utilisez la [fenêtre de test](#test-sans-jeu) et démarrez depuis l’administration.
+3. Attendez **Diffusion en cours**. Comparez l’hôte et le chemin OBS à `readUrl` et `whepUrl` sans relever la clé de publication.
+4. Scannez le QR sur le réseau mobile. Sur iPhone, vérifiez dans Safari la lecture intégrée muette, puis **Activer le son**. Contrôlez l’image de la carte et le son du jeu seul. Essayez **Ouvrir le lecteur**, **Se connecter** et le lien de secours **Ouvrir le lecteur MediaMTX**.
+5. Pour une partie réelle, testez une commande de caméra et comparez le cadrage sur le poste et le téléphone. Si le jeu refuse la commande, vérifiez que la vidéo continue.
+6. Appuyez sur **S** dans le lanceur interactif ou choisissez **Arrêter** dans l’administration. Avec l’agent sans invite, utilisez l’administration. Vérifiez l’arrêt OBS et l’état **Terminée**. Pour une partie réelle, vérifiez aussi la fermeture du spectateur et le retour à l’accueil.
+
+**Exercice de persistance (page 22).** Sur un cluster d’essai avec un seul pod API, relevez l’identifiant de la session en cours. Avant l’arrêt, supprimez uniquement le pod API après en avoir vérifié le nom. Attendez que Kubernetes le remplace. L’agent peut afficher « Serveur indisponible » pendant cette opération. Retrouvez la même session, puis demandez l’arrêt et vérifiez sa confirmation.
+
+**Deux workers, un seul poste.** En mode manuel sans HPA vidéo et hors diffusion, vous pouvez temporairement limiter MediaMTX à une réplique placée sur le second nœud avec un `nodeSelector` sur `kubernetes.io/hostname`. Notez d’abord le réglage initial. Attendez l’expiration du cache et vérifiez que seule la seconde origine apparaît. Refaites le parcours, arrêtez le flux, retirez le sélecteur temporaire et restaurez le nombre de répliques initial.
 
 ### Essai à deux postes
 
-1. Utiliser le mode normal, sans session active au départ. Sur deux postes réels A et B, ouvrir le [lanceur](INSTALLATION-PROF.md) pour le même site. Sur A, observer un ami en partie. Attendre **Diffusion en cours**, puis lancer une autre observation sur B en laissant A diffuser.
-2. Vérifier que l’administration affiche deux diffusions et que chaque QR ouvre la bonne partie sur téléphone. Avec un seul relais, les chemins vidéo doivent être distincts. Avec deux relais prêts et visibles dans `relays` dès le départ, vérifier aussi que les origines diffèrent.
-3. Appuyer sur **S** sur A. Vérifier que la session A passe à **Terminée** et que le jeu, OBS et la lecture sur B continuent. Arrêter ensuite B depuis l’administration et vérifier la fin de sa diffusion. Consigner les heures, les origines et le résultat pour chaque poste, sans clé ni lien de lecture.
+1. En mode normal, partez sans observation en cours. Ouvrez sur A et B les [lanceurs](INSTALLATION-PROF.md) reliés au même site. Vérifiez les deux postes dans l’administration.
+2. Sur A, observez un ami en partie. Attendez **Diffusion en cours**. Lancez une autre observation sur B. Vous pouvez aussi sélectionner B depuis l’administration si l’ami figure dans la liste du compte connecté sur B.
+3. Vérifiez les deux cartes et les deux QR distincts. Avec un relais, comparez les chemins vidéo. Avec deux relais prêts visibles dès le départ, vérifiez que les origines diffèrent.
+4. Sur A, appuyez sur **S**. Vérifiez que A passe à **Terminée** et que le jeu, OBS et la lecture sur B continuent.
+5. Arrêtez B depuis l’administration. Consignez les heures et les résultats par poste et par relais. Remplacez les adresses par des repères anonymes.
 
 ## Supervision et débit des relais
 
-### Page 29 · Installer la supervision et ouvrir Prometheus · 3 à 10 min par chart
+Helm installe des ensembles de ressources appelés *charts*. Chaque installation nommée est une *release*. Les définitions de ressources personnalisées (CRD) permettent à Kubernetes de reconnaître de nouveaux types d’objets.
+L’opérateur Prometheus lit ces objets pour configurer la collecte et l’évaluation des règles.
 
-Après le déploiement de la page 28, utiliser le kubeconfig du TP avec des droits sur les rôles de cluster et les définitions de ressources personnalisées (CRD). Éviter toute installation concurrente de l'opérateur pendant l'inventaire des [dix CRD du chart](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-96.2.1/charts/kube-prometheus-stack/README.md#uninstall-helm-chart). Le script crée le namespace dédié `obs` avec le label `lol-watch-monitoring=true`. Un namespace préexistant sans ce label provoque un refus.
+### Page 29 · Installer la supervision et ouvrir Prometheus
 
-Choisir un **mot de passe réservé à la séance** (16 caractères minimum, [72 octets UTF-8 maximum pour bcrypt](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword)). La saisie est masquée. Le script fournit le mot de passe à Caddy par l’entrée standard pour calculer le hachage bcrypt. Il transmet à kubectl les Secrets `obs/grafana-admin` et `lol/prometheus-auth` par l’entrée standard. Le second contient uniquement le hachage. Helm reçoit le numéro de version du premier pour renouveler le pod Grafana en cas de changement.
+Comptez 3 à 10 min par chart. Utilisez un compte autorisé à gérer les rôles de cluster et les CRD.
+Évitez toute installation concurrente de l’opérateur pendant l’inventaire des [dix CRD du chart](https://github.com/prometheus-community/helm-charts/blob/kube-prometheus-stack-96.2.1/charts/kube-prometheus-stack/README.md#uninstall-helm-chart).
+Le script crée `obs` avec le label `lol-watch-monitoring=true`. Il refuse un espace préexistant sans ce label.
+
+Après un déploiement manuel, choisissez un mot de passe réservé à la séance, de 16 caractères minimum et [72 octets UTF-8 maximum pour bcrypt](https://pkg.go.dev/golang.org/x/crypto/bcrypt#GenerateFromPassword).
+Saisissez-le à l’invite masquée. Après un démarrage automatique, sautez cette commande.
 
 ```powershell
 .\scripts\install-monitoring.ps1
+```
+
+Le script fournit le mot de passe par l’entrée standard à Caddy pour calculer son empreinte bcrypt.
+Il transmet ensuite les Secrets `obs/grafana-admin` et `lol/prometheus-auth` à kubectl par l’entrée standard.
+Le second contient uniquement l’empreinte. Helm reçoit le numéro de version du premier pour remplacer le pod Grafana si nécessaire.
+
+[Helm 3.22.2](../scripts/helm.ps1) installe dans cet ordre les deux releases du [dépôt Prometheus Community](https://prometheus-community.github.io/helm-charts). Il attend jusqu’à 10 min par release.
+
+| Release | Chart et valeurs | Rôle |
+| --- | --- | --- |
+| `mon` | [kube-prometheus-stack 96.2.1](../k8s/monitoring/kps-values.yaml) | Opérateur, Prometheus, Grafana, kube-state-metrics et node-exporter. Alertmanager, règles et tableaux de bord génériques désactivés. |
+| `adapt` | [prometheus-adapter 5.4.4](../k8s/monitoring/adapter-values.yaml) | Publication de `lol_relay_bps` par pod dans l’API des métriques personnalisées. La série apparaît après le premier calcul de la règle des pages 33 et 34. |
+
+Contrôlez les deux releases, l’état des pods et l’absence de demande de volume persistant (PVC) dans `obs`.
+
+```powershell
 .\scripts\helm.ps1 list -n obs
 .\scripts\kubectl.ps1 get pods,svc,pvc -n obs
 .\scripts\kubectl.ps1 wait --for=condition=Ready pod -l app.kubernetes.io/name=prometheus -n obs --timeout=3m
 ```
 
-**Accès web depuis un ordinateur ou un téléphone.** Reprendre les adresses affichées en fin de démarrage. Dans les exemples, remplacer `IP` par l’IPv4 du site `app-IP.sslip.io`, en gardant les points de l’adresse et le tiret après le nom du service. Le Caddy de ce seul worker sert les deux domaines définis dans `lol-config`.
+**Accès depuis un ordinateur ou un téléphone.** Reprenez les adresses affichées. Seul Caddy sur le nœud du site dessert ces deux services internes de `obs`.
 
-| Adresse | Connexion | Service interne dans `obs` |
+| Adresse | Connexion | Destination dans `obs` |
 | --- | --- | --- |
 | `https://prometheus-IP.sslip.io/targets` | Fenêtre d’authentification HTTP du navigateur, gérée par Caddy | `prometheus-operated:9090` |
 | `https://grafana-IP.sslip.io` | Formulaire de connexion de Grafana | `mon-grafana:80` |
 
-Utiliser **`admin` et le même mot de passe Grafana** pour les deux adresses. Ce compte donne des droits d’administration dans Grafana. Transmettre le mot de passe à l’enseignant en privé, séparément des liens. Garder le code invité et les jetons du site pour leurs usages respectifs.
+Utilisez **admin** et le même mot de passe Grafana pour les deux adresses.
+Ce compte donne des droits d’administration dans Grafana. Réservez-le aux responsables.
+En cas de transfert, transmettez le mot de passe par un canal privé, séparément des liens.
 
-Prometheus ne vérifie pas lui-même les identifiants. Caddy impose [`basic_auth`](https://caddyserver.com/docs/caddyfile/directives/basic_auth) sur le domaine public, retire l’en-tête `Authorization` avant transmission et limite la consultation à `GET`, `HEAD` et aux requêtes `POST` sur `/api/v1/query*`. Il bloque `/api/v1/admin` et ses sous-chemins. L’API d’administration est désactivée. Le rechargement par signal (`ProcessSignal`) évite que [l’opérateur active le rechargement HTTP](https://github.com/prometheus-operator/prometheus-operator/blob/v0.95.2/pkg/prometheus/promcfg.go#L1177-L1179).
+1. Dans une fenêtre privée, ouvrez **Targets** sur Prometheus. Sans identifiants, vérifiez la demande de connexion (HTTP 401).
+2. Connectez-vous. Vérifiez qu’au moins une cible Kubernetes est **UP**, par exemple kubelet ou kube-state-metrics. Sur téléphone, interrogez la série `up` dans le langage de requête PromQL.
+3. Si un service prêt reste inaccessible, vérifiez les règles réseau en sortie de `lol` et en entrée de `obs`. Une erreur 502 peut indiquer un service indisponible. Sans le Secret `prometheus-auth` au démarrage de Caddy, les deux domaines répondent 503.
 
-**Changement d’adresse ou de mot de passe.** Si le worker du site change, relancer `configure-k8s.ps1` avec les options de la séance, puis `install-monitoring.ps1` pour actualiser les URL de Helm. Pour renouveler les deux accès, relancer l’installation avec le nouveau mot de passe. Un changement dans Grafana seul laisse l’ancien mot de passe sur Prometheus. Effectuer ces opérations hors diffusion. Le redémarrage de Caddy recharge le Secret et renouvelle les certificats éphémères. Sans le Secret, Caddy renvoie HTTP 503 sur les deux domaines. Un service indisponible derrière le proxy peut aussi donner HTTP 502. Le site et les relais gardent leurs propres routes.
+**Protection de Prometheus.** Caddy impose [l’authentification HTTP](https://caddyserver.com/docs/caddyfile/directives/basic_auth), puis retire l’en-tête `Authorization` avant transmission.
+Il autorise `GET`, `HEAD` et les requêtes `POST` sur `/api/v1/query*`. Il bloque `/api/v1/admin` et ses sous-chemins.
+L’API d’administration de Prometheus est désactivée. Le rechargement par signal (`ProcessSignal`) évite le [rechargement HTTP de l’opérateur](https://github.com/prometheus-operator/prometheus-operator/blob/v0.95.2/pkg/prometheus/promcfg.go#L1177-L1179).
 
-[Helm 3.22.2](../scripts/helm.ps1) installe dans cet ordre les deux releases du [dépôt Prometheus Community](https://prometheus-community.github.io/helm-charts), avec `--wait --timeout 10m` chacune. L'adaptateur est installé dès cette étape. Il découvrira la série après le premier calcul de la règle, vérifié pages 34 à 36.
+**Changement d’accès.** Hors diffusion, relancez l’installation avec le nouveau mot de passe pour renouveler les deux accès.
+Un changement dans Grafana seul laisse l’ancien mot de passe sur Prometheus. Le remplacement de Caddy recharge le Secret et peut entraîner une nouvelle émission des certificats.
+Si la configuration du domaine a changé, vérifiez d’abord les adresses dans `lol-config`. Relancez ensuite l’installation pour actualiser les adresses de Helm.
 
-| Release | Chart et valeurs | Rôle |
-| --- | --- | --- |
-| `mon` | [kube-prometheus-stack 96.2.1](../k8s/monitoring/kps-values.yaml) | Opérateur, Prometheus, Grafana, kube-state-metrics et node-exporter. Alertmanager, règles et tableaux de bord génériques désactivés. |
-| `adapt` | [prometheus-adapter 5.4.4](../k8s/monitoring/adapter-values.yaml) | Exposition de `lol_relay_bps` par pod via l'API des métriques personnalisées. |
+**Tunnel local facultatif.** Dans un autre terminal, lancez la redirection vers Prometheus, puis ouvrez `http://localhost:9090/targets`.
 
-**À valider.** Vérifier les deux releases et l’absence de PVC dans `obs`. Dans une fenêtre privée, ouvrir la page HTTPS **Targets**. Sans identifiants, vérifier la demande de connexion (HTTP 401). Après connexion, vérifier qu’au moins une cible Kubernetes est **UP**, notamment parmi kubelet et kube-state-metrics. Tester la requête PromQL `up` sur le téléphone. Si un service prêt reste inaccessible, vérifier les éventuelles NetworkPolicy de la séance en sortie de `lol` et en entrée de `obs`. Les seuls services publiés par Caddy dans `obs` sont ceux du tableau.
+```powershell
+.\scripts\prometheus.ps1
+```
 
-**Tunnel local facultatif.** Dans un autre terminal, lancer `.\scripts\prometheus.ps1` puis ouvrir [Targets en local](http://127.0.0.1:9090/targets). La redirection rejoint directement `svc/prometheus-operated` sur 9090, sans passer par l’authentification de Caddy. Les deux tunnels n’écoutent que sur `127.0.0.1` du poste. L’adresse `0.0.0.0` est interne au conteneur de redirection. Fermer avec Ctrl+C ou relancer si le pod est remplacé.
+La redirection rejoint directement `svc/prometheus-operated` sur 9090 sans passer par l’authentification de Caddy.
+Les tunnels Prometheus et Grafana n’écoutent que sur la boucle locale du poste. L’écoute sur toutes les interfaces reste interne au conteneur de redirection.
+Fermez avec Ctrl+C. Relancez la commande si le pod est remplacé.
 
-Le kubelet conserve cAdvisor pour le CPU du conteneur `api` de `lol`. kube-state-metrics suit les Deployments et les HPA de ce namespace. Le chart ignore les cibles inaccessibles du plan de contrôle managé (controller-manager, scheduler, etcd) et kube-proxy remplacé par Cilium. Sur 3 vCPU et 4 Go, surveiller les redémarrages et `.\scripts\kubectl.ps1 top pods -n obs` si Metrics Server est disponible. La rétention de **6 h** est une limite haute. Prometheus et Grafana utilisent un stockage éphémère, perdu au remplacement des pods.
+**Ressources.** Le kubelet fournit les mesures cAdvisor du conteneur `api` dans `lol`. Le composant kube-state-metrics suit les déploiements et les HPA de cet espace.
+Le chart ignore les cibles inaccessibles du plan de contrôle géré (controller-manager, scheduler, etcd) et kube-proxy remplacé par Cilium.
+Sur un nœud de trois processeurs virtuels et 4 Go, surveillez les redémarrages et, si Metrics Server est disponible, la consommation des pods.
 
-### Pages 30 et 31 · Découvrir chaque relais · 1 à 2 min
+```powershell
+.\scripts\kubectl.ps1 top pods -n obs
+```
 
-Le lanceur kubectl ne monte aucun fichier de manifeste. Passer le YAML par l'entrée standard. Utiliser le même gestionnaire de champs que le script de configuration pour pouvoir réappliquer ces objets.
+La rétention de Prometheus est limitée à six heures. Le stockage des mesures de Prometheus et des modifications locales de Grafana est éphémère. Exportez vos résultats avant un remplacement des pods.
+
+### Pages 30 et 31 · Découvrir chaque relais
+
+Prévoyez 1 à 2 min. Le lanceur kubectl ne monte aucun fichier de manifeste.
+En mode manuel, transmettez le contenu YAML par l’entrée standard avec le même gestionnaire de champs que le script de configuration.
 
 ```powershell
 .\scripts\kubectl.ps1 get crd podmonitors.monitoring.coreos.com prometheusrules.monitoring.coreos.com
@@ -305,101 +326,166 @@ Get-Content -Raw -Encoding UTF8 k8s\podmonitor.yaml | .\scripts\kubectl.ps1 appl
 .\scripts\kubectl.ps1 get pods -n lol -l app=mediamtx -o wide
 ```
 
-**À valider.** Ouvrir **Targets** sur le domaine HTTPS de Prometheus ou par le tunnel local de la page 29. Vérifier que chaque relais apparaît **UP**. Comparer les noms des pods à la requête PromQL `up{namespace="lol",pod=~"mediamtx-.*"}`. Une valeur de 1 indique une collecte réussie. Une cible absente de la découverte ne produit aucune série.
+Dans **Targets**, vérifiez que chaque relais apparaît **UP**. Comparez les noms des pods au résultat de cette requête PromQL.
 
-Le [PodMonitor](../k8s/podmonitor.yaml) porte `release: mon` et sélectionne `app: mediamtx` dans `lol`. Prometheus lit `/metrics` toutes les 15 s sur le port nommé `metrics` (9998), sans `hostPort`, Service public ni règle de pare-feu. Seule l'action `metrics` est exclue de l'authentification HTTP. Les actions `publish` et `read` passent par `/api/media/auth` de l'API. Une collecte réussie ne valide pas la lecture WebRTC.
+```promql
+up{namespace="lol",pod=~"mediamtx-.*"}
+```
 
-### Page 32 · Ouvrir Grafana et exporter le tableau de bord · 2 à 3 min
+La valeur 1 indique une collecte réussie. Une cible absente de la découverte ne produit aucune série.
+Le [PodMonitor](../k8s/podmonitor.yaml) porte le label `release: mon`. Il sélectionne les pods `app: mediamtx` dans `lol`.
+Prometheus lit `/metrics` toutes les 15 s sur le port `metrics` (9998), sans port hôte, Service public ni règle de pare-feu.
 
-Ouvrir `https://grafana-IP.sslip.io` puis se connecter avec `admin` et le mot de passe de la page 29. Dans **Tableaux de bord**, ouvrir **LoL Watch — API et relais**. Grafana utilise cette adresse HTTPS comme URL racine. L’inscription, l’accès anonyme et l’intégration dans une iframe sont désactivés.
+Seule l’action `metrics` est exclue de l’authentification HTTP de MediaMTX.
+Les actions `publish` et `read` passent par `/api/media/auth`. Vérifiez séparément que la lecture WebRTC fonctionne.
+
+### Page 32 · Ouvrir Grafana et exporter le tableau de bord
+
+Prévoyez 2 à 3 min. Connectez-vous à `https://grafana-IP.sslip.io` avec le compte de la page 29.
+Dans **Tableaux de bord**, ouvrez **LoL Watch — API et relais**.
+Grafana utilise cette adresse HTTPS comme racine. L’inscription, l’accès anonyme et l’intégration dans un cadre externe sont désactivés.
 
 ```powershell
 .\scripts\kubectl.ps1 get configmap -n obs -l grafana_dashboard=1
 ```
 
-**Tunnel local facultatif.** Lancer `.\scripts\grafana.ps1` dans un terminal dédié et ouvrir [le tableau sur localhost](http://localhost:3000/d/lol-watch/lol-watch-api-et-relais). Le port 3000 du poste rejoint le port 80 de `svc/mon-grafana`. Si le navigateur refuse le cookie de session `Secure` sur HTTP local ou revient à l’écran de connexion, utiliser l’adresse HTTPS. Conserver les réglages `Secure` et `SameSite=Strict`.
+Le conteneur auxiliaire de Grafana charge le [JSON versionné](../k8s/monitoring/dashboard-lol-watch.json) depuis la ConfigMap `dashboard-lol-watch` marquée `grafana_dashboard=1`.
+La source Prometheus a pour identifiant `prometheus`. Les services de consultation restent internes et ne nécessitent pas d’Ingress.
 
-Les Services de consultation restent internes, sans Ingress. Le sidecar Grafana charge le [JSON versionné](../k8s/monitoring/dashboard-lol-watch.json) depuis la ConfigMap `dashboard-lol-watch` marquée `grafana_dashboard=1`. La source Prometheus a pour UID `prometheus`.
+**Tunnel local facultatif.** Lancez la commande dans un terminal dédié. Le port 3000 du poste rejoint le port 80 de `svc/mon-grafana`.
 
-**À valider.** Six panneaux Time series, dix dernières minutes, actualisation toutes les 15 s. Attendre plusieurs collectes. Les panneaux HPA et débit enregistré se remplissent aux étapes suivantes. Depuis le menu de partage du tableau, exporter le JSON en gardant la source locale. Conserver aussi des captures datées, car le JSON ne contient pas les mesures.
+```powershell
+.\scripts\grafana.ps1
+```
+
+Ouvrez `http://localhost:3000/d/lol-watch/lol-watch-api-et-relais`.
+Si le navigateur refuse le cookie de session sécurisé en HTTP local ou revient à l’écran de connexion, utilisez l’adresse HTTPS.
+Conservez les paramètres `Secure` et `SameSite=Strict`.
+
+Vérifiez les six séries temporelles sur les dix dernières minutes, actualisées toutes les 15 s.
+Attendez plusieurs collectes. Les panneaux HPA et débit enregistré se remplissent une fois les objets correspondants créés.
 
 | Panneau | Lecture attendue |
 | --- | --- |
-| CPU API par pod | `1000 * sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="lol",container="api"}[2m]))`, ligne à 60 mCPU. |
-| Débit sortant par relais | `8 * sum by (pod) (rate(paths_outbound_bytes{namespace="lol"}[1m]))` en bit/s, ligne à 4 000 000. |
-| Pods API disponibles | `kube_deployment_status_replicas_available{namespace="lol",deployment="api"}` en nombre de pods disponibles. |
-| Demande des HPA | `kube_horizontalpodautoscaler_status_desired_replicas{namespace="lol"}` par HPA. |
+| CPU par pod | `1000 * sum by (pod) (rate(container_cpu_usage_seconds_total{namespace="lol",container="api"}[2m]))`. Seuil à 60 mCPU. |
+| Débit sortant par relais | `8 * sum by (pod) (rate(paths_outbound_bytes{namespace="lol"}[1m]))` en bit/s. Seuil à 4 000 000. |
+| Pods disponibles | `kube_deployment_status_replicas_available{namespace="lol",deployment="api"}`. |
+| Répliques demandées | `kube_horizontalpodautoscaler_status_desired_replicas{namespace="lol"}` par HPA. |
 | Débit enregistré | `lol_relay_bps{namespace="lol"}` par pod, y compris les relais au repos. |
-| Collecte | `up` par cible, 0 en échec et 1 en succès. |
+| État de collecte | `up` par cible. 0 en échec et 1 en succès. |
 
-### Essai CPU facultatif des pages 26 et 27
+Exportez le JSON depuis le menu de partage du tableau en gardant la source locale.
+Conservez aussi des captures datées, car le JSON ne contient pas les mesures.
 
-Garder Grafana ouvert dans le navigateur et, si le tunnel local est utilisé, laisser la redirection active. Le HPA reçoit le CPU de **Metrics Server**. Prometheus sert à comparer les mesures et les réplicas pendant le test.
+### Pages 26 et 27 · Essai facultatif de charge de l’API
+
+Suivez cet exercice sur votre cluster de test manuel, avant d’activer le HPA vidéo.
+N’exposez la route publique de charge que pendant l’essai. Arrêtez les diffusions avant la reconfiguration.
+Gardez Grafana ouvert et laissez le tunnel actif si vous l’utilisez.
+Le HPA de l’API reçoit les mesures de **Metrics Server**. Prometheus permet de comparer les mesures et les répliques.
+
+1. Vérifiez que Metrics Server répond.
 
 ```powershell
-# 1. Terminal 1, métriques (page 26). Kapsule fournit normalement Metrics Server.
 .\scripts\kubectl.ps1 top pods -n lol
-#    Si « Metrics API not available » : installer Metrics Server
-#    .\scripts\kubectl.ps1 apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml
-
-# 2. HPA + route de charge (page 27) : la route /api/public/load n'existe qu'avec -WithLoadTest
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling -WithLoadTest
-.\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
-# Attendre une valeur CPU à la place de <unknown> avant de lancer la charge.
-.\scripts\kubectl.ps1 get hpa -n lol          # attendu : TARGETS cpu: x%/60%, MINPODS 1, MAXPODS 6
-
-# 3. Autre terminal, observations datées toutes les 15 s (aussi dans .tools\hpa-observations.log)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watch-hpa.ps1 -Minutes 12
-
-# 4. Terminal 1, Grafana ouvert, charge k6 (1 min à 5, 3 min à 20 utilisateurs, puis arrêt)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k6.ps1 -Url https://app-IP.sslip.io/api/public/load
-
-# 5. Après observation du retour à 1 pod, désactiver la route de charge (le HPA reste)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling
 ```
 
-Relever le CPU et le nombre de pods **avant** k6, pendant la charge et après l'arrêt. Le démarrage de .NET peut déjà porter le HPA à 6 pods, comme le montrent les [relevés du 14 décembre](#relevés-du-hpa-le-14-décembre). Prolonger le suivi au-delà de 12 min si nécessaire. Noter l'heure de fin de k6 et celle du retour à 1 pod (délai demandé page 27). La fenêtre de stabilisation est de 5 min.
+Si le message « Metrics API not available » persiste, contrôlez d’abord l’installation existante et les droits sur le cluster.
+Pour un cluster dédié dépourvu de ce composant, l’exercice d’origine utilisait le [manifeste de Metrics Server 0.8.0](https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.0/components.yaml).
+Vérifiez sa compatibilité avant toute installation.
 
-Dans Grafana, comparer les réplicas demandés et disponibles. La ligne à 60 mCPU correspond à 60 % des 100 mCPU demandés par pod. Le HPA raisonne sur une moyenne entre pods. Les courbes CPU par pod sont lissées sur deux minutes et peuvent différer de `kubectl get hpa`. Reconfigurer l'application relance ses pods, d'où l'intérêt de terminer les observations avant l'étape 5.
+2. Activez le HPA et la route de charge. Si vous avez choisi le mode sans jeu, incluez également `-TestStreamOnly` ici et à l’étape 5.
 
-Choix :
+```powershell
+.\scripts\configure-k8s.ps1 -DatabaseHost $databaseHost -DatabasePort $databasePort -Image $image -WithAutoscaling -WithLoadTest
+.\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
+.\scripts\kubectl.ps1 get hpa -n lol
+```
 
-- Route `/api/public/load` : calcul local borné (100 000 SHA-256, environ 35 ms de CPU), sans appel à Riot, sans paramètre ni stockage. Elle échappe à la limite de 120 requêtes/min (k6 part d'une seule adresse) et n'existe que si `LOAD_TEST_ROUTE=true`.
-- Le Deployment `api` ne fixe plus `replicas` : le HPA le pilote sans être réécrit à chaque déploiement (page 26).
-- k6 1.4.2 dans Docker (`grafana/k6`), comme Terraform et kubectl.
-- Sessions dans PostgreSQL : les pods ajoutés par le HPA servent les mêmes sessions.
+3. Attendez une mesure CPU à la place de `<unknown>`. Vérifiez la cible de 60 %, le minimum d’un pod et le maximum de six. Dans un autre terminal, démarrez les relevés. Le script ajoute ses observations à `.tools\hpa-observations.log` avec une pause de 15 s entre deux relevés.
 
-Vérifié le 4 décembre 2026 : test web (route absente par défaut, présente et non limitée avec `LOAD_TEST_ROUTE`), mesure de la route (35 ms sur 1 CPU), essai k6 de 10 s contre une instance locale (277 requêtes, 100 % de réussite, CPU saturé), manifestes valides.
+```powershell
+.\scripts\watch-hpa.ps1 -Minutes 20
+```
 
-### Pages 33 et 34 · Enregistrer le débit · 1 à 2 min
+4. Dans le premier terminal, lancez [k6 1.4.2](../scripts/k6.ps1) dans Docker. La charge monte à cinq utilisateurs virtuels en 1 min, puis à vingt en 3 min et redescend à zéro en 30 s.
+
+```powershell
+.\scripts\k6.ps1 -Url https://app-IP.sslip.io/api/public/load
+```
+
+5. Notez l’heure de fin de k6. Pour mesurer la descente sans perturber les pods, surveillez le retour à un seul pod avant de reconfigurer. Gardez cette route publique sous surveillance pendant toute la mesure. Désactivez-la dès la fin des relevés ou en cas d’échec. Conservez le HPA de l’API.
+
+```powershell
+.\scripts\configure-k8s.ps1 -DatabaseHost $databaseHost -DatabasePort $databasePort -Image $image -WithAutoscaling
+.\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
+```
+
+Relevez le CPU et le nombre de pods avant, pendant et après k6.
+La [chronologie d’un essai](JOURNAL-DES-SEANCES.md#relevés-du-hpa-le-14-décembre) illustre la montée possible à six pods dès le démarrage de .NET.
+Prolongez les relevés si nécessaire. Mesurez le délai de retour à un pod demandé page 27, en précisant tout redéploiement intermédiaire.
+Le manifeste de l’API laisse Kubernetes décider de la stabilisation. La fenêtre observée dans le cours était de cinq minutes.
+
+La ligne à 60 mCPU correspond à 60 % des 100 mCPU demandés par pod.
+Le HPA raisonne sur une moyenne entre pods. Les courbes Grafana par pod sont lissées sur deux minutes et peuvent différer des mesures du HPA.
+Le déploiement API omet le champ `replicas` pour laisser le HPA le piloter. Tous les pods servent les mêmes sessions PostgreSQL.
+
+La [route de charge](../src/LoLWatch.Web/Program.cs) effectue 100 000 calculs SHA-256 sans appel à Riot, sans entrée et sans stockage.
+Elle n’existe que lorsque `LOAD_TEST_ROUTE=true`. Elle échappe à la limitation de débit appliquée aux routes protégées pour permettre la charge depuis un même poste.
+Vérifiez qu’elle renvoie HTTP 404 après la désactivation.
+
+### Pages 33 et 34 · Enregistrer le débit
+
+Prévoyez 1 à 2 min. En mode manuel, appliquez la règle de calcul.
 
 ```powershell
 Get-Content -Raw -Encoding UTF8 k8s\debit.yaml | .\scripts\kubectl.ps1 apply --server-side --field-manager=lol-watch -n lol -f -
 .\scripts\kubectl.ps1 get prometheusrule debit -n lol
 ```
 
-**À valider.** Dans [Rules](http://127.0.0.1:9090/rules), le groupe `lol.relais` est sain. Interroger `lol_relay_bps{namespace="lol"}`. Chaque relais collecté doit avoir une valeur, normalement zéro au repos. L'opérateur sélectionne les deux objets de `lol` par le label par défaut `release: mon`.
+Dans **Rules** sur le site Prometheus, ou sur `http://localhost:9090/rules` avec le tunnel, vérifiez l’état du groupe `lol.relais`.
+Interrogez la série suivante.
 
-Le [code de MediaMTX 1.21.3](https://github.com/bluenviron/mediamtx/blob/v1.21.3/internal/metrics/metrics.go#L297-L326) expose bien `paths_outbound_bytes` comme dans le support. La [règle](../k8s/debit.yaml) calcule la variation par seconde sur une minute, additionne les chemins par namespace et pod, puis multiplie par huit. Si le taux manque, la branche `or` fournit zéro uniquement pour une cible `up == 1`. Une cible en panne doit être diagnostiquée dans Targets.
+```promql
+lol_relay_bps{namespace="lol"}
+```
 
-### Pages 35 et 36 · Vérifier Prometheus Adapter · 1 à 3 min
+Chaque relais collecté doit avoir une valeur, normalement zéro au repos. L’opérateur sélectionne le PodMonitor et la PrometheusRule de `lol` par le label `release: mon`.
+[MediaMTX 1.21.3](https://github.com/bluenviron/mediamtx/blob/v1.21.3/internal/metrics/metrics.go#L297-L326) expose le compteur `paths_outbound_bytes`.
+La [règle](../k8s/debit.yaml) calcule sa variation par seconde sur une minute, additionne les chemins par espace de noms et pod, puis multiplie par huit pour obtenir des bits.
+Si le débit manque, la branche `or` fournit zéro uniquement pour une cible dont `up` vaut 1. Diagnostiquez les cibles en panne dans **Targets**.
+
+### Pages 35 et 36 · Vérifier Prometheus Adapter
+
+Prévoyez 1 à 3 min. Vérifiez la disponibilité du service d’API puis lisez les mesures.
 
 ```powershell
 .\scripts\kubectl.ps1 get apiservice v1beta1.custom.metrics.k8s.io
 .\scripts\custom-metrics.ps1
-# Requete brute equivalente apres disponibilite de l'APIService
+```
+
+Pour afficher la réponse brute, utilisez la requête équivalente.
+
+```powershell
 .\scripts\kubectl.ps1 get --raw "/apis/custom.metrics.k8s.io/v1beta1/namespaces/lol/pods/*/lol_relay_bps"
 ```
 
-**À valider.** `Available=True` et une entrée par pod MediaMTX dans `items`, avec le nom du pod et la valeur en bit/s. Une liste vide ou une erreur empêche de valider la mesure. Attendre le prochain cycle de découverte (1 min) puis vérifier Prometheus et les journaux de `adapt`. La release interroge `http://prometheus-operated.obs.svc:9090`. La seule règle personnalisée relie les labels `namespace` et `pod` aux ressources Kubernetes et prend le maximum par groupe. Le HPA CPU continue à utiliser Metrics Server.
+Attendez `Available=True` et une entrée par pod MediaMTX dans `items`, avec le nom du pod et la valeur en bit/s.
+Si la liste est vide ou si une erreur apparaît, attendez le prochain cycle de découverte (1 min). Vérifiez ensuite Prometheus et les journaux de `adapt`.
 
-### Page 37 · Activer le HPA vidéo et provoquer une demande · 4 à 8 min
+L’adaptateur interroge le service interne `prometheus-operated.obs.svc` sur le port HTTP 9090.
+Sa règle personnalisée relie les labels `namespace` et `pod` aux ressources Kubernetes et prend le maximum par groupe.
+Le HPA de l’API continue à utiliser Metrics Server.
 
-Vérifier qu'un seul worker est prêt avant la démonstration. Après un essai k6, attendre le retour à un worker si le pool a grandi. Terminer toute session avant la reconfiguration.
+### Page 37 · Activer le HPA vidéo
+
+Prévoyez 4 à 8 min. Terminez toute session avant la reconfiguration.
+Vérifiez qu’un seul nœud est prêt au début de la démonstration. Après k6, attendez le retour à un seul nœud si le pool a grandi.
+En mode manuel, activez les deux HPA et le mode de test.
 
 ```powershell
 .\scripts\kubectl.ps1 get nodes -o wide
-.\scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling -WithVideoAutoscaling -TestStreamOnly
+.\scripts\configure-k8s.ps1 -DatabaseHost $databaseHost -DatabasePort $databasePort -Image $image -WithAutoscaling -WithVideoAutoscaling -TestStreamOnly
 .\scripts\kubectl.ps1 rollout status deployment/api -n lol --timeout=3m
 .\scripts\kubectl.ps1 rollout status deployment/mediamtx -n lol --timeout=3m
 .\scripts\kubectl.ps1 rollout status daemonset/caddy -n lol --timeout=3m
@@ -407,9 +493,15 @@ Vérifier qu'un seul worker est prêt avant la démonstration. Après un essai k
 .\scripts\kubectl.ps1 get hpa -n lol
 ```
 
-`-WithVideoAutoscaling` vérifie les CRD, réapplique le PodMonitor et la règle puis active le [HPA vidéo](../k8s/hpa-video.yaml). Le Deployment ne déclare aucun nombre de réplicas. Le HPA vise `4M` (4 000 000 bit/s **en moyenne par pod**), de 1 à 3 réplicas. La réduction automatique est désactivée pour éviter de retirer un relais en cours de diffusion. Conserver cette option à chaque reconfiguration qui doit laisser le HPA actif. `-WithAutoscaling` active indépendamment le HPA CPU.
+L’option `-WithVideoAutoscaling` vérifie les CRD, réapplique le PodMonitor et la règle de débit, puis active le [HPA vidéo](../k8s/hpa-video.yaml).
+Sa cible `4M` représente **4 000 000 bit/s en moyenne par pod**. Le HPA maintient entre une et trois répliques.
+La réduction automatique est désactivée pour éviter de retirer un relais en cours de diffusion.
+Conservez cette option à chaque configuration qui doit laisser le HPA vidéo actif.
+L’option `-WithAutoscaling` active indépendamment le HPA de l’API.
 
-Dans un terminal dédié, démarrer la chronologie **avant** les lecteurs. Laisser tourner jusqu'à la confirmation des deux relais, puis arrêter avec Ctrl+C. Le fichier reste dans `.tools` hors Git.
+Dans un terminal dédié, démarrez les relevés **avant** les lecteurs.
+Laissez tourner jusqu’à la confirmation des deux relais, puis arrêtez avec Ctrl+C.
+Le fichier reste dans `.tools` hors Git. Les adresses qu’il contient doivent rester privées.
 
 ```powershell
 $journal = ".tools\relais-$(Get-Date -Format yyyyMMdd-HHmmss).log"
@@ -424,27 +516,49 @@ while ($true) {
 }
 ```
 
-Dans un autre terminal, connecter l'agent au site du worker initial.
+### Test sans jeu
+
+Le mode `TEST_STREAM_ONLY=true` permet de diffuser une fenêtre de test sans lancer LoL.
+Utilisez l’agent sans invite de saisie du Riot ID. Vous aurez besoin des jetons d’agent et de publication choisis manuellement.
+Si vous arrivez ici depuis le [guide du test de diffusion](TEST-DIFFUSION.md), commencez par le [déploiement manuel](#procédure) avec l’option `-TestStreamOnly`.
+
+1. Sur le poste Windows de diffusion, ouvrez `https://app-IP.sslip.io/test-source.html` dans une fenêtre séparée.
+2. Suivez la [préparation de la capture OBS](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée). Capturez uniquement cette fenêtre dans la scène **LoL Watch**. Gardez-la visible.
+3. Depuis la racine du dépôt, lancez l’agent. Saisissez les mêmes `AGENT_TOKEN` et `MEDIAMTX_PUBLISH_TOKEN` que lors de la configuration.
 
 ```powershell
 .\agent.cmd --server https://app-IP.sslip.io
 ```
 
-1. Le mode `TEST_STREAM_ONLY=true` permet de diffuser sans lancer LoL. Suivre la [préparation de la fenêtre OBS](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée) avec `https://app-IP.sslip.io/test-source.html`. Capturer uniquement cette fenêtre dans la scène et le profil **LoL Watch**. Garder la fenêtre visible.
-2. Sur le site, choisir **Tester la diffusion** et attendre **Diffusion en cours**. Ouvrir le QR ou le lien de la **même session** sur plusieurs téléphones ou onglets. Démarrer effectivement la lecture dans chacun. Noter l'heure et l'origine du relais initial, sans clé.
-3. Une lecture 720p représente environ 2 à 4 Mbit/s. Prévoir deux ou trois lecteurs et laisser se remplir la fenêtre d'une minute. Ajuster progressivement pour viser **5 à 7 Mbit/s au total**. Un débit proche de 4 Mbit/s peut rester dans la tolérance du HPA. Au-delà de 8 Mbit/s, il peut demander directement trois relais.
-4. Si le débit reste insuffisant, baisser temporairement `averageValue` d'après la mesure, par exemple `2M` pour environ 3 Mbit/s. Réappliquer uniquement le HPA avec la commande ci-dessous. Consigner ce seuil, puis restaurer `4M` et réappliquer le fichier. Le seuil Grafana reste celui du support.
+4. Connectez-vous à l’administration avec `ADMIN_TOKEN`. Attendez l’apparition du poste et sélectionnez-le. Cliquez sur **Tester la diffusion** et attendez **Diffusion en cours**.
+5. Pour un simple essai, vérifiez l’horloge et la tonalité, puis cliquez sur **Arrêter**. Pour la page 37, conservez cette session.
+
+### Page 37 · Provoquer la demande d’un deuxième relais
+
+1. Ouvrez le QR ou le lien de la **même session** sur plusieurs téléphones ou onglets. Démarrez effectivement chaque lecture. Notez l’heure et le relais initial.
+2. Prévoyez deux ou trois lecteurs à titre indicatif. Une lecture 720p peut représenter 2 à 4 Mbit/s. Laissez se remplir la fenêtre de mesure d’une minute. Ajustez le nombre de lecteurs pour viser **5 à 7 Mbit/s au total**.
+3. Près de 4 Mbit/s, le débit peut rester dans la tolérance du HPA. Au-delà de 8 Mbit/s, il peut demander directement trois relais.
+4. Si le débit reste insuffisant, adaptez temporairement `averageValue` sur une copie de travail du manifeste, par exemple `2M` pour environ 3 Mbit/s observés. Appliquez uniquement le HPA. Consignez le seuil. Restaurez ensuite `4M` et réappliquez le fichier. Le seuil graphique de Grafana reste celui du support.
 
 ```powershell
-# Seulement pour changer ou restaurer le seuil sans redemarrer les relais
+# Uniquement après un changement de seuil ou pour rétablir le seuil initial
 Get-Content -Raw -Encoding UTF8 k8s\hpa-video.yaml | .\scripts\kubectl.ps1 apply --server-side --field-manager=lol-watch -n lol -f -
+```
+
+Vérifiez les décisions du HPA et les événements de placement.
+
+```powershell
 .\scripts\kubectl.ps1 describe hpa mediamtx -n lol
 .\scripts\kubectl.ps1 get events -n lol --field-selector=reason=FailedScheduling
 ```
 
-**À valider.** Le HPA demande un deuxième relais. Avec un seul worker, ce pod reste `Pending` en raison de l'anti-affinité obligatoire par `kubernetes.io/hostname` et des ports hôte occupés. Le pool est déjà en autoscaling, cette attente peut donc être brève. Conserver les événements de placement et les heures réelles. Si le pool comportait déjà deux workers, ne pas conclure que l'attente a été démontrée.
+Avec un seul nœud, le deuxième pod doit attendre (`Pending`) en raison de l’anti-affinité par `kubernetes.io/hostname` et des ports hôte occupés.
+L’ajustement automatique du pool est déjà actif. Cette attente peut être brève.
+Conservez les événements et les heures réelles. Si le pool comportait déjà deux nœuds, ce scénario ne démontre pas l’attente du second.
 
-### Pages 38 et 39 · Observer le nouveau worker et les sessions · 3 à 10 min
+### Pages 38 et 39 · Observer le nouveau nœud et les sessions
+
+Prévoyez 3 à 10 min. Comparez les mesures et l’annuaire de l’application.
 
 ```powershell
 .\scripts\kubectl.ps1 get nodes -o wide
@@ -452,23 +566,33 @@ Get-Content -Raw -Encoding UTF8 k8s\hpa-video.yaml | .\scripts\kubectl.ps1 apply
 .\scripts\kubectl.ps1 get events -n lol '--sort-by=.metadata.creationTimestamp'
 .\scripts\kubectl.ps1 get hpa mediamtx -n lol
 .\scripts\custom-metrics.ps1
-Invoke-RestMethod https://app-IP.sslip.io/api/public/config
+Invoke-RestMethod https://app-IP.sslip.io/api/public/config -TimeoutSec 10
 ```
 
-**À valider.** Deux relais `Ready` sur deux workers distincts, chacun avec Caddy et une IPv4 publique. Contrôler les deux cibles **UP**, les deux valeurs de débit et, après le cache de 15 s, les deux origines dans `relays`. Le second relais peut rester à zéro. Vérifier la continuité de la lecture initiale et l'origine inchangée de `readUrl`, `whepUrl` et du QR.
+1. Vérifiez deux relais `Ready` sur deux nœuds distincts, chacun avec Caddy et une IPv4 publique.
+2. Contrôlez les deux cibles **UP**, les deux valeurs de débit et, après le cache de 15 s, les deux origines dans `relays`. Le second relais peut rester à zéro.
+3. Vérifiez le certificat du second domaine vidéo. Confirmez que la lecture initiale continue et que les adresses `readUrl`, `whepUrl` et la destination du QR restent inchangées.
+4. Gardez la première diffusion active. Sur un deuxième poste, reprenez le [test sans jeu](#test-sans-jeu) avec le même site. Dans l’administration, choisissez ce poste et lancez la seconde session. Vérifiez qu’elle utilise le relais libre.
+5. Ouvrez le second QR et vérifiez les deux flux. Arrêtez la première session sans interrompre la seconde. Arrêtez ensuite la seconde avant de fermer les agents.
 
-Garder la première diffusion active. Préparer la fenêtre OBS sur un deuxième poste, y connecter l’agent avec `--server` au même site et choisir de nouveau **Tester la diffusion** dans l’administration. Seul le deuxième agent doit démarrer cette mission, sur le relais libre. Ouvrir le nouveau QR, vérifier la lecture sur les deux relais, puis arrêter la première session sans interrompre la seconde.
+Le [pool Terraform](../infra-kapsule/main.tf) démarre à un nœud et peut atteindre trois nœuds.
+Le réglage `ignore_changes = [size]` évite que Terraform ramène le pool à sa taille initiale.
+La [sortie pool_nodes](../infra-kapsule/outputs.tf) reflète le dernier état Terraform enregistré. Utilisez les commandes Kubernetes ci-dessus pour le suivi en direct.
 
-Le [pool Terraform](../infra-kapsule/main.tf) démarre à 1 et autorise 1 à 3 workers. `ignore_changes = [size]` évite que Terraform ramène le pool à sa taille initiale. La [sortie pool_nodes](../infra-kapsule/outputs.tf) parcourt tous les nœuds du dernier état Terraform enregistré. Utiliser `get nodes` pour le suivi en direct. Les règles ciblent `scaleway_k8s_pool.workers.security_group_id`. Les nouveaux workers du même pool partagent donc le groupe de sécurité, avec TCP 80, 443, 8189 et 30080, UDP 8189 et aucune ouverture de 9998. Comparer les groupes des deux instances dans la console et contrôler les certificats vidéo et la lecture sur le second worker en séance.
+Les règles ciblent `scaleway_k8s_pool.workers.security_group_id` pour le pool entier.
+Comparez dans la console les groupes de sécurité des deux instances.
+Contrôlez les ouvertures de TCP 80, 443, 8189 et 30080, d’UDP 8189 et l’absence d’ouverture publique de 9998.
 
-Après le test, choisir **Arrêter** pour la seconde session et fermer les deux agents. Sur le poste du TP, la compilation du 14 décembre inclut l'effacement du jeton OBS après l'arrêt. Si le cluster est conservé pour un autre exercice, repasser à la configuration normale hors diffusion. L'absence de `-TestStreamOnly` force `TEST_STREAM_ONLY=false` et rétablit la saisie de la clé Riot.
+Si le cluster sert ensuite à une vraie observation, repassez au mode normal hors diffusion.
+L’absence de `-TestStreamOnly` rétablit `TEST_STREAM_ONLY=false` et la saisie de la clé Riot.
 
 ```powershell
-# Uniquement si l'application doit continuer a fonctionner en mode normal
-.\scripts\configure-k8s.ps1 -DatabaseHost DB_HOST -Image $image -WithAutoscaling -WithVideoAutoscaling
+.\scripts\configure-k8s.ps1 -DatabaseHost $databaseHost -DatabasePort $databasePort -Image $image -WithAutoscaling -WithVideoAutoscaling
 ```
 
-### Page 40 · Conserver les preuves · 3 à 5 min
+### Page 40 · Conserver les preuves
+
+Prévoyez 3 à 5 min. Relisez le second plan avant d’arrêter le cluster.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 -Module kapsule plan
@@ -477,14 +601,28 @@ Après le test, choisir **Arrêter** pour la seconde session et fermer les deux 
 .\scripts\kubectl.ps1 get nodes -o wide
 ```
 
-**À valider.** Relire le second plan. Aucune modification de ressource attendue, les IP de `pool_nodes` peuvent changer dans les sorties. Conserver le JSON exporté, les captures de Targets et Grafana couvrant la montée en charge, les résultats de l'API personnalisée et le journal horodaté. Y reporter le nombre de lecteurs, le débit et le seuil, les heures de demande, de mise en attente et de disponibilité, les deux associations pod/worker et la continuité de la session. Si l'essai dépasse dix minutes, élargir la plage avant la capture. Masquer jetons, liens privés et identifiants. Garder plans, état Terraform, kubeconfig et sauvegardes hors des preuves partagées.
+Aucune modification de ressource n’est attendue. Les IP de `pool_nodes` peuvent changer dans les sorties.
 
-### Page 40 · Retirer les composants puis détruire l'infrastructure · 5 à 15 min
+- Exportez le tableau Grafana en JSON. Conservez les captures de **Targets** et de Grafana. Élargissez la période si l’essai dépasse dix minutes.
+- Conservez les mesures de l’API personnalisée et le journal horodaté. Précisez le nombre de lecteurs, le débit et le seuil utilisé.
+- Notez les heures de demande, de mise en attente et de disponibilité, les deux associations pod/nœud et la continuité de la session.
+- Avant tout partage, masquez les jetons, QR, liens privés, adresses et identifiants. Excluez les plans, l’état Terraform, le kubeconfig et les sauvegardes.
 
-Arrêter les diffusions, les relevés et les éventuelles redirections. Vérifier le contexte et les noms avant de supprimer les ressources du seul cluster de TP. Le retrait de la supervision supprime aussi le Secret `lol/prometheus-auth`.
+## Nettoyage manuel
+
+**Page 40, 5 à 15 min.** Si vous avez utilisé le démarrage automatique, suivez la fin du [guide de séance](GUIDE-SEANCE.md).
+Pour les exercices manuels, arrêtez les diffusions, les relevés et les redirections.
+Relisez le contexte du cluster et les noms avant de supprimer quoi que ce soit. Les opérations suivantes concernent uniquement un cluster dédié à ce projet.
 
 ```powershell
 .\scripts\kubectl.ps1 config current-context
+.\scripts\kubectl.ps1 get namespace obs lol --ignore-not-found
+.\scripts\kubectl.ps1 get pods -n lol -o wide
+```
+
+Après vérification, retirez les HPA puis la supervision. Contrôlez le résultat avant de supprimer l’espace de noms applicatif et les permissions du cluster.
+
+```powershell
 .\scripts\kubectl.ps1 delete hpa mediamtx api -n lol --ignore-not-found
 .\scripts\install-monitoring.ps1 -Uninstall
 .\scripts\kubectl.ps1 delete namespace lol --ignore-not-found --timeout=5m
@@ -494,48 +632,115 @@ Arrêter les diffusions, les relevés et les éventuelles redirections. Vérifie
 .\scripts\kubectl.ps1 get crd -l lol-watch-monitoring=true
 ```
 
-**À valider.** Plus de HPA, de releases `adapt` et `mon`, de namespaces `obs` et `lol`, ni de CRD du TP. Le script appelle `helm uninstall adapt mon -n obs`. [Helm conserve les CRD](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/). Le script repère à l'installation les nouvelles définitions de `monitoring.coreos.com`, retire les deux objets du TP puis vérifie que les types marqués ne contiennent plus d'objets dans les autres namespaces. Si cette vérification échoue, contrôler les objets restants avant de relancer. Le retrait de `obs` efface aussi le Secret et le tableau de bord. Le script supprime les volumes locaux `lol-watch-helm-cache` et `lol-watch-helm-config`.
+Vérifiez la disparition des HPA, des releases `adapt` et `mon`, des espaces `obs` et `lol` et des CRD propres à l’exercice.
+
+- Le script retire `lol/prometheus-auth` et redémarre Caddy si nécessaire. Il demande ensuite à Helm de désinstaller `adapt` et `mon` dans `obs`.
+- [Helm conserve les CRD](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/). À l’installation, le script marque les nouvelles définitions de `monitoring.coreos.com`. Au retrait, il supprime les objets du projet associés à ces définitions puis vérifie que les types marqués ne contiennent plus d’objets dans aucun espace de noms. S’il en reste, vérifiez leur propriétaire avant de relancer.
+- Le retrait de `obs` efface aussi le Secret de Grafana et le tableau de bord. Le script tente alors de supprimer les volumes Docker locaux `lol-watch-helm-cache` et `lol-watch-helm-config`. Contrôlez-les en cas d’alerte.
+
+Préparez le plan de suppression **même après une création partielle**. Si le cluster manque ou ne répond plus, vérifiez l’inventaire et l’état local avant de poursuivre avec Terraform.
 
 ```powershell
 .\scripts\terraform-scaleway.ps1 -Module kapsule plan -destroy -out=suppression-p40.tfplan
 .\scripts\terraform-scaleway.ps1 -Module kapsule show suppression-p40.tfplan
-# Apres relecture des six ressources de l'equipe uniquement
-.\scripts\terraform-scaleway.ps1 -Module kapsule apply suppression-p40.tfplan
-.\scripts\terraform-scaleway.ps1 -Module kapsule state list
-docker logout rg.fr-par.scw.cloud
 ```
 
-**À valider.** Six ressources détruites, commande `state list` réussie sans aucune ligne. Effacer ensuite le kubeconfig et les plans de cette séance, puis traiter les sauvegardes d'état comme des secrets.
-
-## Contrôles hors cluster du 14 décembre
-
-Les contrôles ont tous réussi lors de la reprise avec Docker le 14 décembre 2026. kubeconform a ignoré une ressource du rendu Helm faute de schéma.
+Relisez le projet, les noms et chaque suppression. Attendez six ressources pour un déploiement complet, éventuellement moins après une interruption.
+Appliquez uniquement le plan vérifié. Déconnectez le registre utilisé à la création.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-kapsule-offline.ps1 -Check All
+.\scripts\terraform-scaleway.ps1 -Module kapsule apply suppression-p40.tfplan
+.\scripts\terraform-scaleway.ps1 -Module kapsule state list
+docker logout $registry
 ```
 
-| Contrôle | Résultat |
+Contrôlez la réussite de la commande de vérification et l’absence de toute ligne de ressource.
+[Contrôlez ensuite la facturation](REPRENDRE-LE-PROJET.md#contrôler-la-facturation).
+Après vérification, effacez le kubeconfig et les plans de cette séance. Traitez les sauvegardes d’état comme des secrets.
+
+## Mettre à jour pendant une séance
+
+Utilisez le PC Windows de la séance et Docker Desktop en mode Linux.
+Vérifiez le dépôt Git, le commit courant et le cluster désigné par `.tools\kubeconfig-lol.yaml`.
+Gardez les lanceurs, OBS et les lecteurs ouverts. Depuis la racine du dépôt, lancez la mise à jour.
+
+```powershell
+.\mettre-a-jour.cmd
+```
+
+Le [script de mise à jour](../scripts/mettre-a-jour.ps1) examine les déploiements, la configuration, les deux HPA et les accès déjà en place.
+Il indique les composants à remplacer et les états des diffusions.
+Il vérifie que l’adresse du site appartient encore au cluster avant de consulter `GET /api/admin/sessions` en HTTPS avec le jeton de `lol-secrets`.
+Si la lecture échoue, l’opération s’arrête. Vérifiez le kubeconfig, le domaine, le certificat et la disponibilité du site.
+
+| Changement détecté | Effet attendu |
 | --- | --- |
-| Helm · `mon` (kube-prometheus-stack 96.2.1) | 46 objets, 0 PVC. |
-| Helm · `adapt` (prometheus-adapter 5.4.4) | 11 objets, 0 PVC. |
-| kubeconform · rendu Helm | 57 ressources, 56 valides, 0 invalide, 1 ignorée (schéma absent). |
-| kubeconform · `k8s/*.yaml` | 17 ressources, 17 valides, y compris le PodMonitor, la PrometheusRule et les HPA. |
-| MediaMTX 1.21.3 en local | `/metrics` expose `paths_inbound_bytes`, `paths_outbound_bytes`, `paths_bytes_received` et `paths_bytes_sent`. Le nom `paths_outbound_bytes` indiqué dans le support est correct. |
-| Terraform 1.17.1 | `terraform validate` réussi. 6 tests simulés sur 6 réussis. Le nouveau test du pool échoue sur l'ancien `main.tf`. |
+| Aucun changement des modèles de pods | « Aucun redémarrage nécessaire ». La construction et la publication de l’image ont quand même lieu. Les pods existants sont conservés. |
+| Site ou API | Kubernetes prépare un nouveau pod, attend la sonde `/health` puis retire l’ancien. Prévoyez la capacité d’un pod supplémentaire (`maxSurge: 1`, `maxUnavailable: 0`). PostgreSQL conserve les sessions. |
+| Caddy | Les lecteurs déjà connectés échangent directement avec le relais sur 8189. Les nouveaux chargements et les échanges de connexion peuvent attendre quelques secondes, davantage si la réémission du certificat tarde. |
+| Supervision | Le tableau de bord est comparé séparément. Helm compare les valeurs de `mon` et `adapt` et met à jour uniquement les releases concernées. Grafana réutilise `obs/grafana-admin`. L’empreinte de Prometheus est conservée. Si `obs` est absent, la supervision reste absente. |
+| MediaMTX | Un remplacement des relais coupe les flux. En présence d’une session `Starting`, `Streaming` ou `Stopping`, le script sort avec le code 1 avant construction, publication ou écriture dans le cluster. Une session `Queued` seule ne bloque pas. |
 
-Le [script de contrôle](../scripts/test-kapsule-offline.ps1) exécute un conteneur à la fois avec deux CPU, sans kubeconfig ni état. Il nécessite le cache Linux du fournisseur Scaleway 2.89.0 déjà initialisé dans `infra-kapsule/.terraform/providers`. Les charts, schémas publics et images peuvent nécessiter un téléchargement. Pour isoler un contrôle, utiliser `-Check Helm`, `-Check Manifests`, `-Check MediaMTX` ou `-Check Terraform`.
+**En cas de blocage MediaMTX, attendez la fin des diffusions.**
+Évitez toute nouvelle observation pendant l’intervention. Si vous acceptez explicitement la coupure de tous les flux concernés, utilisez l’option suivante.
 
-## Vérifié hors ligne (4 décembre 2026)
+```powershell
+.\mettre-a-jour.cmd -AccepterCoupure
+```
 
-- 130 tests .NET (avec le test de la route de charge), dont 6 sur un vrai PostgreSQL 17 (4 « pods » en parallèle : mission livrée une seule fois ; clé effacée après remise ; ordre d'arrêt livré une fois ; redémarrage sans perte).
-- Deux conteneurs web sur la même base : session créée sur l'un, réclamée sur l'autre, réclamation suivante vide, état et autorisation de lecture partagés, survie au redémarrage.
-- Terraform : `fmt`, `validate`, 6 tests (cluster, worker, PostgreSQL privé, registre privé, ports du worker, refus d'un mot de passe faible). Transport du mot de passe vérifié avec de fausses valeurs (plan et apply).
-- Manifestes : kubeconform, 8 ressources valides.
+Cette option ne contourne pas un échec de lecture des sessions.
+Si le remplacement est prévu, le script contrôle de nouveau les sessions après publication de l’image, avant la première écriture dans le cluster.
+Une diffusion commencée pendant la construction peut donc bloquer l’application.
 
-## Constaté en séance le 4 décembre 2026
+### Ce qui change ou reste en place
 
-- `PostgreSQL-16` accepté ; `hostPort` fonctionne avec cilium sur Kapsule.
-- Le groupe de sécurité Kapsule refuse tout en entrée : les ports sont ouverts par `scaleway_instance_security_group_rules.workers`.
-- Le kubeconfig administrateur est aussi dans le state Terraform local : il peut en être extrait vers `.tools\kubeconfig-lol.yaml` sans passer par la console.
-- Le plan de suppression compte **6** ressources (avec les règles du pare-feu).
+- **Image.** Le [démarrage](../scripts/demarrer-seance.ps1) utilise les fichiers du dossier de travail. La mise à jour construit le web à partir des fichiers du **commit Git courant**. Les modifications locales du site en sont exclues. Les manifestes et valeurs Helm viennent du dossier de travail dans les deux cas.
+- **Étiquette.** Les deux commandes utilisent `sAAAAMMJJ-<identifiant court du commit>`. Un même commit le même jour donne la même étiquette. Des fichiers locaux différents au premier démarrage peuvent donc produire un contenu différent sous ce nom sans provoquer de remplacement du pod. Partez d’une copie propre.
+- **Registre.** L’adresse provient de l’image API en service. La clé de `lol/scw-registry` doit autoriser la publication. Elle passe par l’entrée standard de la connexion Docker. Le [gestionnaire d’identifiants dédié](../scripts/docker-credential-lolwatch.cmd) ignore le stockage et fournit la clé au seul registre concerné pendant la publication.
+- **Configuration.** Le script conserve les données de `lol-config`, `lol-secrets` et `scw-registry`, les deux modes HPA, le mode test, la route de charge et le plafond des sessions. Un HPA vidéo actif est réappliqué sans suppression ni redimensionnement manuel.
+- **Accès.** La mise à jour ne lance pas Terraform. Elle ne demande aucune clé, ne touche pas au presse-papiers et ne prolonge ni le code invité ni la clé Riot. Elle ne met pas à jour les agents déjà ouverts.
+- **Empreintes.** [Le calcul par composant](../scripts/k8s-components.ps1) prend en compte le modèle de pod, ses images, ses fichiers montés et les paramètres dont il dépend. L’annotation `lol-watch/config-hash` contient une empreinte globale. Les valeurs des Secrets et leurs empreintes individuelles ne sont pas affichées. Sur un ancien déploiement sans annotation, le script compare d’abord le modèle et les fichiers montés par une simulation côté serveur. Si rien ne change, il reporte l’ajout de l’annotation au prochain remplacement utile.
+
+Attendez « Mise à jour terminée » après le suivi des composants remplacés et le contrôle HTTPS de `/health`.
+Contrôlez la même session sur téléphone et ouvrez un second lecteur. Vérifiez qu’aucun nouveau code n’est demandé avant l’échéance.
+Un échec après application peut laisser un déploiement en cours. Contrôlez les pods et les événements avant de relancer.
+
+## Contrôles hors cluster
+
+Le [guide de développement](REPRENDRE-LE-PROJET.md) explique les prérequis et les contrôles généraux.
+Les scénarios suivants utilisent des données fictives sous Windows.
+Conservez l’option `-Simulation`. Elle évite les appels au fournisseur et au cluster, ainsi que l’écriture des plans, du kubeconfig et du presse-papiers.
+
+```powershell
+.\demarrer-seance.cmd -Simulation
+.\demarrer-seance.cmd -Simulation -GenerationSimulation N
+.\demarrer-seance.cmd -Simulation -ReponseSimulation N
+.\demarrer-seance.cmd -Simulation -ClusterPresentSimulation
+.\mettre-a-jour.cmd -Simulation
+.\mettre-a-jour.cmd -Simulation -ApiModifieeSimulation -CaddyModifieSimulation
+.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation -AccepterCoupure
+.\terminer-seance.cmd -Simulation
+.\terminer-seance.cmd -Simulation -ClusterAbsentSimulation
+```
+
+Trois scénarios supplémentaires doivent s’arrêter avec le code 1. Vérifiez successivement le rappel de suppression après un échec de création, le blocage d’un remplacement de relais avec trois diffusions actives et la suspension du nettoyage quand l’état contient encore des ressources.
+
+```powershell
+.\demarrer-seance.cmd -Simulation -EchecApplySimulation
+.\mettre-a-jour.cmd -Simulation -MediaMTXModifieSimulation
+.\terminer-seance.cmd -Simulation -StateNonVideSimulation
+```
+
+Le [script de contrôle](../scripts/test-kapsule-offline.ps1) propose plusieurs niveaux.
+
+| Option de `-Check` | Contrôle |
+| --- | --- |
+| `Simulation` | Scénarios de mise à jour, lancement, retrait de la supervision et examen du texte des règles Caddy. Sans Docker. |
+| `Manifests` | Validation kubeconform des manifestes et validation par Caddy de trois configurations. |
+| `Helm` | Rendu des deux charts et contrôle des paramètres et des schémas disponibles. Relevez les ressources ignorées. |
+| `MediaMTX` | Présence du compteur de débit sur un relais local temporaire. |
+| `Terraform` | Formatage, validation et tests simulés. Le cache Linux du fournisseur Scaleway 2.89.0 doit être présent dans `infra-kapsule/.terraform/providers`. |
+| `All` | Ensemble des contrôles ci-dessus. |
+
+Les contrôles autres que `Simulation` utilisent Docker sans état Terraform ni kubeconfig. Ils peuvent nécessiter le téléchargement d’images, de charts et de schémas publics.
+Pour le bilan des essais réellement exécutés, consultez l’[état du projet](AVANCEMENT.md).

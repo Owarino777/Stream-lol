@@ -1,113 +1,128 @@
 # Regarder une partie sur téléphone ou ordinateur
 
-Le site fonctionne **uniquement pendant la séance**. Le téléphone peut utiliser la 4G ou le Wi-Fi. Vous n’avez besoin ni de Docker ni d’un compte administrateur sur le site.
+[Retour au README](../README.md) · [État des validations](AVANCEMENT.md)
 
-Pour consulter Grafana et Prometheus depuis un ordinateur ou un téléphone, demandez les deux adresses HTTPS au responsable de la séance et les identifiants par un canal privé.
+Les séances du cours sont terminées. Aucune adresse permanente n’est fournie avec le dépôt.
 
-Le **code invité est valable 4 heures par défaut** à partir de sa création par l’organisateur. Gardez-le confidentiel. Collez-le uniquement dans la saisie masquée du lanceur et ne le montrez jamais dans une capture d’écran. Si l’organisateur génère un nouveau code, le précédent cesse de fonctionner pour tout le groupe.
+| Ce que vous avez | Comment commencer |
+| --- | --- |
+| Un QR ou un lien de lecture pour une partie en cours | Ouvrez-le directement dans le navigateur. Vous n’avez rien à installer. |
+| Un code invité et un ordinateur pour diffuser | Suivez la procédure ci-dessous. Le code se colle dans le lanceur, jamais sur le site. |
+| Seulement le dépôt | [Relancez le projet sur un seul PC, puis sur Scaleway](REPRENDRE-LE-PROJET.md). |
 
-Le site accepte **6 observations simultanées par défaut**, à raison d’une par poste. Chaque personne utilise son lanceur et son propre QR.
+## Lire la vidéo
 
-## Avant la première partie
+1. Attendez **Diffusion en cours** puis scannez le QR. Sur ordinateur, depuis la page du QR, cliquez sur **Ouvrir le lecteur** puis sur **Se connecter**.
+2. Appuyez sur **Lecture** si nécessaire. La vidéo démarre sans son. Cliquez sur **Activer le son** ou utilisez les commandes audio intégrées à la vidéo.
+3. En cas d’échec, essayez **Ouvrir le lecteur MediaMTX**. Ce lecteur de secours ne propose pas les commandes du jeu.
+4. Fermez la page pour quitter la lecture. La diffusion continue sur le poste. Vous pouvez rouvrir le même lien pendant la partie.
 
-- Utilisez **macOS 13 ou plus récent** (Apple Silicon ou Intel) ou **Windows 10/11 x64**. Sous Windows, le lanceur s’arrête si Smart App Control est actif. Sous Linux, le lanceur vérifie les prérequis jusqu’à LoL, que Riot ne propose pas sur ce système.
-- Installez [OBS Studio 30 ou plus récent](https://obsproject.com/fr/download). Ouvrez-le une fois, terminez l’assistant et activez le serveur **avec authentification** dans **Outils → Paramètres du serveur WebSocket**. Sur Mac, autorisez OBS dans **Réglages Système → Confidentialité et sécurité → Enregistrement de l’écran**. Quittez toute diffusion en cours.
-- Ouvrez [League of Legends](https://www.leagueoflegends.com/fr-fr/download/), connectez-vous et restez à l’accueil. Ajoutez le joueur EUW à vos amis. Depuis le patch 16.24, seuls les amis sont observables. Attendez environ **3 minutes** après le début de la partie.
+Sur Scaleway, utilisez le Wi-Fi ou les données mobiles. En local, restez sur le même réseau privé que le PC.
 
-## À chaque séance
+**Toute personne qui a ce lien peut regarder la partie et piloter la caméra** si le jeu le permet. Partagez-le uniquement avec le groupe concerné. Le QR et le lien ne donnent pas accès à l’arrêt de la diffusion.
 
-1. Extrayez tout le projet. Double-cliquez sur **`lol-watch.command`** sur Mac ou **`lol-watch.cmd`** sur Windows. Si le SDK .NET manque, tapez **O** pour l’installer dans ce dossier.
-2. À la première demande, collez le code reçu et appuyez sur Entrée. Le lanceur le conserve pour votre compte et affiche « Code valable jusqu'à HH:MM » à l’heure locale de votre ordinateur.
-3. Gardez le lanceur ouvert. Pour démarrer vous-même, saisissez le Riot ID **`Pseudo#TAG`** et validez. Votre navigateur affiche le QR. Si l’organisateur démarre la partie depuis le site, laissez l’invite ouverte sans appuyer sur Entrée. Le panneau **Session lancée depuis le site** apparaît dès que votre poste prend la demande.
-4. Attendez **Diffusion en cours** et vérifiez que l’aperçu OBS montre uniquement le jeu. Scannez le QR du lanceur ou de la carte d’administration. Sur ordinateur, utilisez **Ouvrir le lecteur** puis **Se connecter**. La vidéo démarre sans son. Utilisez **Activer le son** pour écouter la partie.
-5. Pour arrêter, appuyez sur **S** dans le lanceur et attendez **Observation terminée**. Saisissez un autre Riot ID ou appuyez sur Entrée pour quitter. Fermer Safari ne coupe pas la diffusion.
+## Préparer le poste de diffusion
 
-**Si le code expire pendant la partie**, la diffusion continue. Gardez le même lanceur ouvert et appuyez sur **S** dans les **30 minutes** qui suivent l’expiration pour arrêter l’observation ou annuler une demande encore en attente. Passé ce délai, si la diffusion continue, arrêtez-la dans OBS et quittez le mode spectateur dans LoL. Pour démarrer une autre observation, il faut un nouveau code, même si le site reste accessible.
+Le poste est l’ordinateur qui fait tourner le jeu et OBS Studio. Le lanceur démarre l’agent, le programme qui reçoit les demandes du site et commande ces deux applications. Pour ce parcours avec code invité, vous n’avez besoin ni de Docker, ni de clé de développement Riot, ni de droits d’administration sur le site.
 
-## Choisir un poste dans l’administration
+- Utilisez Windows 10 ou 11 x64, ou macOS 13 ou plus récent sur Mac Intel ou Apple Silicon. Le lanceur s’arrête si Smart App Control est actif sous Windows. Utilisez un poste autorisé. Sous Linux, le lanceur s’arrête au contrôle du jeu. Vous pouvez y regarder la vidéo dans un navigateur.
+- Installez [OBS Studio 30 ou plus récent](https://obsproject.com/fr/download). Ouvrez-le et terminez l’assistant. Dans **Outils → Paramètres du serveur WebSocket**, activez le serveur de commande locale et l’authentification par mot de passe.
+- Sur Mac, autorisez OBS dans **Réglages Système → Confidentialité et sécurité → Enregistrement de l’écran**. Relancez OBS après ce changement.
+- Arrêtez toute sortie OBS en cours, y compris l’enregistrement, la caméra virtuelle et le tampon de relecture.
+- Ouvrez [League of Legends](https://www.leagueoflegends.com/fr-fr/download/) et connectez-vous jusqu’à l’accueil du jeu. Le lanceur Riot seul ne suffit pas.
+- Depuis le patch 16.24, ajoutez le joueur à la liste d’amis du compte connecté **sur ce poste**. Attendez qu’il soit en partie sur Europe de l’Ouest (EUW) depuis environ trois minutes. Ce délai est indicatif.
 
-Le poste de diffusion est l’ordinateur qui exécute LoL, OBS et le lanceur. Le lanceur affiche un libellé court comme **Poste a7c2**. Communiquez ces quatre caractères à l’organisateur pour qu’il choisisse le bon ordinateur. Le site ajoute **(invité)** pour les codes temporaires.
+Le lanceur prépare le profil et la collection de scènes `LoL Watch` dans OBS. Il peut aussi [activer les commandes du jeu et sauvegarder les réglages](#réglages-modifiés-sur-le-poste).
 
-Dans **Postes connectés**, l’organisateur voit les postes libres ou occupés, la phase de LoL et l’état d’OBS et de la caméra. Il peut garder **Premier poste libre** ou choisir un poste libre dans **Poste** avant de cliquer sur **Observer**. Le même choix existe pour **Tester la diffusion**. Sans poste connecté, les deux actions sont désactivées. Ouvrez le lanceur et attendez quelques secondes.
+## Démarrer et arrêter une observation
 
-Après 30 secondes sans nouvelles, le poste disparaît de la liste. Une demande déjà réservée reste en attente pour ce poste. Si le lanceur a été fermé puis rouvert, son identifiant change. L’organisateur peut annuler la demande en attente avec **Arrêter**, puis en créer une pour le nouveau poste.
+1. Extrayez tout le projet dans un dossier où vous pouvez écrire. Double-cliquez sur **`lol-watch.cmd`** sous Windows ou **`lol-watch.command`** sur Mac.
+2. Si le kit de développement .NET manque, tapez **O** pour installer la version de [global.json](../global.json) dans le projet. La première préparation peut prendre environ une minute.
+3. Collez le code de la séance dans la saisie masquée puis validez. Aucun caractère ne s’affiche. Le lanceur le conserve pour votre compte et indique l’heure locale d’expiration. Gardez le code confidentiel, y compris dans vos captures d’écran.
+4. Gardez cette fenêtre ouverte. Saisissez le Riot ID complet de votre ami, par exemple `Pseudo#TAG`. Le tag n’est pas forcément `EUW`. Validez. Le navigateur ouvre la page du QR.
+5. Vérifiez que l’aperçu OBS montre uniquement la carte du jeu. À l’état **Diffusion en cours**, [ouvrez le lecteur](#lire-la-vidéo).
+6. Pour terminer, cliquez dans la fenêtre du lanceur et appuyez sur **S**. Attendez **Observation terminée**. Vérifiez l’arrêt d’OBS et la fermeture du spectateur. Saisissez un autre Riot ID ou appuyez sur **Entrée** à vide pour quitter.
 
-**Essai à deux postes.** Depuis le site, choisissez le premier poste et démarrez une observation. Sur le second, lancez-en une autre au clavier. Vérifiez que chaque QR commande uniquement sa propre vidéo. Appuyez sur **S** sur le premier poste et vérifiez que le second continue à diffuser.
+**Si l’organisateur démarre depuis le site**, communiquez-lui le libellé affiché, par exemple **Poste a7c2 (invité)**. Laissez l’invite ouverte sans appuyer sur Entrée. Le panneau **Session lancée depuis le site** apparaît quand l’agent reçoit la demande. Utilisez le QR de la carte d’administration. Le [choix du poste](WEB-ET-OBS.md#postes-connectés) détermine quel compte LoL doit avoir le joueur dans ses amis.
 
-## Lire le panneau du lanceur
-
-Sur Mac, vous pouvez garder le profil « Basique » de Terminal. Le bandeau et le panneau d’observation ont leur propre fond sombre dans les terminaux compatibles ANSI. En dehors des cadres, les messages restent lisibles sur fond clair et sombre.
-
-À la première ouverture, la préparation du lanceur peut prendre environ une minute. Pendant l’attente et le démarrage, un symbole tourne à côté de la pastille. Attendez le message **Diffusion en cours** avant de scanner le QR. Le rappel **[S]** reste visible tant que vous pouvez demander l’arrêt.
-
-Exemple avec un code déjà enregistré et l’adresse du QR masquée.
+Dans les terminaux compatibles, un symbole tourne pendant l’attente et le démarrage. Sur Mac, vous pouvez garder le profil **Basique** de Terminal. Voici les repères du panneau lorsque le jeu accepte les commandes.
 
 ```text
-╔══════════════════════════════════════════════════════════╗
-║  ◆  L O L   W A T C H                                    ║
-║  LoL Watch — observation d’un ami EUW                    ║
-╚══════════════════════════════════════════════════════════╝
-  LoL ouvert et connecté à l'accueil.
-  Le joueur doit être dans ta liste d'amis et en partie depuis ~3 min.
-  Code valable jusqu'à 18:30
-✔ Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.
-
-  Riot ID de ton ami (Pseudo#TAG), ou Entrée pour quitter : MidOrFeed#EUW
-  Recherche de la partie…
-  Page du QR (ouverture dans le navigateur) : …
-┌─ MidOrFeed#EUW ──────────────────────────────────────────────┐
-│  ● Diffusion en cours. Scanne le QR avec ton téléphone.      │
-│  [S] Appuie sur S pour arrêter l'observation.                │
-│  [1-0] joueurs  [C] caméra  [H] aide                         │
-└──────────────────────────────────────────────────────────────┘
+Diffusion en cours. Scanne le QR avec ton téléphone.
+[S] Appuie sur S pour arrêter l'observation.
+[1-0] joueurs  [C] caméra  [H] aide
 ```
+
+**Expiration du code.** Le code invité vaut quatre heures par défaut à partir de sa création. L’expiration n’arrête pas la diffusion. Gardez le même lanceur ouvert. Vous disposez de 30 minutes supplémentaires pour demander l’arrêt avec **S** ou annuler une demande réservée en attente. Ensuite, si le flux continue, arrêtez-le dans OBS et quittez le spectateur dans LoL. Demandez un nouveau code pour une autre observation. Un remplacement du code par l’organisateur invalide l’ancien pour tout le groupe dès la mise à jour du site.
 
 ## Piloter la caméra
 
-**Depuis l’administration**, dépliez **Caméra** dans la carte de la diffusion en cours. Chaque carte garde son panneau ouvert ou fermé lors des actualisations. Le même bloc est accessible sur la page qui affiche le QR.
+Dans le lecteur, utilisez les boutons **Caméra** sous la vidéo ou à droite. Choisissez un champion parmi les **Bleus** et les **Rouges**. Si son nom manque, utilisez sa position dans l’équipe. Les mêmes boutons figurent sur la page du QR et dans le panneau **Caméra** de chaque carte d’administration.
 
-**Sur téléphone ou ordinateur**, scannez le QR ou choisissez **Ouvrir le lecteur**. Le bloc **Caméra** apparaît sous la vidéo ou à sa droite dès que le jeu répond. Choisissez un champion dans **Bleus** ou **Rouges** pour le suivre. Si son nom est inconnu, utilisez son numéro dans l’équipe. La **Vidéo directe** de secours peut ouvrir uniquement le lecteur MediaMTX.
+Tous les spectateurs d’une même session voient le même cadrage et le dernier résultat. Envoyez une commande à la fois. Attendez le changement dans la vidéo. La pause du jeu agit sur tout le groupe, celle du lecteur uniquement sur votre écran.
 
-**Au clavier dans le lecteur**, quittez le champ d’adresse, puis appuyez sur **H** pour afficher ou masquer l’aide. Les touches de caméra du tableau fonctionnent aussi dans le lecteur. La touche **S** reste réservée au lanceur.
+Dans le lanceur interactif, attendez le rappel **[1-0] joueurs  [C] caméra  [H] aide**. Dans le lecteur, quittez le champ d’adresse. Appuyez directement sur les touches, sans valider par Entrée.
 
-**Toute personne qui a ce lien peut piloter la caméra.** Partagez-le uniquement avec le groupe concerné. Tous les spectateurs de cette session voient le même cadrage et le dernier résultat. Le poste traite une seule commande à la fois. Attendez quelques secondes avant de renvoyer une commande. L’arrêt reste accessible avec **S** dans le lanceur ou **Arrêter** dans l’administration.
-
-Quand **Diffusion en cours** apparaît, cliquez dans la fenêtre du lanceur (`--prof` ou `--watch`). Si le jeu accepte les commandes, le rappel **[1-0] joueurs  [C] caméra  [H] aide** s’affiche sous **[S]**. Appuyez directement sur les touches, sans valider par Entrée.
-
-| Touche | Action |
+| Touche | Action demandée au jeu |
 | --- | --- |
-| **1 à 5** | Suivre le joueur 1 à 5 de l’équipe bleue. |
-| **6, 7, 8, 9, 0** | Suivre le joueur 1 à 5 de l’équipe rouge, dans cet ordre. |
-| **C** | Passer au mode suivant parmi les modes acceptés (`top`, `focus`, `fps`, `tps`). |
-| **L** | Détacher la caméra ou la rattacher au joueur suivi. |
-| **Espace** | Mettre en pause ou reprendre la lecture. |
-| **← / →** | Reculer ou avancer de 10 secondes. |
-| **+ / −** | Doubler ou diviser par deux la vitesse, de ×0,25 à ×8. |
-| **I** | Afficher ou masquer toute l’interface. |
-| **T** | Afficher ou masquer le tableau des scores. |
-| **M** | Afficher ou masquer la mini-carte. |
-| **B** | Afficher ou masquer les barres de vie des champions. |
-| **F** | Activer ou désactiver le brouillard de guerre. |
-| **H** | Afficher l’aide dans le panneau. |
-| **S** | Demander l’arrêt de l’observation, même pendant l’attente ou le démarrage. |
+| **1 à 5** | Suivre les joueurs bleus dans l’ordre |
+| **6, 7, 8, 9, 0** | Suivre les joueurs rouges dans l’ordre |
+| **C** | Passer au mode suivant parmi `top`, `focus`, `fps` et `tps` |
+| **L** | Détacher ou rattacher la caméra |
+| **Espace** | Mettre en pause ou reprendre, sauf sur un bouton sélectionné dans le lecteur |
+| **← / →** | Reculer ou avancer de dix secondes |
+| **+ / −** | Doubler ou diviser par deux la vitesse, entre ×0,25 et ×8 |
+| **I** | Afficher ou masquer l’interface |
+| **T** | Afficher ou masquer les scores |
+| **M** | Afficher ou masquer la mini-carte |
+| **B** | Afficher ou masquer les barres de vie |
+| **F** | Activer ou désactiver le brouillard de guerre |
+| **H** | Afficher l’aide du lanceur ou ouvrir et fermer celle du lecteur |
+| **S** | Demander l’arrêt dans le lanceur uniquement, même pendant l’attente ou le démarrage |
 
-Vous pouvez utiliser le pavé numérique. Sur un clavier AZERTY, la rangée de chiffres permet de sélectionner un joueur sans Majuscule, sur Mac comme sur Windows. Sous Windows, la touche **6** sélectionne un joueur même si elle porte aussi **−** : utilisez **−** du pavé numérique pour ralentir.
+Utilisez le pavé numérique ou la rangée de chiffres AZERTY sans Majuscule. Sous Windows, la touche **6** sélectionne un joueur même si elle porte **−**. Pour ralentir, utilisez **−** du pavé numérique.
 
-**En direct**, le jeu peut refuser certaines commandes ou ne proposer aucun contrôle. Le lanceur réessaie automatiquement la détection toutes les dix secondes pendant la diffusion. Vous pouvez continuer à regarder et régler la caméra dans la fenêtre du jeu. Un test de diffusion sans partie ne propose aucune commande du jeu.
+En direct, le jeu peut refuser certaines commandes ou ne proposer aucun contrôle. L’agent vérifie de nouveau leur disponibilité environ toutes les dix secondes. Vous pouvez continuer à regarder ou agir dans la fenêtre du jeu. Un test sans partie n’offre aucune commande du jeu.
 
-**Activation automatique.** Au démarrage, le lanceur active si nécessaire `EnableReplayApi=1` dans la section `[General]` de `Config/game.cfg`. Il met aussi à jour le réglage synchronisé dans `Config/PersistedSettings.json` si la section correspondante existe. Avant la première modification de chaque fichier, il en conserve une copie dans le même dossier avec le suffixe `.lolwatch-sauvegarde`. Si le spectateur est déjà ouvert, le changement prendra effet à sa prochaine ouverture.
+## Réglages modifiés sur le poste
 
-**Pour revenir en arrière**, fermez le lanceur et LoL. Dans le dossier `Config` de l’installation, remettez `EnableReplayApi=0` dans `game.cfg` et la valeur `"0"` dans le réglage synchronisé s’il existe. Vous pouvez aussi remplacer chaque fichier modifié par sa sauvegarde (`game.cfg.lolwatch-sauvegarde` ou `PersistedSettings.json.lolwatch-sauvegarde`). Cette restauration annule aussi les autres changements de réglages effectués depuis la sauvegarde. Le lanceur conserve les copies d’origine et réactive le contrôle au prochain lancement en mode observation.
+Au démarrage, l’agent connecté au site tente d’activer l’interface de commande locale du jeu. Dans le dossier `Config` de LoL, il règle `EnableReplayApi=1` dans la section `[General]` de `game.cfg`. Il ajuste aussi `PersistedSettings.json` si la section synchronisée est reconnue. Avant la première modification de chaque fichier, il en conserve une copie portant le suffixe `.lolwatch-sauvegarde`. Si le spectateur est déjà ouvert, rouvrez-le lors de la prochaine observation.
+
+Pour revenir en arrière, fermez le lanceur et LoL. Remettez `EnableReplayApi=0` dans `game.cfg` et la valeur `"0"` dans le réglage synchronisé s’il existe. Vous pouvez aussi restaurer les fichiers sauvegardés. Cela annule les autres modifications effectuées depuis la sauvegarde. Au prochain lancement, l’agent pourra réactiver les commandes.
+
+OBS garde le profil et la collection sélectionnés. Rétablissez les vôtres après la séance. Vérifiez aussi l’[effacement des accès enregistrés](WEB-ET-OBS.md#accès-enregistrés), surtout sur un poste partagé.
 
 ## Dépannage
 
-- **Cadres illisibles ou symboles remplacés par des carrés** — Ouvrez un terminal dans le dossier extrait. Sur Mac ou Linux, lancez `LOLWATCH_ASCII=1 bash lol-watch.sh`. Dans PowerShell sous Windows, définissez `$env:LOLWATCH_ASCII = '1'` puis lancez `.\lol-watch.cmd`. Les cadres utilisent alors `+`, `-` et `|`.
-- **Couleurs peu lisibles ou animation gênante** — Sur Mac ou Linux, lancez `NO_COLOR=1 bash lol-watch.sh`. Sous Windows, définissez `$env:NO_COLOR = '1'` dans PowerShell puis lancez `.\lol-watch.cmd`. Les états s’affichent ligne par ligne, sans couleur ni animation. Ouvrez un nouveau terminal pour retrouver l’affichage habituel.
-- **« Code d'accès expiré. Demande un nouveau code à l'organisateur. »** Le serveur vérifie l’heure d’expiration. Le lanceur efface le code expiré enregistré et vous invite à coller le nouveau. Si le lanceur signale une autre séance, vérifiez OBS et le jeu avant de le rouvrir.
-- **« Capacité atteinte : 6 observations en cours. Réessaie dans quelques minutes. »** Le nombre affiché dépend de la séance. Attendez qu’une place se libère, puis saisissez à nouveau le Riot ID. Vous pouvez garder le même code tant qu’il est valide.
-- **Mac et ZIP** — Si Gatekeeper bloque le lanceur, vérifiez sa provenance, puis clic droit → Ouvrir. Si nécessaire, dans Terminal depuis le dossier extrait, lancez `bash lol-watch.command`.
-- **SDK ou Windows** — [Installation manuelle du SDK](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) (`.pkg` sur Mac). Si Smart App Control bloque, utilisez un poste autorisé.
-- **Code refusé ou site absent** — Vérifiez la séance. Pour remplacer le code, lancez `./lol-watch.command --nouveau-code` ou `.\lol-watch.cmd -NouveauCode`.
-- **OBS ou image noire** — Vérifiez WebSocket, l’autorisation d’écran et la fenêtre du jeu visible. Relancez OBS après tout changement de permission.
-- **Partie introuvable** — Vérifiez le tag EUW, l’amitié acceptée, le délai Riot et l’accueil de LoL. En cas d’arrêt refusé, quittez le spectateur manuellement.
-- **Safari** — Touchez Lecture, puis Activer le son. Essayez le lecteur MediaMTX ou passez de la 4G au Wi-Fi et scannez de nouveau.
+- **Code expiré ou refusé** — Le lanceur demande un nouveau code si le serveur signale l’expiration. Vérifiez que la séance est ouverte. Si le nouveau code appartient à une autre séance, vérifiez OBS et LoL avant de rouvrir le lanceur.
+- **Réponse incertaine** — Saisissez de nouveau le même Riot ID dans le lanceur pour retrouver la demande.
+- **Échec après le démarrage** — Vérifiez OBS et le jeu. Si le lanceur propose de demander l’arrêt après l’échec, saisissez **S** puis **Entrée** à l’invite.
+- **Capacité atteinte** — Attendez la libération d’une place. Saisissez à nouveau le Riot ID si votre code reste valide.
+- **SDK absent** — Installez le [SDK .NET 10.0.403](https://dotnet.microsoft.com/fr-fr/download/dotnet/10.0) pour votre système, avec le paquet `.pkg` sur Mac.
+- **Archive sur Mac** — Si Gatekeeper bloque l’ouverture, vérifiez la provenance du projet et utilisez le clic droit puis **Ouvrir**.
+- **Safari sans vidéo** — Touchez **Lecture**. Essayez le lecteur de secours ou changez de réseau pour une séance en ligne. Scannez de nouveau le QR.
+- **Partie introuvable, image noire ou arrêt refusé** — Suivez le [diagnostic par symptôme](DEPANNAGE.md).
+
+Pour remplacer le code enregistré, ouvrez un terminal à la racine du dossier extrait. Sous Windows, utilisez PowerShell.
+
+```powershell
+.\lol-watch.cmd -NouveauCode
+```
+
+Sur Mac, utilisez Terminal. Vous pouvez aussi omettre l’option pour un démarrage ordinaire.
+
+```bash
+bash lol-watch.command --nouveau-code
+```
+
+Si les cadres s’affichent mal, activez les caractères simples. Si les couleurs ou les animations gênent, activez le texte ligne par ligne. Choisissez la ou les options utiles avant d’ouvrir le lanceur. Un nouveau terminal rétablit l’affichage habituel.
+
+```powershell
+$env:LOLWATCH_ASCII = '1'
+$env:NO_COLOR = '1'
+.\lol-watch.cmd
+```
+
+```bash
+LOLWATCH_ASCII=1 NO_COLOR=1 bash lol-watch.sh
+```

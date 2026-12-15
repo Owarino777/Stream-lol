@@ -1,85 +1,88 @@
-# Incidents connus et diagnostic
+# Diagnostiquer un incident
 
-État au 14 décembre 2026. Ce guide conserve les constats utiles aux essais réels. Les causes non démontrées sont signalées comme hypothèses. Ne pas joindre de clé Riot, de clé spectateur, de PUUID, de mot de passe OBS ou de lockfile à un signalement.
+[Retour au README](../README.md) · [État des validations](AVANCEMENT.md) · [Journal des séances](JOURNAL-DES-SEANCES.md)
 
-## Observation depuis le patch 16.24 : amis seulement
+Repérez la dernière étape réussie. Une recherche peut aboutir sans que le client ouvre le jeu. Une diffusion peut aussi démarrer avant que la carte apparaisse. Vérifiez le poste avant de redemander une observation.
 
-Le 14 décembre, le jeu lancé avec les trois arguments habituels s'est arrêté au démarrage de `GridSpectator`. Le journal signale deux arguments manquants.
+## Vérifications rapides
+
+Sur Windows, ouvrez PowerShell à la racine du projet. Utilisez la première commande pour le client LoL et la seconde pour OBS ouvert. Elles ne démarrent aucune diffusion.
+
+```powershell
+.\agent.cmd --diagnostic
+.\agent.cmd --obs-diagnostic
+```
+
+| Symptôme | Action |
+| --- | --- |
+| `Lockfile absent` ou connexion LCU impossible | Ouvrez LoL jusqu’à l’accueil avec le même compte système. Vérifiez le [chemin du fichier et le diagnostic](WEB-ET-OBS.md#diagnostiquer-lol-et-utiliser-le-menu-local). La LCU est l’interface locale du client LoL. |
+| Commande LCU indisponible | Vérifiez la version du client et les [routes utilisées par l’agent](WEB-ET-OBS.md#échanges-avec-riot-et-le-client-lol). |
+| Clé Riot refusée | Vérifiez la clé sur le [portail Riot](https://developer.riotgames.com/). Une réponse 401 ou 403 ne suffit pas à prouver son expiration. Dans le menu local, remplacez la clé en mémoire avec **5**. Pour une session web, c’est la clé du serveur qui compte. |
+| Quota Riot atteint | Après une réponse 429, le client affiche le délai si l’en-tête `Retry-After` indique un nombre de secondes. Respectez ce délai et évitez les recherches répétées. |
+| Aucune partie active accessible | Vérifiez le Riot ID complet, la région Europe de l’Ouest (EUW) et la partie en cours. Une réponse 404 ne distingue pas toutes les causes possibles. |
+| Clé spectateur absente | Vérifiez l’amitié acceptée sur le poste de diffusion et la disponibilité de la partie. Les [deux clés de la partie](#observation-depuis-le-patch-1624) doivent être présentes. |
+| Code invité ou lanceur bloqué | Suivez le [dépannage du lanceur](INSTALLATION-PROF.md#dépannage). Un code invité ne permet pas de se connecter à l’administration. |
+| Serveur indisponible dans l’agent | Gardez le site et l’agent actifs en même temps. Vérifiez la bonne adresse. Sur `/api/agent/claim`, une réponse 204 indique une attente normale. |
+| Poste absent ou réservé | Consultez les [règles d’attribution](WEB-ET-OBS.md#postes-connectés). Si le lanceur a redémarré, annulez la réservation en attente et choisissez le nouveau poste. |
+| Mot de passe OBS refusé | Vérifiez **Outils → Paramètres du serveur WebSocket**. Activez le serveur et son authentification. Ce mot de passe est distinct des trois jetons du site. |
+| OBS utilise déjà une sortie | Arrêtez la diffusion précédente, l’enregistrement, le tampon de relecture ou la caméra virtuelle. Relancez ensuite la préparation du poste. |
+| Caméra absente | Vérifiez qu’une partie réelle est en diffusion. Attendez la prochaine détection et consultez les [réglages du jeu](INSTALLATION-PROF.md#réglages-modifiés-sur-le-poste). Certaines commandes peuvent manquer en direct. |
+
+## Image ou son absent
+
+| Symptôme | Action |
+| --- | --- |
+| Aperçu du jeu noir dans OBS | Gardez la vraie fenêtre du jeu visible. Essayez le mode **Sans bordure**. Sous Windows, vérifiez `League of Legends.exe`. Sur Mac, vérifiez l’autorisation d’enregistrer l’écran. |
+| Horloge figée ou noire | Gardez la [fenêtre de test](TEST-DIFFUSION.md#choisir-la-fenêtre-capturée) visible dans une fenêtre séparée. Une fenêtre réduite ou entièrement recouverte peut cesser de s’actualiser. Pour une source manuelle, réinitialisez sa transformation puis ajustez-la à l’écran. |
+| Aucune vidéo sur `/test` | Utilisez le QR ou le lien de la session **en diffusion**. Le chemin fixe ne correspond pas aux sessions du site. Un démarrage manuel d’OBS peut conserver une ancienne destination. |
+| Téléphone bloqué en local | Vérifiez le même réseau privé, le pare-feu, les ports et l’adresse réseau annoncée au relais. Sur le téléphone, `localhost` désigne le téléphone. Après un changement de Wi-Fi, [redémarrez les services locaux](TEST-LOCAL.md). |
+| Échec de lecture sur Internet | Essayez **Ouvrir le lecteur MediaMTX**, puis un autre réseau autorisé. Un filtrage du réseau peut bloquer le transport vidéo ou les services Riot. |
+| Vidéo sans son | Vérifiez d’abord le niveau audio de la capture dans OBS. Sous Windows, la capture du son par application nécessite une source compatible. Dans le lecteur, utilisez **Activer le son** ou les commandes de la vidéo. |
+| Vidéo inaccessible après l’arrêt | Créez une nouvelle session. Le service ne conserve aucun enregistrement. |
+
+Sur un réseau de campus, une requête de diagnostic a été redirigée vers une page Meraki « Website blocked », catégorie Games. Ce constat est limité à ce réseau. Si un filtrage est annoncé, consultez le responsable du réseau.
+
+## Observation depuis le patch 16.24
+
+Pour une observation, le compte LoL du poste de diffusion doit avoir le joueur dans sa liste d’amis. Attendez environ trois minutes de partie avant la demande. Ce délai ne garantit pas la disponibilité.
+
+Le 14 décembre 2026, un lancement avec les trois arguments historiques a produit ces messages.
 
 ```text
 ReplaySpectatorDataSource: grid spectating requires -SpectatorKey and -TargetPuuid (key missing, puuid missing).
 Replay grid connection failed
 ```
 
-La clé `observers.encryptionKey` de Riot reste dans le premier argument. Réutilisée pour `-SpectatorKey`, elle a laissé le téléchargement bloqué à « Fetch MetaData Phase ».
+Le téléchargement est resté bloqué à « Fetch MetaData Phase » lorsque la clé de chiffrement Riot a été réutilisée pour `-SpectatorKey`. Les deux sources ont des rôles distincts.
 
-Depuis le menu local comme depuis le web, l'agent cherche le Riot ID dans `GET /lol-chat/v1/friends` du client LoL. Il ajoute au lancement la clé `lol.spectatorKey` de l'ami et son `puuid` local pour `-TargetPuuid`. Validé le 14 décembre à 16 h 29 : l'agent a lu la clé dans la présence d'un ami en partie (file 2400), lancé le jeu avec `-SpectatorKey` et `-TargetPuuid`, et la carte s'est affichée 8 s plus tard (« Replay connection ready »).
+- L’API Riot fournit `observers.encryptionKey` pour le premier argument du lancement.
+- La liste d’amis du client, obtenue par `GET /lol-chat/v1/friends`, fournit `lol.spectatorKey` pour `-SpectatorKey` et `puuid` pour `-TargetPuuid`.
 
-**Il faut un ami en partie observable.** Ajoute le joueur au compte connecté sur le poste de l'agent et attends qu'il soit en partie. Si l'ami est introuvable ou si les données nécessaires manquent, l'agent explique le problème sans lancer le jeu.
+L’agent cherche la correspondance du pseudo et du tag. Si l’ami est introuvable ou si les données requises manquent, il refuse le lancement. Vérifiez le compte connecté sur le poste choisi avant de refaire une recherche.
 
 ## Chargement spectateur intermittent
 
-### Symptôme et faits observés
+**Symptôme.** L’écran des champions apparaît puis le jeu indique « Chargement des données spectateur impossible. Le jeu va s’arrêter. »
 
-Une recherche de joueur aboutit et la LCU ouvre le jeu. L'écran des champions apparaît, mais la carte ne se charge pas ; LoL affiche « Chargement des données spectateur impossible. Le jeu va s'arrêter. ».
+1. Fermez le message. Vérifiez qu’aucune fenêtre du jeu n’est bloquée et que le client est revenu à l’accueil. Le choix **4** du menu local affiche son état.
+2. Sur le site, contrôlez OBS et arrêtez la session concernée si nécessaire. Gardez le même agent ouvert. Si l’état du poste est incertain, quittez le spectateur manuellement avant de relancer l’agent.
+3. Si l’ami est toujours en partie, refaites une recherche explicite avec le même Riot ID. L’agent ne relance pas le jeu automatiquement.
+4. Si l’échec se répète, arrêtez les tentatives. Relevez l’heure, le message exact et les étapes atteintes. Si possible, comparez avec une observation lancée depuis le client LoL.
 
-Le 6 novembre, les deux journaux successifs `2026-11-06T15-16-18` et `2026-11-06T15-18-26` ont été comparés localement :
+**Origine de ce diagnostic.** Le 6 novembre 2026, les journaux de 15 h 16 min 18 s et 15 h 18 min 26 s portaient sur deux joueurs de la même partie. La partie, le serveur et la clé spectateur étaient identiques. Les informations initiales étaient reçues dans les deux cas. La première tentative a échoué pendant le téléchargement des blocs vers 110 secondes. La deuxième a affiché la partie vers 55 secondes. La clé a été comparée uniquement en mémoire.
 
-| Vérification | Première tentative | Deuxième tentative |
-| --- | --- | --- |
-| Partie, serveur et clé spectateur | Identiques entre les deux lancements | Identiques entre les deux lancements |
-| Informations initiales de la partie | Reçues | Reçues |
-| Résultat du téléchargement | Erreur de récupération des blocs vers 110 secondes, puis sortie | Partie réellement démarrée vers 55 secondes |
-| Pseudo recherché | Premier joueur de cette partie | Autre joueur de cette même partie |
+Le problème observé précédait la capture OBS et le transport vidéo. Les journaux ne départagent pas une préparation différée des données, un délai du système spectateur ou une erreur transitoire. Les [notes historiques du patch 14.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-14-1-notes/) évoquent un délai sans expliquer cet incident. Changer de pseudo n’est pas une solution établie.
 
-La clé a uniquement été comparée en mémoire ; sa valeur et son empreinte ne sont pas conservées dans ce document. Le changement de joueur n'a pas changé les paramètres de connexion à la partie lors de cet essai.
+## Arrêt refusé ou non confirmé
 
-### Interprétation et limites
+Conservez le même agent entre le démarrage et l’arrêt. Fermer le lecteur ou déconnecter l’agent ne termine pas le flux. Si l’arrêt échoue, vérifiez la destination active dans OBS. Arrêtez manuellement votre diffusion si nécessaire, puis quittez le spectateur dans le jeu.
 
-La recherche API d'une partie active, l'acceptation du lancement par la LCU et la disponibilité des blocs de données du jeu sont des étapes différentes. L'échec a été observé dans le téléchargement effectué par LoL, avant la capture OBS et le transport MediaMTX.
+Lors d’un essai Windows, le client signalait une lecture `WatchInProgress` tandis que `/spectate` restait à `false`. La commande d’arrêt du spectateur natif renvoyait 404. Windows masquait aussi le chemin et la ligne de commande du processus dans les informations système. L’agent peut donc refuser l’arrêt s’il ne retrouve pas un unique processus correspondant.
 
-Une préparation différée des données, un délai du système spectateur ou un échec transitoire du client/serveur constituent des hypothèses compatibles avec cette succession. Les journaux ne démontrent pas lequel est responsable. Ils ne permettent pas non plus de garantir qu'un deuxième essai réussira toujours. Les [notes historiques Riot du patch 14.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-14-1-notes/) décrivent une attente du système spectateur ; elles ne prouvent pas la cause de cet incident ni un délai exact du client actuel.
+Un redémarrage du client ou de l’agent, un changement d’activité ou des métadonnées insuffisantes empêchent la [fermeture ciblée](WEB-ET-OBS.md#arrêt-du-spectateur). Ne désactivez pas les protections du poste. Ne fermez pas tous les processus portant le nom du jeu.
 
-### Conduite à tenir
+## Signaler le problème
 
-1. Fermer le message d'erreur et vérifier qu'il ne reste aucune fenêtre de jeu bloquée.
-2. Vérifier le retour à l'accueil du client LoL. Le menu local permet un diagnostic avec le choix 4.
-3. Relancer une recherche avec le même Riot ID si le joueur est toujours en partie. Changer de pseudo n'est pas une solution requise.
-4. Dans le parcours web, arrêter ou nettoyer explicitement la session en échec avant d'en créer une autre, en gardant le même agent ouvert. Si l'état de l'agent est incertain, quitter l'observation manuellement avant de le redémarrer.
-5. En cas de nouvel échec, arrêter les tentatives répétées et relever l'heure, le message exact et les étapes atteintes. Si possible, comparer avec une observation lancée directement depuis le client LoL.
+Indiquez la date, l’heure, les versions de LoL et d’OBS, le mode utilisé et le type de réseau. Signalez tout redémarrage de l’agent. Précisez la dernière étape réussie parmi la recherche, l’ouverture du jeu, l’affichage de la carte, l’aperçu OBS, la lecture et l’arrêt.
 
-L'agent ne relance pas automatiquement le jeu après cet échec. Ajouter un délai ou un retry arbitraire risquerait de masquer un autre problème ou de lancer une observation en double. Le statut web Diffusion en cours confirme l'envoi de vidéo par OBS, pas à lui seul l'affichage de la carte : la validation visuelle reste nécessaire.
-
-Les journaux sont dans `<installation LoL>/Logs/GameLogs`. Certains en-têtes contiennent les arguments de lancement et donc des secrets. Ne pas partager le fichier brut ; extraire seulement les événements utiles après masquage.
-
-## Arrêt Watch et métadonnées Windows masquées
-
-Sur le client testé, une observation lancée par `/lol-gameflow/v1/watch/launch` donne `WatchInProgress`, alors que le gameflow principal reste à `None` et que `/spectate` vaut false. La route `/spectate/quit` ne permettait pas d'arrêter cette lecture Watch.
-
-Une première fermeture ciblée a refusé l'arrêt : « Impossible d'identifier un unique processus spectateur lancé par cet agent ». Windows masquait le chemin et la ligne de commande dans CIM, malgré la présence du processus.
-
-Le correctif utilise le chemin lu avec les droits Windows minimaux, le parent LCU, la date de création et les arguments attendus. Quand la ligne de commande est masquée, il recoupe un unique journal de lancement récent. Il ferme seulement le processus appartenant à cette observation, revalide l'identité avant une terminaison éventuelle et attend le retour LCU. Voir [les protections et le test de l'arrêt](WEB-ET-OBS.md).
-
-Validation réelle le 6 novembre : processus spectateur fermé, client LoL conservé et état Watch revenu à None. L'utilisateur a confirmé ensuite l'option 3 dans une nouvelle observation lancée par le même agent. Le cycle web complet après ce correctif reste à rejouer.
-
-Si le refus persiste, garder le message exact et quitter depuis le jeu. Ne pas désactiver les protections Windows, ne pas tuer tous les processus portant le nom du jeu et ne pas redémarrer l'agent pour lui faire reprendre une observation dont il a perdu la propriété.
-
-## Autres incidents rencontrés
-
-| Symptôme | Vérification ou action |
-| --- | --- |
-| Clé Riot refusée alors que le portail indique encore une validité | Copier la clé actuelle et utiliser le choix 5 pour remplacer celle gardée en mémoire. Un refus 401/403 ne prouve pas à lui seul une expiration. |
-| Serveur indisponible dans l'agent | Garder le serveur web et l'agent dans deux terminaux simultanément. `/api/agent/claim` avec HTTP 204 indique une attente normale de mission. |
-| Mot de passe WebSocket OBS refusé | Utiliser le mot de passe d'OBS → Outils → Paramètres du serveur WebSocket, puis vérifier `agent.cmd --obs-diagnostic`. Ce mot de passe est distinct des trois clés d'accès web. |
-| Aucune partie active accessible | Vérifier Riot ID complet, plateforme EUW et partie toujours en cours. Une réponse 404 ne distingue pas toutes les causes d'indisponibilité. |
-| Observation n'appartenant pas à l'agent | Le processus ou la session n'est pas détenu par cette instance, notamment après redémarrage. Vérifier et quitter manuellement avant une nouvelle session. |
-| Aucune vidéo sur `/test` | Utiliser le lien ou le QR de la session en diffusion. Chaque nouvelle session a son propre chemin ; le démarrage manuel d'OBS peut conserver une ancienne destination. |
-| Vidéo inaccessible après Arrêter | Une session terminée ne conserve pas d'enregistrement. Créer une nouvelle session. Fermer seulement le lecteur permet de rouvrir le même lien tant que la diffusion continue. |
-| Gel ou noir lorsque Chrome est recouvert ou réduit | Limite observée avec la fenêtre de test capturée. Garder une fenêtre dédiée visible et non réduite ; ne pas en déduire que le transport WebRTC est en panne. |
-| Capture du jeu noire en revenant à OBS | Sur le poste testé, le mode Sans bordure a permis la capture. Vérifier la vraie fenêtre `League of Legends.exe`, puis réinitialiser et ajuster sa transformation. Ne pas garantir le rendu d'un jeu réduit. |
-| Téléphone sur un autre réseau ou IP du PC changée | Vérifier l'adresse du relais, les ports publiés et l'annonce WebRTC. L'IP doit correspondre au réseau actuel ; localhost sur téléphone désigne le téléphone. |
-| Accès spectateur bloqué au campus | Une requête de diagnostic a été redirigée vers une page Meraki « Website blocked », catégorie Games. Ce constat concernait ce réseau ; il ne démontre pas la cause des essais faits ailleurs. |
-
-## Informations utiles pour un prochain diagnostic
-
-Conserver la date et l'heure, les versions du client et d'OBS, le mode local ou web, le réseau utilisé, le message exact et les étapes atteintes : recherche, ouverture du jeu, carte visible, aperçu OBS, lecture sur téléphone, arrêt. Indiquer également si l'agent a été redémarré. Les identifiants d'accès et les journaux non filtrés ne doivent pas être ajoutés au dépôt.
+Les journaux de LoL se trouvent sous `Logs/GameLogs` dans son dossier d’installation. Leurs en-têtes peuvent contenir des arguments secrets. Extrayez uniquement les événements utiles et masquez les identifiants. Ne transmettez aucun journal brut, fichier `lockfile`, PUUID, mot de passe, clé, code invité, jeton, QR ou lien de session.
