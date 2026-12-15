@@ -1,5 +1,6 @@
-﻿# Contrôle Windows hors ligne. Les redirections ne voient que des commandes factices.
+﻿# Contrôle hors ligne. Les lanceurs ne voient que des commandes factices.
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false # Le code 37 des sondes est attendu.
 $root = Split-Path -Parent $PSScriptRoot
 $routes = @(
     @('demarrer-*.cmd', 'cloud\demarrer.cmd', 'scripts\demarrer-deploiement.ps1'),
@@ -13,6 +14,32 @@ $stage = Join-Path $temp "LoL Watch $([Guid]::NewGuid().ToString('N'))"
 try {
     foreach ($directory in 'dev','cloud','scripts') {
         $null = [IO.Directory]::CreateDirectory((Join-Path $stage $directory))
+    }
+    if ([IO.Path]::DirectorySeparatorChar -eq '/') {
+        Get-ChildItem -LiteralPath "$root/cloud" -File | Where-Object Extension -in '.command','.sh','.bash' |
+            Copy-Item -Destination "$stage/cloud"
+        $probe = @'
+Write-Output "$($MyInvocation.MyCommand.Name) $($args -join '|')"
+exit 37
+'@
+        foreach ($route in $routes[0..2]) {
+            $name = [IO.Path]::GetFileNameWithoutExtension($route[1].Replace('\','/'))
+            $file = [IO.Path]::GetFileName($route[2].Replace('\','/'))
+            $options = @('-Simulation', 'deux mots')
+            if ($name -ne 'supprimer') { $options += '-Domaine','live' }
+            [IO.File]::WriteAllText("$stage/scripts/$file", $probe)
+            foreach ($extension in 'sh','command') {
+                $launcher = "$stage/cloud/$name.$extension"
+                if (-not (Test-Path -LiteralPath "$root/scripts/$file" -PathType Leaf) -or
+                    [IO.File]::ReadAllText($launcher).Contains([char]13)) { throw "Lanceur ou cible incorrecte pour $name.$extension." }
+                $lines = '' | & bash $launcher @options
+                if ($LASTEXITCODE -ne 37 -or $lines -cnotcontains "$file $($options -join '|')") {
+                    throw "Destination, arguments ou code de retour incorrect pour $name.$extension."
+                }
+            }
+        }
+        Write-Host '[OK] Six lanceurs Bash, arguments, espaces et codes de sortie.'
+        return
     }
     Copy-Item -LiteralPath "$PSScriptRoot\lanceur-deplace.ps1" -Destination "$stage\scripts"
     foreach ($route in $routes) {
@@ -41,7 +68,7 @@ try {
 }
 finally {
     $folder = Get-Item -LiteralPath $stage
-    if ($folder.FullName -eq $stage -and $folder.Parent.FullName -eq $temp.TrimEnd('\') -and
+    if ($folder.FullName -eq $stage -and $folder.Parent.FullName -eq $temp.TrimEnd([IO.Path]::DirectorySeparatorChar) -and
         -not ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         Remove-Item -LiteralPath $folder.FullName -Recurse -Force
     }

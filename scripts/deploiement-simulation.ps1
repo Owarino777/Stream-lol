@@ -16,7 +16,7 @@ $simulationData = @{
 }
 
 function Initialize-SimulatedDeployment([string]$Tag) {
-    . "$PSScriptRoot\k8s-components.ps1"
+    . "$PSScriptRoot/k8s-components.ps1"
     $simulationData.updating = $true
     $simulationData.monitoring = $simulationData.hashStored = $true
     $cluster = $simulationData.objects
@@ -47,7 +47,7 @@ function Initialize-SimulatedDeployment([string]$Tag) {
     if ($ApiModifieeSimulation) { $Tag = 'ancienne' }
     $image = "rg.fr-par.scw.cloud/lol-exemple/lol-watch-web:$Tag"
     foreach ($name in 'api','mediamtx','caddy') {
-        $source = [IO.File]::ReadAllText("$watchRoot\k8s\$name.yaml").Replace('image: IMAGE', "image: $image").Replace([string][char]13, '')
+        $source = [IO.File]::ReadAllText("$watchRoot/k8s/$name.yaml").Replace('image: IMAGE', "image: $image").Replace([string][char]13, '')
         if (($name -eq 'mediamtx' -and $MediaMTXModifieSimulation) -or ($name -eq 'caddy' -and $CaddyModifieSimulation)) {
             $source = $source.Replace('ORIGINE_RELAIS', 'ANCIENNE_ORIGINE')
         }
@@ -124,6 +124,9 @@ function Invoke-SimulatedDocker {
         foreach ($secret in $LoLWatchSecrets.Values) {
             if (($args -join ' ').Contains($secret)) { throw 'Secret en argument de Docker.' }
         }
+        if (($args -join ' ') -match 'SCW_ACCESS_KEY|SCW_SECRET_KEY|TF_VAR_|export ' -or '--interactive' -notin $args) {
+            throw 'Transport Terraform hors du canal prévu.'
+        }
         $command = $args[($index + 1)..($args.Length - 1)]
         $payload | Invoke-SimulatedTerraform @command
         return
@@ -140,14 +143,19 @@ function Invoke-SimulatedDocker {
             $simulationData.hash
         }
         'info' { 'linux' }
-        'context' { 'npipe:////./pipe/simulation' }
+        'context' { if ([IO.Path]::DirectorySeparatorChar -eq '\') { 'npipe:////./pipe/simulation' } else { 'unix:///simulation.sock' } }
         'login' {
             if ($simulationData.updating -and $payload -cne $simulationData.key) { throw 'Clé différente du Secret de pull.' }
             if ($payload -cne $LoLWatchSecrets.SCW_SECRET_KEY -or '--password-stdin' -notin $args) { throw 'Login sans stdin.' }
         }
+        'build' {
+            if (($args -join ' ') -cnotmatch '(^| )--platform( |=)linux/amd64( |$)') {
+                throw 'Plateforme de construction incompatible avec les workers.'
+            }
+        }
         'push' {
             $simulationData.pushed = $true
-            Write-Host '[Simulation] Clé du registre limitée au processus enfant.'
+            Write-Host '[Simulation] Clé du registre transmise en mémoire.'
         }
     }
 }
@@ -159,8 +167,10 @@ function Invoke-SimulatedTerraform {
     }
     if ($args[0] -in 'plan','apply') {
         $lines = ($input -join '') -split '\n'
-        if ($lines[0] -cne $LoLWatchSecrets.SCW_ACCESS_KEY -or $lines[1] -cne $LoLWatchSecrets.SCW_SECRET_KEY -or
-            $lines[2] -cne $LoLWatchSecrets.DB_PASSWORD) { throw 'Entrée standard Terraform incorrecte.' }
+        if ('-var-file=/dev/stdin' -notin $args -or
+            $lines[0] -cne ('scw_access_key = "{0}"' -f $LoLWatchSecrets.SCW_ACCESS_KEY) -or
+            $lines[1] -cne ('scw_secret_key = "{0}"' -f $LoLWatchSecrets.SCW_SECRET_KEY) -or
+            $lines[2] -cne ('db_password = "{0}"' -f $LoLWatchSecrets.DB_PASSWORD)) { throw 'Entrée standard Terraform incorrecte.' }
     }
     if ($args[0] -eq 'show') {
         if ($args[1] -eq 'creation.tfplan') { 'Plan simulé : 6 créations.' } else { 'Plan simulé : suppression des ressources restantes.' }
@@ -210,7 +220,7 @@ function Invoke-SimulatedKubectl {
             '1234'
         }
         'get configmap dashboard-lol-watch *' {
-            @{ data = @{ 'dashboard-lol-watch.json' = [IO.File]::ReadAllText("$watchRoot\k8s\monitoring\dashboard-lol-watch.json") } } | ConvertTo-Json -Depth 4 -Compress
+            @{ data = @{ 'dashboard-lol-watch.json' = [IO.File]::ReadAllText("$watchRoot/k8s/monitoring/dashboard-lol-watch.json") } } | ConvertTo-Json -Depth 4 -Compress
         }
         'get configmap lol-config *' {
             if ($args[-1] -eq 'json') { @{ data = $simulationData.domains } | ConvertTo-Json -Compress }
@@ -346,10 +356,12 @@ function Invoke-SimulatedClipboard {
         $encoded = $text.Substring(10).Replace('-','+').Replace('_','/')
         $encoded += '=' * ((4 - $encoded.Length % 4) % 4)
         $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
+        # ConvertFrom-Json laisse une chaîne en 5.1 et peut produire un DateTime en 7.
+        $expires = [DateTimeOffset]$data.expiresAt
         if ($data.server -cne "https://$($simulationData.domains.APP_DOMAIN)" -or
             $data.agentToken -cne $simulationData.guest.GUEST_AGENT_TOKEN -or $data.agentToken -ceq $LoLWatchSecrets.AGENT_TOKEN -or
-            $data.publishToken -cne $LoLWatchSecrets.MEDIAMTX_PUBLISH_TOKEN -or $data.expiresAt -ne $simulationData.guest.GUEST_AGENT_EXPIRES_AT -or
-            [Math]::Abs(([DateTimeOffset]$data.expiresAt - [DateTimeOffset]::UtcNow).TotalSeconds - 14400) -gt 30) {
+            $data.publishToken -cne $LoLWatchSecrets.MEDIAMTX_PUBLISH_TOKEN -or $expires.UtcDateTime.ToString('o') -cne $simulationData.guest.GUEST_AGENT_EXPIRES_AT -or
+            [Math]::Abs(($expires - [DateTimeOffset]::UtcNow).TotalSeconds - 14400) -gt 30) {
             throw 'Contenu du code invité incorrect.'
         }
     }

@@ -17,7 +17,8 @@ function Test-KubernetesYaml([string[]]$Yaml) {
 }
 
 function Get-ChartYaml($Release, $Chart, $Version, $Values) {
-    $yaml = & docker run --rm --cpus 2 --mount "type=bind,source=$k8s\monitoring,target=/monitoring,readonly" `
+    $monitoring = Join-Path $k8s 'monitoring'
+    $yaml = & docker run --rm --cpus 2 --mount "type=bind,source=$monitoring,target=/monitoring,readonly" `
         alpine/helm:3.22.2 template $Release $Chart --repo https://prometheus-community.github.io/helm-charts `
         --kube-version 1.37.4 --version $Version -n obs --values "/monitoring/$Values" @args
     if ($LASTEXITCODE -ne 0 -or -not $yaml) { throw "Echec du rendu de $Chart." }
@@ -30,24 +31,36 @@ function Get-ChartYaml($Release, $Chart, $Version, $Values) {
 }
 
 if ($Check -in 'All', 'Simulation') {
-    & "$PSScriptRoot\test-k8s-update.ps1"
+    # Les trois champs fournis sur stdin doivent rester absents du plan et du state.
+    $variables = [IO.File]::ReadAllText("$root/infra-kapsule/variables.tf")
+    $provider = [IO.File]::ReadAllText("$root/infra-kapsule/providers.tf")
+    foreach ($name in 'scw_access_key','scw_secret_key','db_password') {
+        $block = [regex]::Match($variables, ('(?ms)^variable "' + $name + '" \{.*?^\}')).Value
+        if ($block -notmatch '(?m)^\s+ephemeral\s*=\s*true\s*$' -or
+            $block -notmatch '(?m)^\s+sensitive\s*=\s*true\s*$') { throw "Variable Terraform non protegee : $name." }
+        if ($name.StartsWith('scw_') -and $provider -notmatch ('(?m)^\s+' + $name.Substring(4) + '\s*=\s*var\.' + $name + '\s*$')) {
+            throw "Variable du fournisseur absente : $name."
+        }
+    }
+    & "$PSScriptRoot/test-k8s-update.ps1"
     # Les doubles de deploiement-simulation.ps1 verifient egalement stdin et les arguments des outils.
-    $start = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    $start = & "$PSScriptRoot/demarrer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    $prefix = if ([IO.Path]::DirectorySeparatorChar -eq '\') { '.\scripts\' } else { './scripts/' }
     if ($LASTEXITCODE -ne 0 -or -not $start.Contains('Grafana : https://grafana-192.0.2.10.sslip.io') -or
         -not $start.Contains('Prometheus : https://prometheus-192.0.2.10.sslip.io') -or
-        -not $start.Contains('.\scripts\grafana.ps1') -or -not $start.Contains('.\scripts\prometheus.ps1')) {
+        -not $start.Contains($prefix + 'grafana.ps1') -or -not $start.Contains($prefix + 'prometheus.ps1')) {
         throw 'Simulation de demarrage incomplete. Verifier les adresses et les tunnels.'
     }
-    $end = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
+    $end = & "$PSScriptRoot/supprimer-deploiement.ps1" -Simulation 6>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $end -notmatch '(?s)delete secret prometheus-auth -n lol .*?rollout restart daemonset/caddy .*?helm uninstall') {
         throw 'Simulation de suppression incomplete. Verifier le retrait du Secret et le redemarrage de Caddy.'
     }
-    if ($end -notmatch '(?s)suppression\.tfplan.*?\(O/N\) O.*?delete secret caddy-storage -n lol .*?terraform apply -input=false suppression\.tfplan.*?State Terraform vide') {
+    if ($end -notmatch '(?s)suppression\.tfplan.*?\(O/N\) O.*?delete secret caddy-storage -n lol .*?terraform apply -var-file=/dev/stdin -input=false suppression\.tfplan.*?State Terraform vide') {
         throw 'Retrait de caddy-storage absent ou mal place.'
     }
-    $cancel = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
+    $cancel = & "$PSScriptRoot/supprimer-deploiement.ps1" -Simulation -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $cancel -match 'delete secret caddy-storage|terraform apply') { throw 'Annulation destructive.' }
-    $absent = & "$PSScriptRoot\supprimer-deploiement.ps1" -Simulation -ClusterAbsentSimulation 6>&1 3>&1 | Out-String -Width 4096
+    $absent = & "$PSScriptRoot/supprimer-deploiement.ps1" -Simulation -ClusterAbsentSimulation 6>&1 3>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne 0 -or $absent -match '\[Simulation\] kubectl ' -or $absent -notmatch 'State Terraform vide') {
         throw 'Contexte utilise sans cluster dans le state.'
     }
@@ -69,7 +82,7 @@ if ($Check -in 'All', 'Helm') {
     Test-KubernetesYaml ($mon + $adapt)
 }
 if ($Check -in 'All', 'Manifests') {
-    . "$PSScriptRoot\k8s-components.ps1"
+    . "$PSScriptRoot/k8s-components.ps1"
     $manifests = foreach ($file in Get-ChildItem -LiteralPath $k8s -File -Filter '*.yaml') {
         '---'
         if ($file.Name -eq 'caddy.yaml') { Expand-WatchCaddyStorage ([IO.File]::ReadAllText($file.FullName)) }
@@ -80,7 +93,7 @@ if ($Check -in 'All', 'Manifests') {
 
 if ($Check -in 'All', 'Manifests', 'Simulation') {
     # kubeconform checks the ConfigMap schema, not the Caddyfile served by each worker.
-    $source = [IO.File]::ReadAllText("$k8s\caddy.yaml")
+    $source = [IO.File]::ReadAllText("$k8s/caddy.yaml")
     $relay = [regex]::Match($source, '(?ms)^  Caddyfile: \|\r?\n(.+?)^  site\.caddy:').Groups[1].Value
     $site = [regex]::Match($source, '(?ms)^  site\.caddy: \|\r?\n(.+?)^---').Groups[1].Value
     $image = [regex]::Match($source, '(?m)^\s+image: (caddy:[\d.]+)\s*$').Groups[1].Value
@@ -125,7 +138,7 @@ if ($Check -in 'All', 'Manifests', 'Simulation') {
 
 if ($Check -in 'All', 'MediaMTX') {
     # Reprendre la configuration exacte du relais. Seule la boucle locale du poste est publiee.
-    $source = [IO.File]::ReadAllText("$k8s\mediamtx.yaml")
+    $source = [IO.File]::ReadAllText("$k8s/mediamtx.yaml")
     $config = [regex]::Match($source, '(?ms)^  mediamtx\.yml: \|\r?\n(.+?)^---').Groups[1].Value
     if (-not $config) { throw 'Configuration MediaMTX absente.' }
     $config = ($config -replace '(?m)^    ', '').Replace('IP_PUBLIQUE', '127.0.0.1').Replace('ORIGINE_RELAIS', 'https://127.0.0.1')

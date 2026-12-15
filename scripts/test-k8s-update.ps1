@@ -1,6 +1,10 @@
 ﻿# Tests PowerShell uniquement. Sans outils de déploiement, state ni kubeconfig.
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\k8s-components.ps1"
+. "$PSScriptRoot/k8s-components.ps1"
+$fixture = [ordered]@{ template = 'a''<&>"é'; RELAY_URL_TEMPLATE = 'test' }
+if ((Get-WatchTemplateDigest $fixture) -cne 'd35e94587efab9aabcf78eb7ef77fe9ee7768ae1981c37ba1e0d8dc9eb956477') {
+    throw 'Empreinte incompatible avec les déploiements Windows PowerShell 5.1.'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $settings = @{
     APP_DOMAIN = 'app-192.0.2.10.sslip.io'; PUBLIC_IP = '192.0.2.10'
@@ -20,11 +24,11 @@ $dependencies = @{
     caddy = 'RELAY_URL_TEMPLATE','PUBLIC_IP','APP_DOMAIN','GRAFANA_DOMAIN','PROMETHEUS_DOMAIN'
 }
 foreach ($name in 'api','mediamtx','caddy') {
-    $yaml = [IO.File]::ReadAllText("$root\k8s\$name.yaml").Replace('image: IMAGE','image: example:v1')
+    $yaml = [IO.File]::ReadAllText("$root/k8s/$name.yaml").Replace('image: IMAGE','image: example:v1')
     $component = New-WatchComponent $name $yaml $settings $keys $guestData $promData
     if ($name -eq 'caddy') {
         $storage = [regex]::Match($component.Manifest, '(?ms)^  storage\.py: \|\n(.+?)^  Caddyfile:').Groups[1].Value
-        $expectedScript = [IO.File]::ReadAllText("$root\k8s\caddy-storage.py").Replace([string][char]13, '')
+        $expectedScript = [IO.File]::ReadAllText("$root/k8s/caddy-storage.py").Replace([string][char]13, '')
         if (($storage -replace '(?m)^    ', '').TrimEnd() -cne $expectedScript.TrimEnd() -or
             $component.Manifest -match 'CADDY_STORAGE_SCRIPT|BEGIN [A-Z ]*PRIVATE KEY|hostPath:|persistentVolumeClaim:' -or
             $component.Manifest -notmatch 'serviceAccountName: caddy\s+automountServiceAccountToken: false' -or
@@ -33,7 +37,7 @@ foreach ($name in 'api','mediamtx','caddy') {
             ($component.Manifest -split '(?m)^      containers:')[1] -match 'mountPath: /var/run/secrets') {
             throw 'Stockage non monté, script incorrect ou accès excessif de Caddy.'
         }
-        $rbac = [IO.File]::ReadAllText("$root\k8s\rbac.yaml")
+        $rbac = [IO.File]::ReadAllText("$root/k8s/rbac.yaml")
         $secret = @($rbac -split '(?m)^---' -match '(?m)^kind: Secret\s')
         if ($secret.Count -ne 1 -or $secret[0] -notmatch 'name: caddy-storage\s+namespace: lol' -or
             $secret[0] -match '(?m)^(data|stringData):' -or
@@ -78,15 +82,15 @@ foreach ($name in 'api','mediamtx','caddy') {
         }
     }
 }
-$configure = [IO.File]::ReadAllText("$PSScriptRoot\configure-k8s.ps1")
+$configure = [IO.File]::ReadAllText("$PSScriptRoot/configure-k8s.ps1")
 if ($configure -match 'rollout\s+restart') { throw 'Redémarrage forcé dans configure-k8s.ps1.' }
-$api = [IO.File]::ReadAllText("$root\k8s\api.yaml")
+$api = [IO.File]::ReadAllText("$root/k8s/api.yaml")
 if ($api -notmatch 'type: RollingUpdate\s+rollingUpdate:\s+maxUnavailable: 0\s+maxSurge: 1' -or
     $api -notmatch 'readinessProbe:\s+httpGet: \{path: /health, port: http\}') { throw 'Disponibilité API non garantie.' }
 Write-Host '[OK] Empreintes, dépendances, images, fichiers montés, absence de secrets et stratégie API.'
 
 function Test-WatchUpdate([hashtable]$Options, [int]$ExitCode, [string[]]$Expected, [string]$Forbidden) {
-    $log = & "$PSScriptRoot\mettre-a-jour.ps1" -Simulation @Options 6>&1 3>&1 | Out-String -Width 4096
+    $log = & "$PSScriptRoot/mettre-a-jour.ps1" -Simulation @Options 6>&1 3>&1 | Out-String -Width 4096
     if ($LASTEXITCODE -ne $ExitCode) { throw "Code de sortie inattendu ($($Options.Keys -join ', '))." }
     foreach ($line in $Expected) {
         if (-not $log.Contains($line)) { throw "Sortie attendue absente ($line)." }
@@ -119,20 +123,20 @@ Test-WatchUpdate @{ Domaine = 'live'; EchecSessionsSimulation = $true; AccepterC
 foreach ($invalid in '', 'Test', 'x-y', 'a_b', '123456789', 'a/', "a' b", "a$([char]10)") {
     foreach ($scriptName in 'mettre-a-jour','demarrer-deploiement') {
         $rejected = $false
-        try { & "$PSScriptRoot\$scriptName.ps1" -Simulation -Domaine $invalid 6>$null }
+        try { & "$PSScriptRoot/$scriptName.ps1" -Simulation -Domaine $invalid 6>$null }
         catch [System.Management.Automation.ParameterBindingException] { $rejected = $true }
         if (-not $rejected) { throw "Préfixe invalide accepté par $scriptName." }
     }
 }
-$start = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -Domaine a2345678 6>&1 | Out-String -Width 4096
+$start = & "$PSScriptRoot/demarrer-deploiement.ps1" -Simulation -Domaine a2345678 6>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or -not $start.Contains('GET https://appa2345678-192.0.2.10.sslip.io/health') -or
     -not $start.Contains('Transmettre le code invité')) { throw 'Démarrage avec préfixe incorrect.' }
 Write-Host '[OK] Préfixe de site, adresse du code invité, ancienne origine et secours local sans ignorer les directs.'
 
-$existing = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation 6>&1 | Out-String -Width 4096
+$existing = & "$PSScriptRoot/demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation 6>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or $existing -notmatch 'Le cluster tourne déjà' -or $existing -notmatch 'Mise à jour terminée' -or
     $existing -match 'terraform (init|plan|apply)|masqué|Copie protégée') { throw 'Bascule vers la mise à jour incorrecte.' }
-$declined = & "$PSScriptRoot\demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation -MiseAJourSimulation N -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
+$declined = & "$PSScriptRoot/demarrer-deploiement.ps1" -Simulation -ClusterPresentSimulation -MiseAJourSimulation N -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or $declined -notmatch '(?s)coupera les diffusions.*renouvellera le code invité.*Création annulée') {
     throw 'Avertissement absent après refus de mise à jour.'
 }

@@ -88,7 +88,11 @@ def exercise(folder, cluster, log):
     check(storage.save(ip, initial) is None and not cluster.writes)
     check(not (storage.CONFIG / "synced").exists())
 
-    openssl = shutil.which("openssl") or Path(os.environ["ProgramFiles"]) / "Git/usr/bin/openssl.exe"
+    openssl = shutil.which("openssl")
+    if not openssl and os.name == "nt":
+        openssl = Path(os.environ["ProgramFiles"]) / "Git/usr/bin/openssl.exe"
+    if not openssl or not Path(openssl).is_file():
+        raise RuntimeError("OpenSSL est nécessaire pour le test local de restauration TLS.")
     cert = storage.DATA / "certificates/ca/site"
     cert.mkdir(parents=True)
     command = [str(openssl), "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
