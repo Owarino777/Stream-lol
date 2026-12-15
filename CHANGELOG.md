@@ -2,6 +2,11 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Caméra du spectateur depuis le lanceur
+
+- Pendant la diffusion, les modes `--prof` et `--watch` permettent de suivre un joueur et de régler la caméra, l’affichage et la lecture selon les commandes acceptées par le jeu. **H** affiche [les touches disponibles](docs/INSTALLATION-PROF.md#piloter-la-caméra). **S** reste prioritaire pour arrêter l’observation.
+- Le lanceur active automatiquement l’API locale du jeu sur Windows et macOS et sauvegarde chaque fichier avant sa première modification. L’observation continue si les commandes sont indisponibles en direct.
+
 ## 2026-12-15 — Domaines Kapsule avec tiret
 
 - Le site et les relais Kapsule utilisent `app-IP.sslip.io` et `video-IP.sslip.io`. Scaleway réattribue souvent la même IP au worker, et Let’s Encrypt délivre au plus 5 certificats par nom et par semaine. Le 15 décembre, `app.IP.sslip.io` avait atteint cette limite (erreur HTTP 429 dans les journaux de Caddy) et le contrôle HTTPS du démarrage échouait. Le code invité et le contrôle du démarrage acceptent la nouvelle forme.

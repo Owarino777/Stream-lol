@@ -48,8 +48,38 @@ Exemple avec un code déjà enregistré et l’adresse du QR masquée.
 ┌─ MidOrFeed#EUW ──────────────────────────────────────────────┐
 │  ● Diffusion en cours. Scanne le QR avec ton téléphone.      │
 │  [S] Appuie sur S pour arrêter l'observation.                │
+│  [1-0] joueurs  [C] caméra  [H] aide                         │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+## Piloter la caméra
+
+Quand **Diffusion en cours** apparaît, cliquez dans la fenêtre du lanceur (`--prof` ou `--watch`). Si le jeu accepte les commandes, le rappel **[1-0] joueurs  [C] caméra  [H] aide** s’affiche sous **[S]**. Appuyez directement sur les touches, sans valider par Entrée.
+
+| Touche | Action |
+| --- | --- |
+| **1 à 5** | Suivre le joueur 1 à 5 de l’équipe bleue. |
+| **6, 7, 8, 9, 0** | Suivre le joueur 1 à 5 de l’équipe rouge, dans cet ordre. |
+| **C** | Passer au mode suivant parmi les modes acceptés (`top`, `focus`, `fps`, `tps`). |
+| **L** | Détacher la caméra ou la rattacher au joueur suivi. |
+| **Espace** | Mettre en pause ou reprendre la lecture. |
+| **← / →** | Reculer ou avancer de 10 secondes. |
+| **+ / −** | Doubler ou diviser par deux la vitesse, de ×0,25 à ×8. |
+| **I** | Afficher ou masquer toute l’interface. |
+| **T** | Afficher ou masquer le tableau des scores. |
+| **M** | Afficher ou masquer la mini-carte. |
+| **B** | Afficher ou masquer les barres de vie des champions. |
+| **F** | Activer ou désactiver le brouillard de guerre. |
+| **H** | Afficher l’aide dans le panneau. |
+| **S** | Demander l’arrêt de l’observation, même pendant l’attente ou le démarrage. |
+
+Vous pouvez utiliser le pavé numérique. Sur un clavier AZERTY, la rangée de chiffres permet de sélectionner un joueur sans Majuscule, sur Mac comme sur Windows. Sous Windows, la touche **6** sélectionne un joueur même si elle porte aussi **−** : utilisez **−** du pavé numérique pour ralentir.
+
+**En direct**, le jeu peut refuser certaines commandes ou ne proposer aucun contrôle. La caméra se règle toujours aussi dans la fenêtre du jeu. Si les commandes sont indisponibles, attendez 10 secondes puis appuyez sur **H** pour réessayer. Attendez la réponse à une commande avant d’en envoyer une autre.
+
+**Activation automatique.** Au démarrage, le lanceur active si nécessaire `EnableReplayApi=1` dans la section `[General]` de `Config/game.cfg`. Il met aussi à jour le réglage synchronisé dans `Config/PersistedSettings.json` si la section correspondante existe. Avant la première modification de chaque fichier, il en conserve une copie dans le même dossier avec le suffixe `.lolwatch-sauvegarde`. Si le spectateur est déjà ouvert, le changement prendra effet à sa prochaine ouverture.
+
+**Pour revenir en arrière**, fermez le lanceur et LoL. Dans le dossier `Config` de l’installation, remettez `EnableReplayApi=0` dans `game.cfg` et la valeur `"0"` dans le réglage synchronisé s’il existe. Vous pouvez aussi remplacer chaque fichier modifié par sa sauvegarde (`game.cfg.lolwatch-sauvegarde` ou `PersistedSettings.json.lolwatch-sauvegarde`). Cette restauration annule aussi les autres changements de réglages effectués depuis la sauvegarde. Le lanceur conserve les copies d’origine et réactive le contrôle au prochain lancement en mode observation.
 
 ## Dépannage
 
