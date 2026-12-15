@@ -20,11 +20,13 @@ if ($agent -cnotmatch '^[A-Za-z0-9_-]{32}$' -or $agent -ceq (New-WatchToken)) { 
             $json.expiresAt -ne '2026-12-14T19:00:00.0000000Z' -or
             $json.publishToken -cne ('_' * $length)) { throw 'Contenu incorrect ou donnée supplémentaire.' }
     }
-    foreach ($badDomain in 'app-300.0.2.10.sslip.io','app.192.0.2.10.sslip.io',"$domain/page","$domain@host.invalid",'http://127.0.0.1') {
+    foreach ($badDomain in 'app-300.0.2.10.sslip.io','app.192.0.2.10.sslip.io',"$domain/page","$domain@host.invalid",'http://127.0.0.1',
+            'appABC-192.0.2.10.sslip.io','app123456789-192.0.2.10.sslip.io','appa-b-192.0.2.10.sslip.io') {
         $rejected = $false
         try { $null = New-WatchAccessCode $badDomain $agent $publish $expires } catch { $rejected = $true }
         if (-not $rejected) { throw 'Domaine invalide accepté.' }
     }
+    if (Test-WatchAppDomain 'apptp2-192.0.2.10.sslip.io' '192.0.2.11') { throw 'IP incohérente acceptée.' }
     foreach ($badToken in [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($agent)),'!','YQ==') {
         $rejected = $false
         try { $null = New-WatchAccessCode $domain $agent $badToken $expires } catch { $rejected = $true }

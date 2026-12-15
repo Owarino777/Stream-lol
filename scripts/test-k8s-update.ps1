@@ -22,6 +22,26 @@ $dependencies = @{
 foreach ($name in 'api','mediamtx','caddy') {
     $yaml = [IO.File]::ReadAllText("$root\k8s\$name.yaml").Replace('image: IMAGE','image: example:v1')
     $component = New-WatchComponent $name $yaml $settings $keys $guestData $promData
+    if ($name -eq 'caddy') {
+        $storage = [regex]::Match($component.Manifest, '(?ms)^  storage\.py: \|\n(.+?)^  Caddyfile:').Groups[1].Value
+        $expectedScript = [IO.File]::ReadAllText("$root\k8s\caddy-storage.py").Replace([string][char]13, '')
+        if (($storage -replace '(?m)^    ', '').TrimEnd() -cne $expectedScript.TrimEnd() -or
+            $component.Manifest -match 'CADDY_STORAGE_SCRIPT|BEGIN [A-Z ]*PRIVATE KEY|hostPath:|persistentVolumeClaim:' -or
+            $component.Manifest -notmatch 'serviceAccountName: caddy\s+automountServiceAccountToken: false' -or
+            $component.Manifest -notmatch '(?s)initContainers:.*restartPolicy: Always.*startupProbe:.*test -s /config/worker.*\n      containers:' -or
+            [regex]::Matches($component.Manifest, 'name: data, mountPath: /data/caddy').Count -ne 2 -or
+            ($component.Manifest -split '(?m)^      containers:')[1] -match 'mountPath: /var/run/secrets') {
+            throw 'Stockage non monté, script incorrect ou accès excessif de Caddy.'
+        }
+        $rbac = [IO.File]::ReadAllText("$root\k8s\rbac.yaml")
+        $secret = @($rbac -split '(?m)^---' -match '(?m)^kind: Secret\s')
+        if ($secret.Count -ne 1 -or $secret[0] -notmatch 'name: caddy-storage\s+namespace: lol' -or
+            $secret[0] -match '(?m)^(data|stringData):' -or
+            $rbac -notmatch 'resources: \[secrets\]\s+resourceNames: \[caddy-storage\]\s+verbs: \[get, patch\]' -or
+            $rbac -notmatch 'kind: Role\s+name: caddy-storage\s+subjects:\s+- \{kind: ServiceAccount, name: caddy, namespace: lol\}') {
+            throw 'Secret Caddy ou droits incorrects.'
+        }
+    }
     if ($component.Hash -cnotmatch '^[a-f0-9]{64}$' -or
         -not $component.Manifest.Contains('lol-watch/config-hash: "' + $component.Hash + '"') -or
         $component.Hash -cne (New-WatchComponent $name $yaml $settings $keys $guestData $promData).Hash) {
@@ -90,6 +110,24 @@ Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; AccepterCoupure = $true }
 Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; SansDiffusionSimulation = $true } 0 @('Diffusions en cours : 0','rollout status deployment/mediamtx') 'helm upgrade'
 Test-WatchUpdate @{ MediaMTXModifieSimulation = $true; DiffusionPendantBuildSimulation = $true } 1 @('docker push','-AccepterCoupure') 'kubectl apply|helm upgrade'
 Test-WatchUpdate @{ EchecSessionsSimulation = $true; AccepterCoupure = $true } 1 @('Impossible de vérifier les sessions') $blocked
+Test-WatchUpdate @{ Domaine = 'tp2' } 1 @('mediamtx, caddy','-AccepterCoupure') $blocked
+Test-WatchUpdate @{ Domaine = 'tp2'; SansDiffusionSimulation = $true } 0 @('GET https://app-192.0.2.10.sslip.io/api/admin/sessions','GET https://apptp2-192.0.2.10.sslip.io/health','access-code.ps1') 'kubectl exec|rollout status deployment/api'
+Test-WatchUpdate @{ Domaine = '0'; EchecHttpsSimulation = $true; SansDiffusionSimulation = $true } 0 @('kubectl exec -i','https://app0-192.0.2.10.sslip.io/health') 'rollout status deployment/api'
+Test-WatchUpdate @{ Domaine = 'tp2'; EchecHttpsSimulation = $true; DiffusionPendantBuildSimulation = $true } 1 @('kubectl exec -i','docker push','-AccepterCoupure') 'kubectl apply|helm upgrade'
+Test-WatchUpdate @{ Domaine = 'tp2'; EchecSessionsSimulation = $true; AccepterCoupure = $true } 1 @('Impossible de vérifier les sessions') $blocked
+
+foreach ($invalid in '', 'Test', 'x-y', 'a_b', '123456789', 'a/', "a' b", "a$([char]10)") {
+    foreach ($scriptName in 'mettre-a-jour','demarrer-seance') {
+        $rejected = $false
+        try { & "$PSScriptRoot\$scriptName.ps1" -Simulation -Domaine $invalid 6>$null }
+        catch [System.Management.Automation.ParameterBindingException] { $rejected = $true }
+        if (-not $rejected) { throw "Préfixe invalide accepté par $scriptName." }
+    }
+}
+$start = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation -Domaine a2345678 6>&1 | Out-String -Width 4096
+if ($LASTEXITCODE -ne 0 -or -not $start.Contains('GET https://appa2345678-192.0.2.10.sslip.io/health') -or
+    -not $start.Contains('Transmettre le code invité')) { throw 'Démarrage avec préfixe incorrect.' }
+Write-Host '[OK] Préfixe de site, adresse du code invité, ancienne origine et secours local sans ignorer les directs.'
 
 $existing = & "$PSScriptRoot\demarrer-seance.ps1" -Simulation -ClusterPresentSimulation 6>&1 | Out-String -Width 4096
 if ($LASTEXITCODE -ne 0 -or $existing -notmatch 'Le cluster tourne déjà' -or $existing -notmatch 'Mise à jour terminée' -or

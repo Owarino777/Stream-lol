@@ -60,7 +60,7 @@ function Initialize-SimulatedDeployment([string]$Tag) {
             spec = @{ containers = @(@{ name = $name; image = $images[$images.Count - 1].Groups[1].Value }) }
         } } }
         if ($name -ne 'api') {
-            $cluster["configmap/$name-config"] = @{ metadata = @{ name = "$name-config" }; data = @{ file = ($source -split '---')[0] } }
+            $cluster["configmap/$name-config"] = @{ metadata = @{ name = "$name-config" }; data = @{ file = ($component.OtherDocuments -split '---')[0] } }
         }
         if (-not $SansHpaSimulation -and $name -ne 'caddy') {
             $simulationData.hpas += @{
@@ -76,7 +76,11 @@ function Get-SimulatedSessions($Uri, $Admin) {
         throw 'Lecture des sessions non authentifiée.'
     }
     Write-Host "[Simulation] GET $Uri"
-    if ($EchecSessionsSimulation) { throw 'Site indisponible.' }
+    if ($EchecSessionsSimulation -or $EchecHttpsSimulation) { throw 'Site indisponible.' }
+    Get-SimulatedSessionList
+}
+
+function Get-SimulatedSessionList {
     if ($SansDiffusionSimulation -or ($DiffusionPendantBuildSimulation -and -not $simulationData.pushed)) {
         return '[{"id":"00000000-0000-0000-0000-000000000001","state":"Queued"}]'
     }
@@ -163,6 +167,10 @@ function Invoke-SimulatedTerraform {
     }
     if ($args[0] -eq 'output') { (Get-SimulatedState).outputs | ConvertTo-Json -Depth 4 -Compress }
     if ($args[0] -eq 'apply' -and $EchecApplySimulation) { $global:LASTEXITCODE = 1 }
+    if ($args[0] -eq 'apply' -and $args[-1] -eq 'suppression.tfplan' -and
+        -not $ClusterAbsentSimulation -and -not $simulationData.storageRemoved) {
+        throw 'Secret caddy-storage non retiré avant la suppression.'
+    }
     if ($args[0] -eq 'state' -and $StateNonVideSimulation) { 'scaleway_k8s_cluster.lol' }
 }
 
@@ -182,6 +190,15 @@ function Invoke-SimulatedKubectl {
     $payload = $input -join [char]10
     Show-SimulatedCommand kubectl $args
     switch -Wildcard ($args -join ' ') {
+        'exec -i -n lol deployment/api -c api --request-timeout=20s -- timeout 15 bash -seu' {
+            if (-not $Domaine -or $payload.Contains($simulationData.admin) -or
+                -not $payload.Contains('/dev/tcp/127.0.0.1/8080') -or -not $payload.Contains('GET /api/admin/sessions HTTP/1.0') -or
+                -not $payload.Contains('"$ADMIN_TOKEN" >&3')) { throw 'Contrôle local non conforme.' }
+            if ($EchecSessionsSimulation) { $global:LASTEXITCODE = 1; return }
+            'HTTP/1.1 200 OK'
+            ''
+            Get-SimulatedSessionList
+        }
         'get nodes *' { '{"items":[{"metadata":{"name":"worker"},"status":{"addresses":[{"type":"ExternalIP","address":"192.0.2.10"}]}}]}' }
         'get hpa *' { @{ items = $simulationData.hpas } | ConvertTo-Json -Depth 6 -Compress }
         'get deployment api *' { if ($ClusterPresentSimulation) { 'deployment.apps/api' } }
@@ -203,6 +220,11 @@ function Invoke-SimulatedKubectl {
         'delete secret prometheus-auth -n lol --ignore-not-found -o name' {
             $simulationData.hashRemoved = $true
             'secret/prometheus-auth'
+        }
+        'delete secret caddy-storage -n lol --ignore-not-found --timeout=20s --request-timeout=25s -o name' {
+            if ($ReponseSimulation -ne 'O' -or $ClusterAbsentSimulation) { throw 'Retrait de caddy-storage interdit.' }
+            $simulationData.storageRemoved = $true
+            'secret/caddy-storage'
         }
         'get daemonset caddy -n lol *' { 'daemonset.apps/caddy' }
         'get secret lol-secrets *' {
@@ -243,10 +265,16 @@ function Invoke-SimulatedKubectl {
             if ($payload.StartsWith('{')) {
                 $obj = $payload | ConvertFrom-Json
                 $key = "$($obj.kind)/$($obj.metadata.name)"
+                if ($obj.metadata.name -eq 'lol-config' -and $Domaine) {
+                    $expected = "app$Domaine-192.0.2.10.sslip.io"
+                    if ($obj.data.APP_DOMAIN -cne $expected) { throw 'Préfixe de domaine perdu.' }
+                    $simulationData.domains.APP_DOMAIN = $expected
+                }
                 if ($simulationData.updating) {
                     if ($obj.metadata.name -notin 'lol-config','lol-secrets','scw-registry') { throw 'Écriture inattendue.' }
                     $before = $simulationData.objects[$key].data
                     foreach ($field in $before.Keys) {
+                        if ($field -eq 'APP_DOMAIN' -and $Domaine) { continue }
                         if ($obj.data.$field -cne $before[$field]) { throw "Modification de $key." }
                     }
                 }
@@ -318,7 +346,8 @@ function Invoke-SimulatedClipboard {
         $encoded = $text.Substring(10).Replace('-','+').Replace('_','/')
         $encoded += '=' * ((4 - $encoded.Length % 4) % 4)
         $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
-        if ($data.agentToken -cne $simulationData.guest.GUEST_AGENT_TOKEN -or $data.agentToken -ceq $LoLWatchSecrets.AGENT_TOKEN -or
+        if ($data.server -cne "https://$($simulationData.domains.APP_DOMAIN)" -or
+            $data.agentToken -cne $simulationData.guest.GUEST_AGENT_TOKEN -or $data.agentToken -ceq $LoLWatchSecrets.AGENT_TOKEN -or
             $data.publishToken -cne $LoLWatchSecrets.MEDIAMTX_PUBLISH_TOKEN -or $data.expiresAt -ne $simulationData.guest.GUEST_AGENT_EXPIRES_AT -or
             [Math]::Abs(([DateTimeOffset]$data.expiresAt - [DateTimeOffset]::UtcNow).TotalSeconds - 14400) -gt 30) {
             throw 'Contenu du code invité incorrect.'

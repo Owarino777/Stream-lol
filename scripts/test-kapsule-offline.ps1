@@ -42,7 +42,16 @@ if ($Check -in 'All', 'Simulation') {
     if ($LASTEXITCODE -ne 0 -or $end -notmatch '(?s)delete secret prometheus-auth -n lol .*?rollout restart daemonset/caddy .*?helm uninstall') {
         throw 'Simulation de fin incomplete. Verifier le retrait du Secret et le redemarrage de Caddy.'
     }
-    Write-Host '[OK] Supervision en simulation, domaines, transport des secrets et retrait.'
+    if ($end -notmatch '(?s)suppression\.tfplan.*?\(O/N\) O.*?delete secret caddy-storage -n lol .*?terraform apply -input=false suppression\.tfplan.*?State Terraform vide') {
+        throw 'Retrait de caddy-storage absent ou mal place.'
+    }
+    $cancel = & "$PSScriptRoot\terminer-seance.ps1" -Simulation -ReponseSimulation N 6>&1 3>&1 | Out-String -Width 4096
+    if ($LASTEXITCODE -ne 0 -or $cancel -match 'delete secret caddy-storage|terraform apply') { throw 'Annulation destructive.' }
+    $absent = & "$PSScriptRoot\terminer-seance.ps1" -Simulation -ClusterAbsentSimulation 6>&1 3>&1 | Out-String -Width 4096
+    if ($LASTEXITCODE -ne 0 -or $absent -match '\[Simulation\] kubectl ' -or $absent -notmatch 'State Terraform vide') {
+        throw 'Contexte utilise sans cluster dans le state.'
+    }
+    Write-Host '[OK] Supervision, domaines, retrait des Secrets, annulation et cluster absent.'
 }
 
 if ($Check -in 'All', 'Helm') {
@@ -60,9 +69,11 @@ if ($Check -in 'All', 'Helm') {
     Test-KubernetesYaml ($mon + $adapt)
 }
 if ($Check -in 'All', 'Manifests') {
+    . "$PSScriptRoot\k8s-components.ps1"
     $manifests = foreach ($file in Get-ChildItem -LiteralPath $k8s -File -Filter '*.yaml') {
         '---'
-        Get-Content -LiteralPath $file.FullName -Encoding UTF8
+        if ($file.Name -eq 'caddy.yaml') { Expand-WatchCaddyStorage ([IO.File]::ReadAllText($file.FullName)) }
+        else { Get-Content -LiteralPath $file.FullName -Encoding UTF8 }
     }
     Test-KubernetesYaml $manifests
 }
