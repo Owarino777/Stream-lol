@@ -14,6 +14,55 @@ internal static class SessionScenarios
         public void Advance(int milliseconds) => _now = _now.AddMilliseconds(milliseconds);
     }
 
+    internal static void AgentReservations(SessionStore first, SessionStore second, CameraClock clock)
+    {
+        var target = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var relay = new Uri("https://media.example.com");
+        var requestId = Guid.NewGuid();
+        var presence = new AgentPresence("Lobby", true, false);
+        first.ReportPresence(target, presence);
+        var available = Assert.Single(second.ListAgents());
+        Assert.False(available.Busy);
+        Assert.Null(available.SessionId);
+        Assert.True(available.LolReady);
+        Assert.Equal("Salon", available.Phase);
+        Assert.True(available.ObsReady);
+        Assert.False(available.CameraAvailable);
+        Assert.Null(second.CheckCreation(requestId, null, target));
+        var test = first.CreateTest(requestId, relay, target);
+        Assert.Equal(test.Id, Assert.Single(second.ListAgents()).SessionId);
+        Assert.Throws<AgentException>(() => second.CreateTest(Guid.NewGuid(), relay, target));
+        Assert.Throws<AgentException>(() => second.CheckCreation(requestId, null, other));
+        Assert.Throws<AgentException>(() => second.CreateTest(requestId, relay));
+
+        clock.Advance(29_999);
+        Assert.True(Assert.Single(second.ListAgents()).Busy);
+        clock.Advance(1);
+        Assert.Empty(first.ListAgents());
+        Assert.Throws<AgentException>(() => first.CheckCreation(Guid.NewGuid(), null, target));
+        Assert.Equal(test.Id, second.CheckCreation(requestId, null, target)!.Id);
+        Assert.Null(first.Claim(other));
+        Assert.Equal(SessionState.Queued, second.Get(test.Id)!.State);
+        var automatic = Create(second);
+        Assert.Equal(automatic.Id, first.Claim(other)!.SessionId);
+        Assert.Equal(automatic.Id, second.CheckCreation(automatic.RequestId, null)!.Id);
+        second.ReportPresence(target, presence);
+        Assert.Equal(test.Id, first.Claim(target)!.SessionId);
+        first.Report(test.Id, new MissionResult("start", true, null), target);
+        clock.Advance(10_000);
+        first.ReportPresence(target, new("InProgress", true, true));
+        clock.Advance(20_000);
+        var streaming = Assert.Single(second.ListAgents());
+        Assert.Equal(test.Id, streaming.SessionId);
+        Assert.False(streaming.LolReady);
+        Assert.True(streaming.CameraAvailable);
+        second.RequestStop(test.Id);
+        Assert.True(Assert.Single(first.ListAgents()).Busy);
+        first.Report(test.Id, new MissionResult("stop", true, null), target);
+        Assert.False(Assert.Single(second.ListAgents()).Busy);
+    }
+
     internal static void CameraQueue(SessionStore first, SessionStore second, CameraClock clock)
     {
         var owner = Guid.NewGuid();

@@ -28,7 +28,7 @@ public sealed class PostgresSessionTests : IDisposable
         if (ConnectionString is null) return;
         using var connection = new NpgsqlConnection(ConnectionString);
         connection.Open();
-        using var drop = new NpgsqlCommand("DROP TABLE IF EXISTS lol_sessions", connection);
+        using var drop = new NpgsqlCommand("DROP TABLE IF EXISTS lol_sessions, lol_agents", connection);
         drop.ExecuteNonQuery();
     }
 
@@ -38,6 +38,13 @@ public sealed class PostgresSessionTests : IDisposable
         var backend = new PostgresSessionBackend(ConnectionString!);
         _backends.Add(backend);
         return new SessionStore(backend, maxActiveSessions, clock);
+    }
+
+    [PostgresFact]
+    public void AgentPresenceAndReservationsAreSharedAcrossPods()
+    {
+        var clock = new CameraClock();
+        AgentReservations(Pod(clock: clock), Pod(clock: clock), clock);
     }
 
     [PostgresFact]

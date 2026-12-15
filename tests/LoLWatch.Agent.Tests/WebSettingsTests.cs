@@ -1,10 +1,36 @@
 using LoLWatch.Web;
+using LoLWatch.Web.Sessions;
 using Microsoft.Extensions.Configuration;
 
 namespace LoLWatch.Agent.Tests;
 
 public sealed class WebSettingsTests
 {
+    [Fact]
+    public void QrUsesTheSiteOnBareRelaysWithoutChangingTheStream()
+    {
+        var values = ValidConfiguration();
+        var session = new SessionRecord(Guid.NewGuid(), Guid.NewGuid(), "Joueur#EUW", 123, "https://media.test",
+            SessionState.Streaming, default, default, null);
+        Assert.Equal(session.ReadUrl, Settings(values).QrDestination(session));
+        values["PLAYER_PUBLIC_URL"] = "http://192.168.1.1:5080/";
+        Assert.Equal($"http://192.168.1.1:5080/player.html?session={session.Id:D}&qr=1",
+            Settings(values).QrDestination(session));
+        Assert.Equal($"https://media.test/session-{session.Id:N}/whep", session.WhepUrl);
+    }
+
+    [Theory]
+    [InlineData("https://user:pass@example.com")]
+    [InlineData("https://site.test/path")]
+    [InlineData("https://site.test/?token=bad")]
+    [InlineData("file:///tmp")]
+    public void PlayerOriginMustNotContainCredentialsOrPaths(string value)
+    {
+        var values = ValidConfiguration();
+        values["PLAYER_PUBLIC_URL"] = value;
+        Assert.Contains("PLAYER_PUBLIC_URL", Assert.Throws<InvalidOperationException>(() => Settings(values)).Message);
+    }
+
     [Theory]
     [InlineData(null, 6)]
     [InlineData("1", 1)]

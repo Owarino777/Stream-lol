@@ -123,7 +123,7 @@ public sealed class PhoneCameraTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task NoCameraReportsUnavailableOnceWithoutPolling(bool absent)
+    public async Task OnlyAnUnsuccessfulProbeReportsUnavailableOnceWithoutPolling(bool absent)
     {
         using var site = new Site();
         using var http = site.CreateClient();
@@ -136,8 +136,33 @@ public sealed class PhoneCameraTests
             await controls.PollAsync();
             clock.Advance(1000);
         }
-        Assert.False(Assert.Single(site.Statuses).Available);
+        if (absent) Assert.Empty(site.Statuses);
+        else Assert.False(Assert.Single(site.Statuses).Available);
         Assert.Equal(0, site.Polls);
+    }
+
+    [Fact]
+    public async Task CameraAppearingLateIsDetectedWithoutAnyKeyboardInput()
+    {
+        using var site = new Site();
+        using var http = site.CreateClient();
+        using var output = new StringWriter();
+        var clock = new Clock();
+        var camera = new Camera { Available = false };
+        await using var controls = Controls(camera, site, http, output, clock);
+        await controls.SetStateAsync("Streaming", false, default);
+        await controls.PollAsync();
+        Assert.False(Assert.Single(site.Statuses).Available);
+        camera.Available = true;
+        clock.Advance(9999);
+        await controls.PollAsync();
+        Assert.Equal(0, site.Polls);
+        clock.Advance(1);
+        await controls.PollAsync();
+        await controls.PollAsync();
+        Assert.True(site.Statuses.Last().Available);
+        Assert.Equal("Ahri", site.Statuses.Last().Players![2]);
+        Assert.Equal(1, site.Polls);
     }
 
     [Fact]
@@ -185,7 +210,7 @@ public sealed class PhoneCameraTests
 
     private sealed class Camera : IGameCamera
     {
-        public bool Available { get; init; } = true;
+        public bool Available { get; set; } = true;
         public string[]? Champions { get; set; } = ["", "", "Ahri"];
         public List<CameraCommand> Commands { get; } = [];
         public Task<CameraResult> Response { get; set; } = Task.FromResult(CameraResult.Success("Caméra : top"));

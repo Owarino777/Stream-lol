@@ -543,6 +543,7 @@ public sealed partial class WebTests
         {
             base.Dispose(disposing);
             if (File.Exists(_path)) File.Delete(_path);
+            File.Delete(_path + ".agents.json");
         }
     }
 

@@ -9,6 +9,17 @@ namespace LoLWatch.Agent.Tests;
 public sealed class GameCameraClientTests
 {
     [Fact]
+    public async Task MissingPlaybackDoesNotHideWorkingRenderControls()
+    {
+        using var game = new Game { Playback = "invalid response" };
+        using var http = game.CreateHttpClient();
+        var camera = new GameCameraClient(http);
+        Assert.True(await camera.DetectAsync(default));
+        Assert.NotNull(camera.Champions);
+        Assert.Equal(CameraOutcome.Unsupported, (await camera.ExecuteAsync(new(CameraAction.TogglePause), default)).Outcome);
+    }
+
+    [Fact]
     public async Task OnlyTheRequestedFieldIsSentAndMissingFieldsNeverTriggerAPost()
     {
         using var game = new Game { Render = new { interfaceAll = true, selectionName = "", environment = true } };

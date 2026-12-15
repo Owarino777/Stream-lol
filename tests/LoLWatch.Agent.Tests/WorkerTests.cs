@@ -29,7 +29,8 @@ public sealed class WorkerTests
         Assert.Equal(1, fixture.Obs.StopCount);
         Assert.Equal(2, fixture.Reports.Count);
         Assert.All(fixture.Reports, result => Assert.True(result.Success));
-        Assert.False(Assert.Single(fixture.CameraStatuses).Available);
+        // A test stream has no spectator. Never invent a camera result without probing the game.
+        Assert.Empty(fixture.CameraStatuses);
     }
 
     [Fact]
@@ -181,6 +182,8 @@ public sealed class WorkerTests
         };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.RequestUri!.AbsolutePath == "/api/agent/presence")
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             if (request.RequestUri!.AbsolutePath.EndsWith("/camera/result", StringComparison.Ordinal))
             {
                 CameraStatuses.Add(JsonSerializer.Deserialize<CameraStatus>(await request.Content!.ReadAsStringAsync(ct),
@@ -206,7 +209,7 @@ public sealed class WorkerTests
         protected override void Dispose(bool disposing) { if (disposing) _http?.Dispose(); base.Dispose(disposing); }
     }
 
-    private sealed class FakeLeague : ILeagueClient
+    internal sealed class FakeLeague : ILeagueClient
     {
         public bool ForbidAccess { get; set; }
         public bool FailStop { get; set; }
@@ -231,12 +234,13 @@ public sealed class WorkerTests
         }
     }
 
-    private sealed class FakeObs : IObsController
+    internal sealed class FakeObs : IObsController
     {
         public bool Ready { get; set; } = true;
         public bool FailStart { get; set; }
         public int StartCount { get; private set; }
         public int StopCount { get; private set; }
+        public Task<bool> IsStreamingAsync(CancellationToken ct) => Task.FromResult(StartCount > StopCount);
         public Task CheckReadyAsync(CancellationToken ct) => Ready ? Task.CompletedTask : throw new AgentException("OBS indisponible.");
         public Task StartAsync(Uri target, CancellationToken ct)
         {

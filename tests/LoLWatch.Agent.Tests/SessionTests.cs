@@ -13,6 +13,19 @@ public sealed class SessionTests : IDisposable
         new(Path.Combine(_directory, "sessions.json"), maxActiveSessions);
 
     [Fact]
+    public void FilePresenceSurvivesRestartAndExpiresWithoutReassigningTheQueue()
+    {
+        var path = Path.Combine(_directory, "sessions.json");
+        var clock = new CameraClock();
+        var store = new SessionStore(new FileSessionBackend(path), clock: clock);
+        AgentReservations(store, store, clock);
+        var restored = new SessionStore(new FileSessionBackend(path), clock: clock);
+        Assert.Equal(Assert.Single(store.ListAgents()), Assert.Single(restored.ListAgents()));
+        clock.Advance(10_000);
+        Assert.Empty(restored.ListAgents());
+    }
+
+    [Fact]
     public void CameraQueueIsBoundedAndIsolatedWithFileStorage()
     {
         var path = Path.Combine(_directory, "sessions.json");
