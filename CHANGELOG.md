@@ -2,6 +2,11 @@
 
 Historique créé le 6 novembre 2026. La première partie a été reconstituée à partir des 12 commits initiaux du 3 novembre et des essais rapportés pendant le développement. Les entrées datées décrivent les jalons intégrés dans Git ; elles ne constituent pas des versions de produit ni des releases taguées.
 
+## 2026-12-15 — Caméra depuis le téléphone
+
+- Le QR de la diffusion et le lien **Lecteur mobile** donnent accès aux [commandes caméra](docs/INSTALLATION-PROF.md#piloter-la-caméra) quand le jeu les accepte. **Toute personne qui a ce lien peut piloter la caméra.** Les spectateurs partagent le cadrage et le dernier résultat.
+- Le lanceur traite les commandes du téléphone et du clavier une par une. **S** garde la priorité. Les [routes caméra](docs/WEB-ET-OBS.md#caméra-partagée) utilisent la session JSON ou PostgreSQL et effacent la file et le résultat à l’arrêt.
+
 ## 2026-12-15 — Caméra du spectateur depuis le lanceur
 
 - Pendant la diffusion, les modes `--prof` et `--watch` permettent de suivre un joueur et de régler la caméra, l’affichage et la lecture selon les commandes acceptées par le jeu. **H** affiche [les touches disponibles](docs/INSTALLATION-PROF.md#piloter-la-caméra). **S** reste prioritaire pour arrêter l’observation.

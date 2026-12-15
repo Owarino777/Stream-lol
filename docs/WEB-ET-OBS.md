@@ -145,10 +145,25 @@ Les ports web sont liés à localhost par défaut. Pour le LAN, adapter explicit
 | `POST /api/agent/sessions/{id}/stop` | Bearer agent + GUID | Arrêt par l’agent attribué |
 | `POST /api/agent/claim` | Bearer agent + GUID | Une mission accessible à cet agent, ou HTTP 204 |
 | `POST /api/agent/sessions/{id}/result` | Bearer agent + GUID | Résultat idempotent `{action, success, message}` |
+| `POST /api/agent/sessions/{id}/camera/next` | Agent attribué, code permanent ou invité valide + GUID | Retire la plus ancienne commande encore valable (200), ou 204 si aucune |
+| `POST /api/agent/sessions/{id}/camera/result` | Agent attribué, code permanent ou invité valide + GUID | Publie `{available, message, players}` et répond 204 |
 | `GET /s/{id}` | lien non répertorié | Joueur, état, QR et liens de lecture |
-| `GET /api/public/sessions/{id}` | lien non répertorié | État et adresse de lecture, sans clé spectateur |
+| `GET /api/public/sessions/{id}` | lien non répertorié | État, adresse de lecture et dernier résultat `camera` dès sa publication, sans clé spectateur |
+| `POST /api/public/sessions/{id}/camera` | lien non répertorié, sans code | Enregistre une commande uniquement pour cette session en diffusion (202) |
 | `GET /api/public/sessions/{id}/qr.svg` | lien non répertorié | QR code vers MediaMTX |
 | `POST /api/media/auth` | clé de publication dans le protocole MediaMTX | Autoriser publication/lecture |
+
+### Caméra partagée
+
+Toute personne qui a ce lien peut piloter la caméra. Sur le domaine vidéo de Kapsule, le lecteur ouvert par `/session-<32 hex>` rétablit les tirets du GUID. Caddy permet uniquement le GET public de cette session et le POST public de commande sous `/api`. Le lecteur `/player.html?session={id}` du site utilise les mêmes routes. Le lecteur MediaMTX de secours avec barre oblique finale conserve ses commandes vidéo habituelles.
+
+Envoyer du JSON UTF-8 de 1 024 octets au maximum. Pour suivre un joueur, envoyer `{"action":"follow","player":6}` (premier rouge, les bleus occupent les positions 1 à 5 et les rouges 6 à 10). Les autres commandes prennent uniquement le champ `action`, par exemple `{"action":"pause"}`. Les valeurs admises sont `mode`, `attach`, `pause`, `back`, `forward`, `faster`, `slower`, `interface`, `scoreboard`, `minimap`, `healthbars` et `fog`. Une commande invalide ou trop grande donne 400. Une session absente ou hors de l’état `Streaming` donne 409.
+
+Le site accepte au plus quatre commandes par seconde glissante par session, en plus de la limite publique de 120 requêtes par minute par IP sur chaque instance. Au-delà, il renvoie 429. Les trois commandes les plus récentes restent en attente au maximum dix secondes chacune. Le code 202 confirme la mise en file. Le jeu peut encore refuser l’action.
+
+Pendant la diffusion, le lanceur `--prof` ou `--watch` interroge `camera/next` au plus une fois par seconde et exécute une seule commande à la fois avec le clavier. Seul l’agent propriétaire peut retirer une commande ou publier un résultat. Le délai de grâce après expiration du code invité ne donne aucun droit sur la caméra.
+
+Le lecteur actualise l’état toutes les trois secondes. Avant la première publication, le champ `camera` est absent. Le bloc reste masqué si le résultat est absent ou si `available` vaut `false`. Le message public est limité à 80 caractères imprimables. L’agent extrait uniquement `championName` de `playerlist` pour les boutons, jusqu’à dix noms de 48 caractères. Une case vide conserve la position d’un champion inconnu. Si tous sont inconnus, `players` vaut `null`.
 
 ## Limites opérationnelles
 
@@ -156,6 +171,6 @@ Les missions de lancement et d’arrêt sont délivrées une seule fois. Les ré
 
 Après un échec, une nouvelle session active sur le même agent empêche de demander l’arrêt de l’ancienne. Les autres agents peuvent continuer à diffuser. Si la session en échec n’a jamais été attribuée, le bouton **Arrêter** permet de la clôturer sans envoyer de commande.
 
-Les clés spectateur restent en mémoire. Le fichier de sessions ne contient que les identifiants, Riot ID, adresses et états. L'historique ancien est purgé à la création de nouvelles sessions après 24 heures ; sauvegarder le volume `sessions` si l'historique doit être conservé. Ce stockage local et son verrou conviennent à une seule instance web, pas à plusieurs réplicas Kubernetes.
+Sur la VM, les clés spectateur restent en mémoire. Le fichier JSON contient les identifiants, Riot ID, adresses et états. La file caméra, les heures d’acceptation récentes et le dernier résultat font partie de la session sur la VM comme dans PostgreSQL (colonne `camera` de type `jsonb`). Ces données caméra sont effacées dès la demande d’arrêt, à la fin de la partie ou en cas d’échec. L’historique ancien est purgé à la création de nouvelles sessions après 24 heures. Sauvegarder le volume `sessions` pour le conserver. Le stockage fichier et son verrou conviennent à une seule instance web.
 
 Le parcours web → agent → OBS → MediaMTX a été vérifié sur le PC avec une fenêtre de test et un lecteur Chrome au format mobile : vidéo 1280 × 720 décodée, signal audio reçu et arrêt confirmé par OBS. L'utilisateur a également confirmé le QR, la vidéo, le son et l'arrêt sur son téléphone physique en mode test. Le parcours avec une vraie partie LoL, piloté depuis le web, a ensuite été confirmé jusqu'à la lecture sur téléphone par QR code. L'arrêt Windows ciblé du mode Watch, le retour LCU et l'option 3 du menu ont été vérifiés sur de vraies observations ; le parcours complet du bouton web Arrêter doit être rejoué avec l'agent mis à jour. Les 118 tests .NET ont réussi le 6 novembre 2026 en Debug. Les tests unitaires et API utilisent des réponses simulées pour les dépendances externes ; les essais vidéo distincts utilisent le vrai OBS et le vrai relais.

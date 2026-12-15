@@ -54,6 +54,10 @@ Exemple avec un code déjà enregistré et l’adresse du QR masquée.
 
 ## Piloter la caméra
 
+**Depuis le téléphone**, scannez le QR de la diffusion ou ouvrez le lien **Lecteur mobile**. Le bloc **Caméra** apparaît sous la vidéo dès que le lanceur confirme que le jeu accepte les commandes. Touchez un champion dans la rangée **Bleus** ou **Rouges** pour le suivre. Si son nom est inconnu, utilisez son numéro dans l’équipe. Les autres boutons reprennent les réglages du tableau ci-dessous.
+
+**Toute personne qui a ce lien peut piloter la caméra.** Aucun code n’est demandé sur le téléphone. Tous les spectateurs de cette session voient le même cadrage et le dernier résultat. Attendez quelques secondes pour lire ce résultat avant de renvoyer une commande. Le panneau du lanceur signale les actions du téléphone. L’arrêt de la diffusion reste accessible avec **S** dans le lanceur ou depuis l’administration.
+
 Quand **Diffusion en cours** apparaît, cliquez dans la fenêtre du lanceur (`--prof` ou `--watch`). Si le jeu accepte les commandes, le rappel **[1-0] joueurs  [C] caméra  [H] aide** s’affiche sous **[S]**. Appuyez directement sur les touches, sans valider par Entrée.
 
 | Touche | Action |
