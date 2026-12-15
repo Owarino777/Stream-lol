@@ -22,6 +22,8 @@ internal sealed record CameraResult(CameraOutcome Outcome, string Message)
 
 internal interface IGameCamera
 {
+    // Unknown slots stay empty so that red team always starts at index 5.
+    string[]? Champions => null;
     Task<bool> DetectAsync(CancellationToken ct);
     Task<CameraResult> ExecuteAsync(CameraCommand command, CancellationToken ct);
 }

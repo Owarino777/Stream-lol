@@ -37,6 +37,18 @@ if ($Check -in 'All', 'Manifests') {
         Get-Content -LiteralPath $file.FullName -Encoding UTF8
     }
     Test-KubernetesYaml $manifests
+
+    # kubeconform checks the ConfigMap schema, not the Caddyfile served by each worker.
+    $source = [IO.File]::ReadAllText("$k8s\caddy.yaml")
+    $relay = [regex]::Match($source, '(?ms)^  Caddyfile: \|\r?\n(.+?)^  site\.caddy:').Groups[1].Value
+    $site = [regex]::Match($source, '(?ms)^  site\.caddy: \|\r?\n(.+?)^---').Groups[1].Value
+    $image = [regex]::Match($source, '(?m)^\s+image: (caddy:[\d.]+)\s*$').Groups[1].Value
+    if (-not $relay -or -not $site -or -not $image) { throw 'Configuration Caddy absente.' }
+    foreach ($config in @($relay, ($relay + $site))) {
+        ($config -replace '(?m)^    ', '').Replace('ORIGINE_RELAIS', 'https://video.example.com') |
+            & docker run --rm --cpus 1 --network none -i -e APP_DOMAIN=app.example.com --entrypoint caddy $image validate --config - --adapter caddyfile
+        if ($LASTEXITCODE -ne 0) { throw 'Echec de la validation de Caddy.' }
+    }
 }
 
 if ($Check -in 'All', 'MediaMTX') {

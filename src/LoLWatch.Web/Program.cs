@@ -37,9 +37,17 @@ builder.Services.AddSingleton<IRiotApi>(services => new RiotApiClient(services.G
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    options.AddPolicy("api", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
-        { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Camera traffic must not consume the IP allowance needed for claim and stop.
+    options.AddPolicy("api", context =>
+    {
+        var channel = context.GetEndpoint()?.Metadata.GetMetadata<CameraQuota>()?.Channel;
+        // All agents can reach a pod through one proxy IP, each polling once a second.
+        var sessions = channel is "next" or "result"
+            ? context.RequestServices.GetRequiredService<WebSettings>().MaxActiveSessions : 1;
+        return RateLimitPartition.GetFixedWindowLimiter((context.Connection.RemoteIpAddress, channel),
+            _ => new FixedWindowRateLimiterOptions
+            { PermitLimit = 120 * sessions, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+    });
 });
 var app = builder.Build();
 var clock = app.Services.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -160,7 +168,9 @@ app.MapGet("/api/public/config", async (CancellationToken ct) =>
 app.MapGet("/s/{id:guid}", (Guid id, SessionStore store) =>
     store.Get(id) is { } s ? Results.Content(SessionPage.Render(s), "text/html; charset=utf-8") : Results.NotFound());
 app.MapGet("/api/public/sessions/{id:guid}", (Guid id, SessionStore store) =>
-    store.Get(id) is { } s ? Results.Ok(new { s.Id, s.Player, s.State, s.ReadUrl, s.WhepUrl, s.QrUrl }) : Results.NotFound());
+    store.Get(id) is { } s
+        ? Results.Ok(new PublicSession(s.Id, s.Player, s.State, s.ReadUrl, s.WhepUrl, s.QrUrl, s.Camera?.Result))
+        : Results.NotFound());
 app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store) =>
 {
     if (store.Get(id) is not { } session) return Results.NotFound();
@@ -170,6 +180,7 @@ app.MapGet("/api/public/sessions/{id:guid}/qr.svg", (Guid id, SessionStore store
 });
 var adminApi = app.MapGroup("/api/admin").RequireRateLimiting("api");
 var agentApi = app.MapGroup("/api/agent").RequireRateLimiting("api");
+app.MapCamera(agentApi);
 adminApi.MapGet("/sessions", (SessionStore store, bool? withCapacity) =>
 {
     var sessions = store.List();
@@ -295,6 +306,8 @@ public static class LoadTest { public const int Rounds = 100_000; }
 public sealed record CreateSession(Guid RequestId, string? Player);
 public sealed record CreateTestSession(Guid RequestId);
 public sealed record MediaAuth(string? Action, string? Path, string? Token);
+internal sealed record PublicSession(Guid Id, string Player, SessionState State, string ReadUrl, string WhepUrl, string QrUrl,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CameraStatus? Camera);
 internal sealed record AgentIdentity(Guid Id, DateTimeOffset? ExpiresAt);
 internal sealed class AllowGuestStop;
 public partial class Program;

@@ -8,7 +8,7 @@ namespace LoLWatch.Web.Sessions;
 /// <see cref="ISessionBackend"/>: a JSON file for the single VM, PostgreSQL when several API pods
 /// share the sessions (Kubernetes, PDF infra 3 page 22).
 /// </summary>
-public sealed class SessionStore
+public sealed partial class SessionStore
 {
     public const int DefaultMaxActiveSessions = 6;
     private readonly ISessionBackend _backend;
@@ -30,7 +30,7 @@ public sealed class SessionStore
 
     internal static int CountActive(IEnumerable<SessionRecord> sessions) => sessions.Count(s => IsActive(s.State));
 
-    public SessionRecord? Get(Guid id) => _backend.Read(data => data.Sessions.Find(s => s.Id == id));
+    public SessionRecord? Get(Guid id) => _backend.ReadSession(id);
 
     public SessionRecord? FindRequest(Guid requestId, Guid? agentId = null) =>
         _backend.Read(data => FindRequest(data, requestId, agentId));
@@ -135,6 +135,7 @@ public sealed class SessionStore
         data.Update(session with
         {
             State = cancel ? SessionState.Completed : SessionState.Stopping,
+            Camera = null,
             UpdatedAtUtc = _clock.GetUtcNow()
         });
         if (cancel) data.Games.Remove(id);
@@ -195,6 +196,7 @@ public sealed class SessionStore
         data.Update(session with
         {
             State = state,
+            Camera = null,
             UpdatedAtUtc = _clock.GetUtcNow(),
             Message = string.IsNullOrWhiteSpace(result.Message) ? null : result.Message[..Math.Min(500, result.Message.Length)]
         });
@@ -236,6 +238,11 @@ public interface ISessionBackend
     /// <summary>Runs a read-only query on a consistent view of the sessions.</summary>
     T Read<T>(Func<SessionData, T> query);
 
+    SessionRecord? ReadSession(Guid id) => Read(data => data.Sessions.Find(s => s.Id == id));
+
     /// <summary>Runs a change atomically: no other instance can interleave, changes are saved if any.</summary>
     T Write<T>(Func<SessionData, T> change);
+
+    /// <summary>Same lock as Write, but the operation only reads and updates one existing session.</summary>
+    T WriteSession<T>(Guid id, Func<SessionData, T> change) => Write(change);
 }

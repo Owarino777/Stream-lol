@@ -27,6 +27,45 @@
         <a id="direct" hidden>Ouvrir le lecteur MediaMTX</a>
       </div>
     </section>
+    <section id="camera" aria-labelledby="camera-title" hidden>
+      <h2 id="camera-title">Caméra</h2>
+      <p class="help">Toute personne qui a ce lien peut piloter la caméra.</p>
+      <p id="camera-status" role="status"></p>
+      <fieldset class="camera-blue">
+        <legend>Bleus</legend>
+        <div class="camera-team">
+          <button type="button" data-action="follow" data-player="1">Bleu 1</button>
+          <button type="button" data-action="follow" data-player="2">Bleu 2</button>
+          <button type="button" data-action="follow" data-player="3">Bleu 3</button>
+          <button type="button" data-action="follow" data-player="4">Bleu 4</button>
+          <button type="button" data-action="follow" data-player="5">Bleu 5</button>
+        </div>
+      </fieldset>
+      <fieldset class="camera-red">
+        <legend>Rouges</legend>
+        <div class="camera-team">
+          <button type="button" data-action="follow" data-player="6">Rouge 1</button>
+          <button type="button" data-action="follow" data-player="7">Rouge 2</button>
+          <button type="button" data-action="follow" data-player="8">Rouge 3</button>
+          <button type="button" data-action="follow" data-player="9">Rouge 4</button>
+          <button type="button" data-action="follow" data-player="10">Rouge 5</button>
+        </div>
+      </fieldset>
+      <div class="camera-actions">
+        <button type="button" data-action="mode">Mode caméra</button>
+        <button type="button" data-action="attach">Détacher/Rattacher</button>
+        <button type="button" data-action="back">−10 s</button>
+        <button type="button" data-action="forward">+10 s</button>
+        <button type="button" data-action="slower">Vitesse −</button>
+        <button type="button" data-action="faster">Vitesse +</button>
+        <button type="button" data-action="pause">Pause</button>
+        <button type="button" data-action="interface">Interface</button>
+        <button type="button" data-action="scoreboard">Scores</button>
+        <button type="button" data-action="minimap">Mini-carte</button>
+        <button type="button" data-action="healthbars">Vie</button>
+        <button type="button" data-action="fog">Brouillard</button>
+      </div>
+    </section>
     <p id="installation" class="help">Pour installer ce lecteur, utilise « Installer l’application » dans ton navigateur Android ou « Sur l’écran d’accueil » dans le menu Partager de Safari. L’installation nécessite HTTPS, ou localhost sur le PC.</p>
   </main>
 </body>

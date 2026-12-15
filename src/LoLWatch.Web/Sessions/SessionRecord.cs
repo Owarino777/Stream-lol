@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace LoLWatch.Web.Sessions;
 
 public enum SessionState { Queued, Starting, Streaming, Stopping, Completed, Failed }
@@ -8,6 +10,8 @@ public sealed record SessionRecord(
 {
     public bool IsTest { get; init; }
     public Guid? AgentId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SessionCamera? Camera { get; init; }
     public string StreamPath => $"session-{Id:N}";
     public string ReadUrl => $"{RelayBaseUrl}/{StreamPath}";
     public string WhepUrl => $"{ReadUrl}/whep";

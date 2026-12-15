@@ -22,7 +22,7 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
             throw new AgentException("Ouvre le lanceur dans un terminal interactif pour utiliser le mode observation.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var resume = worker.CurrentSession;
-        var missions = worker.RunAsync(lifetime.Token);
+        var missions = worker.RunAsync(lifetime.Token, watch: true);
         var prompt = PromptAsync(resume, lifetime.Token);
         await Task.WhenAny(missions, prompt);
         await lifetime.CancelAsync();
@@ -133,7 +133,8 @@ internal sealed class WatchConsole(HttpClient server, Func<IGameCamera>? cameraF
         var id = session.Id;
         var ui = ConsoleUi.Current;
         using var panel = ui.BeginObservation(_lastObservation is { } last && last.Id == id ? last.Player : "LoL Watch");
-        await using var controls = new CameraControls(cameraFactory?.Invoke(), ui, TimeProvider.System);
+        await using var controls = new CameraControls(cameraFactory?.Invoke(), ui, TimeProvider.System,
+            new CameraSessionClient(server, id));
         string? displayed = null;
         var stopRequested = false;
         while (true)

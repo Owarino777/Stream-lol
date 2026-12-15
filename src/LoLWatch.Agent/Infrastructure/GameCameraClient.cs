@@ -14,6 +14,7 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
     private readonly Endpoint _render = new(http, "/replay/render");
     private readonly Endpoint _playback = new(http, "/replay/playback");
     private readonly Dictionary<int, string> _acceptedNames = [];
+    public string[]? Champions { get; private set; }
 
     public async Task<bool> DetectAsync(CancellationToken ct)
     {
@@ -21,7 +22,11 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
         {
             var render = await _render.ReadAsync(ct);
             var playback = await _playback.ReadAsync(ct);
-            return render || playback;
+            if (!render && !playback) return false;
+            // Replay controls may work even when Live Client Data is unavailable.
+            try { await ReadPlayersAsync(ct); }
+            catch (Exception error) when (IsUnavailable(error)) { Champions = null; }
+            return true;
         }
         catch (Exception error) when (IsUnavailable(error)) { return false; }
     }
@@ -106,18 +111,36 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
 
     private sealed record Player(string? Team, string? RiotIdGameName, string? SummonerName, string? ChampionName);
 
+    private static string Champion(Player player) => player.ChampionName is { Length: > 0 and <= 48 } label
+        && label.All(c => char.IsLetterOrDigit(c) || " '.’-&".Contains(c)) ? label.Trim() : "";
+
+    private async Task<Player?[]> ReadPlayersAsync(CancellationToken ct)
+    {
+        Champions = null;
+        using var response = await http.GetAsync("/liveclientdata/playerlist", ct);
+        if (IsUnsupported(response)) return [];
+        response.EnsureSuccessStatusCode();
+        var players = JsonSerializer.Deserialize<Player?[]>(await response.Content.ReadAsByteArrayAsync(ct),
+            JsonSerializerOptions.Web) ?? throw new JsonException();
+        var slots = new Player?[10];
+        int blue = 0, red = 5;
+        foreach (var player in players)
+        {
+            if (player?.Team == "ORDER" && blue < 5) slots[blue++] = player;
+            if (player?.Team == "CHAOS" && red < 10) slots[red++] = player;
+        }
+        var champions = slots.Select(p => p is null ? "" : Champion(p)).ToArray();
+        if (champions.Any(name => name.Length > 0)) Champions = champions;
+        return slots;
+    }
+
     private async Task<CameraResult> FollowAsync(int slot, CancellationToken ct)
     {
         if (slot is < 1 or > 10 || !_render.Has("selectionName") || !_render.Has("cameraAttached"))
             return CameraResult.Unsupported;
-        using var response = await http.GetAsync("/liveclientdata/playerlist", ct);
-        if (IsUnsupported(response)) return CameraResult.Unsupported;
-        response.EnsureSuccessStatusCode();
-        var players = JsonSerializer.Deserialize<Player?[]>(await response.Content.ReadAsByteArrayAsync(ct),
-            JsonSerializerOptions.Web) ?? throw new JsonException();
-        var (team, color, position) = slot <= 5 ? ("ORDER", "bleu", slot) : ("CHAOS", "rouge", slot - 5);
-        var player = players.Where(p => p?.Team == team).ElementAtOrDefault(position - 1);
+        var player = (await ReadPlayersAsync(ct)).ElementAtOrDefault(slot - 1);
         if (player is null) return CameraResult.Unsupported;
+        var (color, position) = slot <= 5 ? ("bleu", slot) : ("rouge", slot - 5);
 
         var names = new[] { player.RiotIdGameName, player.SummonerName, player.ChampionName };
         var preferred = _acceptedNames.GetValueOrDefault(slot);
@@ -130,8 +153,7 @@ internal sealed class GameCameraClient(HttpClient http) : IGameCamera
 
             _acceptedNames[slot] = name;
             // Only a short, printable champion label may reach the terminal.
-            var champion = player.ChampionName is { Length: > 0 and <= 48 } label
-                && label.All(c => char.IsLetterOrDigit(c) || " '.’-&".Contains(c)) ? label : "Joueur";
+            var champion = Champion(player) is { Length: > 0 } label ? label : "Joueur";
             return CameraResult.Success($"Caméra : {champion} ({color} {position})");
         }
         return CameraResult.Unsupported;

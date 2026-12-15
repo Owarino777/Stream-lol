@@ -31,6 +31,7 @@ public sealed class FileSessionBackend : ISessionBackend
                 _data.Sessions[i] = _data.Sessions[i] with
                 {
                     State = SessionState.Failed,
+                    Camera = null,
                     UpdatedAtUtc = DateTimeOffset.UtcNow,
                     Message = "Serveur redémarré. Vérifie le poste avant de créer une autre session."
                 };

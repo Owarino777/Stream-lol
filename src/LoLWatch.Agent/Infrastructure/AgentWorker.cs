@@ -18,8 +18,9 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
 
     internal Guid? CurrentSession => _currentSession;
 
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task RunAsync(CancellationToken cancellationToken, bool watch = false)
     {
+        Guid? unavailableReported = null;
         ConsoleUi.Current.Success("Agent connecté au serveur. Ctrl+C déconnecte l'agent sans fermer le jeu.");
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -55,7 +56,15 @@ public sealed class AgentWorker(HttpClient server, ILeagueClient league, IObsCon
             {
                 ConsoleUi.Current.Error("Délai de connexion au serveur dépassé.");
             }
-            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            // Without a watch console there is no game camera. Fit retries inside the normal claim interval.
+            for (var tick = 0; tick < 2; tick++)
+            {
+                var delay = Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+                if (!watch && _streaming && _pendingResult is null && _currentSession is { } id && unavailableReported != id
+                    && await new CameraSessionClient(server, id).PublishAsync(CameraSessionClient.Unavailable, cancellationToken))
+                    unavailableReported = id;
+                await delay;
+            }
         }
     }
 

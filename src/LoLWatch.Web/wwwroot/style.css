@@ -159,8 +159,26 @@ meter::-moz-meter-bar { background: var(--gold); }
 header[hidden] + .player { padding-block: 1rem; }
 header[hidden] + .player h1 { font-size: clamp(1.45rem, 3.5vw, 2rem); }
 header[hidden] + .player .intro { margin-block: .35rem 1rem; }
-header[hidden] + .player section { text-align: center; background: none; box-shadow: none; padding: 0; border: none; }
+header[hidden] + .player section:first-of-type { text-align: center; background: none; box-shadow: none; padding: 0; border: none; }
 header[hidden] + .player form { text-align: left; }
+
+/* Commandes partagées du lecteur */
+#camera { margin-top: 1rem; padding: clamp(.625rem, 3vw, 1.5rem); }
+#camera .help { margin-bottom: .5rem; }
+#camera-status { min-height: 1.55em; margin: 0; font-weight: 600; }
+#camera fieldset { border: 0; margin: .75rem 0; padding: 0; min-width: 0; }
+#camera legend { color: var(--team); padding: 0 0 .25rem; font-weight: 700; }
+.camera-blue { --team: #75d8ff; }
+.camera-red { --team: var(--red-text); }
+.camera-team, .camera-actions { display: grid; gap: .375rem; }
+.camera-team { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.camera-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 1.25rem; }
+#camera button {
+  min-height: 48px; padding: .5rem .25rem; font: 600 .9rem/1.3 Inter, system-ui, sans-serif;
+  letter-spacing: normal; text-transform: none; white-space: normal; overflow-wrap: anywhere;
+}
+#camera .camera-team button { border-color: var(--team); box-shadow: none; font-size: clamp(.8rem, 3.5vw, 1rem); }
+#camera .camera-team button:not(:hover):enabled { background: var(--night); }
 
 /* Adaptation à la largeur et au mode paysage */
 @media (min-width: 601px) {
@@ -169,6 +187,7 @@ header[hidden] + .player form { text-align: left; }
   .form-row { flex-direction: row; }
   .session { grid-template-columns: minmax(0, 1fr) 9rem; }
   .session img { width: 100%; }
+  .camera-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .section-heading .secondary { min-height: 44px; padding: .5rem .75rem; }

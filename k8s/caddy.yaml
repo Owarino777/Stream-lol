@@ -30,7 +30,23 @@ data:
         handle @assets {
             reverse_proxy api.lol.svc.cluster.local:80
         }
+        @sessionState {
+            method GET
+            path_regexp sessionState ^/api/public/sessions/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$
+        }
+        handle @sessionState {
+            reverse_proxy api.lol.svc.cluster.local:80
+        }
+        @cameraCommand {
+            method POST
+            path_regexp cameraCommand ^/api/public/sessions/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/camera$
+        }
+        handle @cameraCommand {
+            reverse_proxy api.lol.svc.cluster.local:80
+        }
         handle {
+            @otherApi path /api /api/*
+            respond @otherApi 404
             reverse_proxy mediamtx.lol.svc.cluster.local:8889
         }
     }

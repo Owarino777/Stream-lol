@@ -1,5 +1,7 @@
+using System.Text.Json;
 using LoLWatch.Core.Domain;
 using Npgsql;
+using NpgsqlTypes;
 
 namespace LoLWatch.Web.Sessions;
 
@@ -40,6 +42,7 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             )
             """);
         Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS agent_id uuid");
+        Execute(connection, transaction, "ALTER TABLE lol_sessions ADD COLUMN IF NOT EXISTS camera jsonb");
         transaction.Commit();
     }
 
@@ -49,26 +52,48 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
         return query(Load(connection, null));
     }
 
-    public T Write<T>(Func<SessionData, T> change)
+    public SessionRecord? ReadSession(Guid id)
+    {
+        using var connection = _dataSource.OpenConnection();
+        return Load(connection, null, id).Sessions.SingleOrDefault();
+    }
+
+    public T Write<T>(Func<SessionData, T> change) => Write(null, change);
+
+    public T WriteSession<T>(Guid id, Func<SessionData, T> change) => Write(id, change);
+
+    private T Write<T>(Guid? id, Func<SessionData, T> change)
     {
         using var connection = _dataSource.OpenConnection();
         using var transaction = connection.BeginTransaction();
         Execute(connection, transaction, "SELECT pg_advisory_xact_lock(@lock)", ("lock", LockId));
-        var data = Load(connection, transaction);
+        var data = Load(connection, transaction, id);
         var result = change(data);
-        if (data.Changed) Save(connection, transaction, data);
+        if (data.Changed)
+        {
+            // Camera polling only loads its own session. Never prune the history from a partial snapshot.
+            if (id is null)
+                Execute(connection, transaction, "DELETE FROM lol_sessions WHERE NOT (id = ANY(@ids))",
+                    ("ids", data.Sessions.Select(s => s.Id).ToArray()));
+            Save(connection, transaction, data);
+        }
         transaction.Commit();
         return result;
     }
 
-    private static SessionData Load(NpgsqlConnection connection, NpgsqlTransaction? transaction)
+    private static SessionData Load(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid? sessionId = null)
     {
         var data = new SessionData();
         using var command = new NpgsqlCommand("""
             SELECT id, request_id, player, game_id, relay_base_url, state, created_at, updated_at, message,
-                   is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id
+                   is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera
             FROM lol_sessions
             """, connection, transaction);
+        if (sessionId.HasValue)
+        {
+            command.CommandText += " WHERE id = @id";
+            command.Parameters.AddWithValue("id", sessionId.Value);
+        }
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -77,7 +102,11 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
                 reader.GetString(4), Enum.Parse<SessionState>(reader.GetString(5)),
                 reader.GetFieldValue<DateTimeOffset>(6), reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8))
-            { IsTest = reader.GetBoolean(9), AgentId = reader.IsDBNull(14) ? null : reader.GetGuid(14) });
+            {
+                IsTest = reader.GetBoolean(9),
+                AgentId = reader.IsDBNull(14) ? null : reader.GetGuid(14),
+                Camera = reader.IsDBNull(15) ? null : JsonSerializer.Deserialize<SessionCamera>(reader.GetString(15))
+            });
             if (!reader.IsDBNull(11))
                 data.Games[id] = new ActiveGame(reader.GetInt64(3), reader.GetString(10), reader.GetString(11),
                     reader.IsDBNull(12) ? 0 : reader.GetInt64(12));
@@ -88,23 +117,18 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
 
     private static void Save(NpgsqlConnection connection, NpgsqlTransaction transaction, SessionData data)
     {
-        using (var delete = new NpgsqlCommand("DELETE FROM lol_sessions WHERE NOT (id = ANY(@ids))", connection, transaction))
-        {
-            delete.Parameters.AddWithValue("ids", data.Sessions.Select(s => s.Id).ToArray());
-            delete.ExecuteNonQuery();
-        }
         foreach (var session in data.Sessions)
         {
             data.Games.TryGetValue(session.Id, out var game);
             using var upsert = new NpgsqlCommand("""
                 INSERT INTO lol_sessions (id, request_id, player, game_id, relay_base_url, state, created_at,
-                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id)
+                    updated_at, message, is_test, platform_id, spectator_key, game_length, stop_delivered, agent_id, camera)
                 VALUES (@id, @request, @player, @game, @relay, @state, @created, @updated, @message, @test,
-                    @platform, @key, @length, @stop, @agent)
+                    @platform, @key, @length, @stop, @agent, @camera)
                 ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at,
                     message = EXCLUDED.message, platform_id = EXCLUDED.platform_id,
                     spectator_key = EXCLUDED.spectator_key, game_length = EXCLUDED.game_length,
-                    stop_delivered = EXCLUDED.stop_delivered, agent_id = EXCLUDED.agent_id
+                    stop_delivered = EXCLUDED.stop_delivered, agent_id = EXCLUDED.agent_id, camera = EXCLUDED.camera
                 """, connection, transaction);
             upsert.Parameters.AddWithValue("id", session.Id);
             upsert.Parameters.AddWithValue("request", session.RequestId);
@@ -121,6 +145,8 @@ public sealed class PostgresSessionBackend : ISessionBackend, IDisposable
             upsert.Parameters.AddWithValue("length", game is null ? DBNull.Value : (object)game.LengthSeconds);
             upsert.Parameters.AddWithValue("stop", data.StopDelivered.Contains(session.Id));
             upsert.Parameters.AddWithValue("agent", (object?)session.AgentId ?? DBNull.Value);
+            upsert.Parameters.AddWithValue("camera", NpgsqlDbType.Jsonb,
+                session.Camera is null ? DBNull.Value : JsonSerializer.Serialize(session.Camera));
             upsert.ExecuteNonQuery();
         }
     }
